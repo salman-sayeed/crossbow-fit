@@ -12,3 +12,7 @@ worker-configuration.d.ts
 *.log
 .DS_Store
 coverage/
+
+# Database backups contain customer data. Never commit them.
+backups/
+.backup-wrangler.tmp.jsonc

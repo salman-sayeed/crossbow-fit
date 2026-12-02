@@ -30,3 +30,4 @@ export {
 } from "./admins.ts";
 export { updateSettings } from "./settings.ts";
 export { logActivity, type ActivityEntry } from "./activityLogs.ts";
+export { cleanupExpired, type CleanupResult } from "./maintenance.ts";

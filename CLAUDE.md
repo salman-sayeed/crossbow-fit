@@ -8,36 +8,43 @@ If something is not listed here, ask before adding it.
 - No customer accounts. Customers place orders as guests and track them with **order number + phone number** (both must match).
 - Every order is confirmed by phone by our team before it is processed.
 - Payment methods: **COD**, **bKash**, **Nagad** (manual: customer sends money to our number and enters sender number + TrxID; an admin verifies it). Partial advance + rest COD is allowed. **Card is not in v1** (needs a gateway later).
-- Currency is BDT. Store all money as **integers (whole taka)** with a `currency` field. Never hardcode ৳ in logic.
-- Delivery charge depends on zone (inside Dhaka / outside Dhaka) and comes from the `settings` document.
-- Stock is reduced only when an order becomes `confirmed`, using one atomic update that checks `stock >= qty`.
-- `codAmount` is always calculated: `total − amountPaid`. Never typed in by hand.
+- Currency is BDT. Store all money as **integers (whole taka)** with a `currency` column. Never hardcode ৳ in logic (use `formatMoney`).
+- Delivery charge depends on zone (inside Dhaka / outside Dhaka) and comes from the `settings` row.
+- Prices, delivery charge and totals are always calculated on the server from the database. Never trust client prices.
+- Stock is checked when an order is placed but only **reduced when it becomes `confirmed`**, in one atomic batch. `CHECK (stock >= 0)` makes the whole batch fail if any line would go negative.
+- Stock is **put back** when an order that holds it (`confirmed`, `packed`, `shipped`) becomes `cancelled` or `returned`, in the same atomic batch, logged in `activity_logs`. `delivered → returned` does not restock automatically. The rule is `stockChangeFor()` in constants.ts.
+- `codAmount` is always `total − amountPaid`. It is a generated column (`payment_cod_amount`) and can't be written by hand.
+- bKash/Nagad: `amountPaid` is what the customer says they sent, with payment status `pending_verification`. On verify an admin can correct it; on reject it goes back to 0.
 
 ## Stack (all free tier)
 - Monorepo with **pnpm workspaces**
-- **Astro** for both apps, `@astrojs/cloudflare` adapter, deployed to **Cloudflare** (two projects)
-- Small interactive parts as **Preact islands** only where needed (cart, admin forms)
+- **Astro** for both apps, `@astrojs/cloudflare` adapter, deployed to **Cloudflare Workers** (two Workers: `crossbow-fit-store`, `crossbow-fit-admin`)
+- Small interactive parts as **Preact islands** only where needed (cart, checkout, admin forms)
 - **Tailwind CSS**
-- **Cloudflare D1** (SQLite) free tier, one database `crossbow-fit` shared by both apps through the `DB` binding. Raw D1 API (`prepare().bind()`), no ORM. Schema changes are D1 migrations in `packages/core/migrations/`.
-  (We tried MongoDB Atlas first: the driver can't reuse a connection across requests on Workers, so it was dropped.)
+- **Cloudflare D1** (SQLite): one database `crossbow-fit`, shared by both apps through the `DB` binding. Raw D1 API (`prepare().bind()`, `batch()`), no ORM.
+- **Cloudflare rate limiting binding** for per-IP limits (no in-memory counters: they aren't shared between Worker instances)
 - **zod** for validation
-- Images: **Cloudflare R2** (later; not in the scaffold)
-- Password hashing: Web Crypto PBKDF2 (no native modules — they don't run on Workers)
+- Images: **Cloudflare R2** (later; not built yet)
+- Password hashing: Web Crypto PBKDF2-SHA256, 100,000 iterations (the Workers maximum). No native modules — they don't run on Workers.
 
 ## Structure
 ```
 crossbow-fit/
 ├── apps/
-│   ├── store/            # crossbowfit.com — public storefront
-│   └── admin/            # admin.crossbowfit.com — dashboard
+│   ├── store/                # crossbowfit.com — public storefront
+│   │   └── src/{pages, pages/api, components/islands, lib, layouts}
+│   └── admin/                # admin.crossbowfit.com — dashboard
+│       └── src/{pages, pages/api, lib, layouts, middleware.ts, worker.ts (entry + daily cron)}
 ├── packages/
-│   └── core/             # shared by both apps
-│       ├── src/db/        # connection + ALL database functions live here
-│       ├── src/schema/    # zod schemas
+│   └── core/                 # shared by both apps
+│       ├── migrations/        # D1 SQL migrations (schema, indexes, constraints, triggers)
+│       ├── src/db/            # ALL database functions; store.ts and admin.ts are the entry points
+│       ├── src/schema/        # zod schemas
+│       ├── src/utils/         # phone, money, orderNo, password
 │       ├── src/permissions.ts
 │       ├── src/constants.ts
-│       └── src/utils/     # phone, money, orderNo
-├── scripts/              # seed-sysadmin, seed-dev
+│       └── src/http.ts        # JSON/rate-limit helpers for API routes
+├── scripts/                  # seed-sysadmin, seed-dev, backup-d1 (run with plain `node`)
 ├── CLAUDE.md
 └── pnpm-workspace.yaml
 ```
@@ -45,42 +52,75 @@ crossbow-fit/
 ## Rules for code
 - **All database access goes through `packages/core/src/db/`.** Routes and pages call functions like `getOrderForTracking(db, orderNo, phone)`. They never write SQL themselves. (We may move to another database later; this keeps that change in one folder.)
 - Pass `env.DB` into the db functions. There is no connection to open or close.
-- Use bound parameters (`?`) for every value in SQL. Never build SQL by string concatenation.
-- The store app must never import admin-only db functions.
+- Use bound parameters (`?`) for every value in SQL. Never build SQL by string concatenation. (Only `scripts/` inline values, through `lit()`.)
+- The store app imports only `@crossbow/core/db/store`. Importing `@crossbow/core/db/admin` from the store fails the build.
+- Writes that belong together (the change + its history row + its activity log) go in **one `db.batch()`**, which is a transaction.
 - Validate every input on the server with zod, even if the frontend validated it.
-- Keep JavaScript on store pages minimal. Store pages should work on slow mobile data.
+- Keep JavaScript on store pages minimal. Store pages should work on slow mobile data. Never import zod or db code into an island.
 - Mobile first.
 - No new dependencies without a clear reason. Prefer small libraries.
 - Do not invent page designs. Pages are placeholders until we design them together.
+- Core files import each other with `.ts` extensions so scripts can run them in Node directly.
 
-## Data model
-These started as MongoDB collections. In D1 each one is a table; nested lists (variants, items, statusHistory, callNotes, images) become child tables or JSON columns, decided in step 3. "TTL" means a scheduled Worker (cron trigger) deletes expired rows. "index" means a SQL index in a migration.
+### D1 free plan limits — read this before writing a query
+The free plan **fails hard** (queries error, nothing is throttled) past **5,000,000 rows read** or **100,000 rows written per day**. "Rows read" counts every row SQLite scans, not rows returned.
+- Every query that filters, joins or sorts on a column must use an **index**. Add one in a migration when you add the query. A query without one scans the whole table on every call.
+- **Never query inside a loop.** Load related rows with one `IN (...)` query, and send several writes as one `db.batch()`.
+- Avoid `COUNT(*)` on big tables and large `OFFSET` pagination (both scan the skipped rows). Prefer keyset pagination (`WHERE created_at < ? ORDER BY created_at DESC LIMIT ?`).
+- Indexes also cost writes (each indexed column updated = one extra row written). Don't add indexes nobody queries.
+- `OR` across two columns needs an index on **each** column, or it scans the table. Check new queries with `EXPLAIN QUERY PLAN` (look for `SCAN` without `USING INDEX`).
 
-- `products` — slug (unique), name, description, audience (`men|women|unisex`), categoryId, price, compareAtPrice, currency, images[{key, alt}], variants[{sku, size, color, stock}], status (`draft|active|archived`), featured, timestamps. Archive, never hard-delete (except sysadmin).
-- `categories` — name, slug, sortOrder, active. Accessories is a category.
-- `orders` — orderNo (unique, random like `CBF-7K2Q`), customer{name, phone, altPhone, email?}, address{zone, district, area, full, note}, items[] (snapshot: productId, sku, name, size, color, image, unitPrice, qty), subtotal, deliveryCharge, discount, total, payment{method, status, senderNumber, trxId, amountPaid, verifiedBy, verifiedAt, codAmount, codCollected, codCollectedAt, codCollectedBy, courierCharge}, status, statusHistory[{status, at, by}], courier{name, trackingId}, callNotes[{text, at, by}], flags[], timestamps.
-  - order status: `placed | confirmed | packed | shipped | delivered | cancelled | unreachable | returned`
-  - payment.method: `cod | bkash | nagad` (`card` reserved for later)
-  - payment.status: `unpaid | pending_verification | verified | rejected | refunded`
-  - indexes: orderNo unique, payment.trxId unique (sparse), customer.phone, {status, createdAt}
-- `admins` — name, email (unique), passwordHash, role (`sysadmin|admin|mod`), permissions[] (mods only), active, lastLoginAt, createdAt.
-- `sessions` — _id (random token), adminId, expiresAt (TTL index).
-- `activityLogs` — adminId, action, target, before, after, at (TTL ~1 year).
-- `settings` — single document: deliveryCharge{insideDhaka, outsideDhaka}, payment numbers (bKash/Nagad), storeOpen, announcement, contact links, blockedPhones[].
-- `phoneChecks` — phone, results per courier, combined, checkedAt (TTL 72h). Courier check is built later.
+## Database
+- Schema lives in `packages/core/migrations/` as numbered `.sql` files. Never edit a migration that has been applied; add a new file.
+- Apply: `pnpm db:migrate:local` / `pnpm db:migrate:remote`.
+- Indexes, unique rules, `CHECK` constraints and triggers are all in migrations. There is no separate index script.
+- Expiring rows ("TTL") are deleted by a daily Workers Cron Trigger on the admin Worker (`apps/admin/src/worker.ts` → `cleanupExpired`), 21:00 UTC = 03:00 Dhaka: expired sessions, phone checks older than 72h, activity logs older than 1 year. At most 5,000 rows per table per run (the rest goes the next day), to protect the daily write limit.
+- Local dev: both apps share one local D1 in `.wrangler/state/` at the repo root.
+- Timestamps are ISO-8601 UTC text. IDs are `INTEGER PRIMARY KEY`.
+- Backups: `pnpm backup` (weekly, see README). Backup files contain customer data: never commit them (`backups/` is git-ignored).
+
+## Data model (D1 tables)
+- `categories` — name, slug (unique), sort_order, active. Accessories is a category.
+- `products` — slug (unique), name, description, audience (`men|women|unisex`), category_id, price, compare_at_price, currency, images (JSON `[{key, alt}]`), status (`draft|active|archived`), featured, timestamps. Archive, never hard-delete (except sysadmin).
+- `product_variants` — product_id, sku (unique), size, color, stock (`CHECK stock >= 0`). A variant that appears in an order can't be deleted (set stock to 0).
+- `orders` — order_no (unique, random like `CBF-7K2Q`), customer_* (name, phone, alt_phone, email), address_* (zone, district, area, full, note), subtotal, delivery_charge, discount, total, currency, payment_* (method, status, sender_number, trx_id (unique, NULLs allowed), amount_paid, verified_by, verified_at, cod_amount (generated), cod_collected, cod_collected_at, cod_collected_by, courier_charge), status, courier_name, courier_tracking_id, flags (JSON), timestamps.
+  - order status: `placed | confirmed | packed | shipped | delivered | cancelled | unreachable | returned`. Allowed moves are in `ORDER_STATUS_TRANSITIONS` (constants.ts).
+  - payment method: `cod | bkash | nagad` (`card` reserved for later)
+  - payment status: `unpaid | pending_verification | verified | rejected | refunded`
+  - indexes: order_no, payment_trx_id, customer_phone, (status, created_at), created_at
+- `order_items` — snapshot per line: order_id, product_id, variant_id, sku, name, size, color, image, unit_price, qty.
+- `order_status_history` — order_id, status, at, by (admin id or NULL).
+- `order_call_notes` — order_id, text, at, by.
+- `admins` — name, email (unique, case-insensitive), password_hash, role (`sysadmin|admin|mod`), permissions (JSON, mods only), active, last_login_at, created_at.
+- `sessions` — id (HMAC-SHA256 of the cookie token with `SESSION_SECRET`), admin_id, expires_at, created_at. Expired rows deleted by the cleanup job.
+- `activity_logs` — admin_id, action, target, before (JSON), after (JSON), at. Rows older than ~1 year deleted by the cleanup job.
+- `settings` — one row (`id = 1`), `data` is a JSON document validated by zod: currency, deliveryCharge{insideDhaka, outsideDhaka}, paymentNumbers{bkash, nagad}, storeOpen, announcement, contact links, blockedPhones[]. No row = defaults with the store closed. Never send blockedPhones to a browser (`getPublicSettings`).
+- `phone_checks` — phone, results (JSON per courier), combined (JSON), checked_at. Table exists; the courier check that fills it is built later. Rows older than 72h deleted by the cleanup job.
 
 ## Roles and permissions
-- **sysadmin**: exactly one, created only by `scripts/seed-sysadmin`. Can do everything. Cannot be edited, disabled, demoted or deleted by anyone through any endpoint.
+- **sysadmin**: exactly one, created only by `scripts/seed-sysadmin`. Can do everything. Cannot be edited, disabled, demoted or deleted by anyone through any endpoint. Enforced by the database (unique index `admins_one_sysadmin` + triggers in `0002_protect_sysadmin.sql`) and in code (`canManageAdmin`).
 - **admin**: everything except sysadmin-only actions.
 - **mod**: only the permissions in their `permissions` array.
 - Sysadmin-only: `admins.manage`, `data.delete`, `data.export`.
 - Permissions: `orders.view`, `orders.view_contact`, `orders.update`, `orders.edit`, `payments.verify`, `payments.cod_collect`, `products.edit`, `stock.edit`, `customers.block`, `customers.check`, `mods.manage`, `settings.edit`, `reports.view`, `logs.view`, plus the sysadmin-only ones.
-- Admins can only grant mods permissions they have themselves.
+- Admins can only grant mods permissions they have themselves (`canGrant`).
 - Mod presets: **Order handler** (orders.view, orders.view_contact, orders.update, payments.verify, customers.block, customers.check), **Catalog manager** (products.edit, stock.edit).
-- Every admin write goes into `activityLogs`.
+- Without `orders.view_contact`, phone/sender numbers are masked and email is hidden. The address stays visible (needed for packing).
+- Every admin write goes into `activity_logs`, in the same batch as the write.
 - Enforcement is on the server. Hiding buttons is only for convenience.
 
-## Environment variables
-- Both apps: D1 binding `DB` (in `wrangler.jsonc`, not a secret). D1 has no DB users, so the store/admin split is enforced in code: the store app only imports store-safe db functions.
-- Admin: `SESSION_SECRET`
+## Security
+- **Admin auth**: every page and API route needs a session except `/login` and `/api/health` (middleware). Every admin API route starts with `requirePermission(ctx, "<permission>")`; pages use `requirePagePermission`.
+- **Session cookie** `cbf_admin_session`: httpOnly, secure (relaxed only on http://localhost), sameSite=lax, 7 days. Logout is POST only.
+- **CSRF**: admin rejects any non-GET request whose `Origin` isn't the admin site. APIs accept only `application/json`.
+- **Rate limits** (Cloudflare rate limiting binding, per key per 60s):
+  - store: `ORDER_LIMITER` 5 orders/IP, `TRACK_LIMITER` 10 lookups/IP (API and `/track` form share it)
+  - admin: `LOGIN_LIMITER` 5 attempts per IP and per email (brute-force limit)
+- Login gives one message for every failure (unknown email, wrong password, disabled account) and takes the same time either way.
+- Order tracking gives the same "not found" for a missing order and a wrong phone, so order numbers can't be probed.
+
+## Environment and bindings
+- Both apps: D1 binding `DB` in `wrangler.jsonc` (not a secret). D1 has no database users, so the store/admin split is enforced in code (separate db entry points + the store build guard).
+- Store: rate limit bindings `ORDER_LIMITER`, `TRACK_LIMITER`.
+- Admin: rate limit binding `LOGIN_LIMITER`; secret `SESSION_SECRET` (32+ random characters, `openssl rand -base64 32`). Changing it logs everyone out.
 - Never commit `.env`. Keep `.env.example` up to date.
