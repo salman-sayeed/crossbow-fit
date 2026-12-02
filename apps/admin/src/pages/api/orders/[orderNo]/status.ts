@@ -27,5 +27,5 @@ export const POST: APIRoute = async (ctx) => {
     const [status, message] = ERRORS[result.error];
     return error(status, result.error, message);
   }
-  return json({ ok: true, from: result.from, to: result.to });
+  return json({ ok: true, from: result.from, to: result.to, stock: result.stock });
 };

@@ -79,6 +79,66 @@ Rate limits use Cloudflare's rate limiting binding (`ratelimits` in `apps/store/
 
 Without `orders.view_contact`, phone numbers are masked (`017*****678`) and email is hidden.
 
+## Daily cleanup (cron)
+
+The admin Worker runs `cleanupExpired` every day at 21:00 UTC (03:00 Dhaka), set in
+`apps/admin/wrangler.jsonc` → `triggers.crons`. It deletes expired sessions, phone checks
+older than 72 hours and activity logs older than a year (max 5,000 rows per table per run).
+
+Run it by hand while `pnpm --filter @crossbow/admin preview` is running:
+
+```bash
+curl "http://localhost:4322/cdn-cgi/local/scheduled"
+```
+
+On Cloudflare: Workers → crossbow-fit-admin → Settings → Triggers shows the schedule; each run's
+result (`{"job":"cleanup",...}`) is in the Worker's logs.
+
+## Backups (weekly)
+
+`pnpm backup` exports the **Cloudflare** D1 database to `./backups/` as one gzipped SQL file,
+e.g. `crossbow-fit-remote-2026-12-07T220000Z.sql.gz`.
+
+```bash
+pnpm backup --keep 12              # weekly: keep the newest 12 (about 3 months)
+pnpm backup --dir ~/CBF-backups    # another folder (or set BACKUP_DIR)
+pnpm backup --local                # back up your local dev database instead
+```
+
+- Needs `wrangler login` once (`pnpm --filter @crossbow/admin exec wrangler login`).
+- The file holds the schema first, then the data, so it restores into an empty database
+  in one step. (A plain `wrangler d1 export` file does not: `orders` references
+  `admins`, which comes later in it.)
+- **Backups contain customer names, phones, addresses and admin password hashes.**
+  `backups/` is git-ignored. Keep it on an encrypted disk, and copy it somewhere
+  private (e.g. a private cloud folder) so a lost laptop doesn't mean lost data.
+- An export briefly holds up the live database, so run it at a quiet time.
+- Cloudflare also keeps its own restore points: D1 **Time Travel** can roll the database
+  back to any minute of the last few days (`wrangler d1 time-travel`). Backups here are
+  for anything older, or if the Cloudflare account itself is lost.
+
+**Run it every week automatically (macOS/Linux cron).** Run `crontab -e` and add one
+line (Mondays 04:00; use your own paths, see `which node` / `which pnpm`):
+
+```
+0 4 * * 1 cd "/path/to/crossbow-fit" && PATH="/path/to/node/bin:$PATH" pnpm backup --keep 12 >> backups/backup.log 2>&1
+```
+
+The computer must be awake at that time. Check `backups/backup.log` now and then.
+
+**Restore** (into a new, empty database first; check it, then switch):
+
+```bash
+gunzip -k backups/crossbow-fit-remote-<date>.sql.gz
+cd apps/admin
+pnpm exec wrangler d1 create crossbow-fit-restore
+pnpm exec wrangler d1 execute crossbow-fit-restore --remote --file ../../backups/crossbow-fit-remote-<date>.sql
+```
+
+When the restored copy looks right, put its `database_id` in both `wrangler.jsonc` files
+and deploy both apps. To try a restore locally, use `--local --persist-to <empty folder>`
+instead of `--remote`.
+
 ## Database health check
 
 Both apps have `GET /api/health`. It runs `SELECT 1` on D1 and returns
@@ -148,8 +208,9 @@ pnpm exec wrangler login
 pnpm exec wrangler d1 create crossbow-fit
 ```
 
-Copy the `database_id` it prints into **both** `apps/store/wrangler.jsonc` and
-`apps/admin/wrangler.jsonc` (replace the `00000000-…` placeholder). Then:
+If wrangler asks to add the database to your config, answer **no**. Copy the `database_id`
+it prints into **both** `apps/store/wrangler.jsonc` and `apps/admin/wrangler.jsonc` by hand
+(replace the `00000000-…` placeholder; keep the binding name `DB`). Then:
 
 ```bash
 cd ../.. && pnpm db:migrate:remote && cd apps/admin   # create tables in the real D1

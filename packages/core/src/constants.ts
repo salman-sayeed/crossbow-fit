@@ -27,6 +27,22 @@ export const ORDER_STATUS_TRANSITIONS: Record<OrderStatus, readonly OrderStatus[
   returned: [],
 };
 
+/** Statuses where the order's items have been taken out of stock. */
+export const STOCK_HELD_STATUSES = ["confirmed", "packed", "shipped"] as const satisfies readonly OrderStatus[];
+
+/**
+ * What a status change does to stock:
+ * - "reduce"  on the move into confirmed (from placed/unreachable)
+ * - "restore" when an order that holds stock (confirmed/packed/shipped) becomes cancelled or returned
+ * - null otherwise (e.g. placed → cancelled never touched stock)
+ */
+export function stockChangeFor(from: OrderStatus, to: OrderStatus): "reduce" | "restore" | null {
+  const held = (STOCK_HELD_STATUSES as readonly OrderStatus[]).includes(from);
+  if (to === "confirmed" && !held) return "reduce";
+  if ((to === "cancelled" || to === "returned") && held) return "restore";
+  return null;
+}
+
 export const PAYMENT_METHODS = ["cod", "bkash", "nagad"] as const; // "card" reserved for later
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
@@ -54,6 +70,12 @@ export const DEFAULT_CURRENCY: Currency = "BDT";
 
 /** Admin login session length. */
 export const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** Daily cleanup job: how long rows are kept. */
+export const PHONE_CHECK_TTL_MS = 72 * 60 * 60 * 1000;
+export const ACTIVITY_LOG_RETENTION_DAYS = 365;
+/** Most rows one cleanup run deletes per table, to stay far below D1's 100k writes/day. The rest go the next day. */
+export const CLEANUP_MAX_ROWS_PER_TABLE = 5_000;
 
 /** Max different lines and max qty per line in one order (abuse guard). */
 export const MAX_ORDER_LINES = 20;

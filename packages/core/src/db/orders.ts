@@ -1,6 +1,7 @@
 import {
   type DeliveryZone,
   ORDER_STATUS_TRANSITIONS,
+  stockChangeFor,
   type OrderStatus,
   type PaymentMethod,
   type PaymentStatus,
@@ -359,12 +360,24 @@ export async function getOrderForTracking(db: Database, orderNoInput: string, ph
 export interface ListOrdersOptions {
   status?: OrderStatus;
   phone?: string;
-  page?: number; // 1-based
+  /** `nextCursor` from the previous page. Omit for the first page. */
+  cursor?: string;
   pageSize?: number; // default 50, max 100
 }
 
-/** Newest first. */
-export async function listOrders(db: Database, opts: ListOrdersOptions = {}): Promise<{ orders: OrderSummary[]; hasMore: boolean }> {
+// Keyset pagination: the cursor is "<created_at>~<id>" of the last row shown.
+// Unlike OFFSET, page 50 costs the same rows read as page 1.
+const CURSOR_RE = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)~(\d{1,15})$/;
+
+/**
+ * Newest first. Every filter uses an index:
+ * - status → orders_status_created, no status → orders_created
+ * - phone → orders_customer_phone UNION orders_customer_alt_phone (an OR would scan the table)
+ */
+export async function listOrders(
+  db: Database,
+  opts: ListOrdersOptions = {},
+): Promise<{ orders: OrderSummary[]; nextCursor: string | null }> {
   const where: string[] = [];
   const params: (string | number)[] = [];
   if (opts.status) {
@@ -373,26 +386,33 @@ export async function listOrders(db: Database, opts: ListOrdersOptions = {}): Pr
   }
   if (opts.phone) {
     const phone = normalizeBdPhone(opts.phone);
-    if (!phone) return { orders: [], hasMore: false };
-    where.push("(customer_phone = ? OR customer_alt_phone = ?)");
+    if (!phone) return { orders: [], nextCursor: null };
+    where.push("id IN (SELECT id FROM orders WHERE customer_phone = ? UNION SELECT id FROM orders WHERE customer_alt_phone = ?)");
     params.push(phone, phone);
   }
+  if (opts.cursor) {
+    const m = CURSOR_RE.exec(opts.cursor);
+    if (!m) return { orders: [], nextCursor: null };
+    where.push("(created_at, id) < (?, ?)");
+    params.push(m[1]!, Number(m[2]));
+  }
   const pageSize = Math.min(Math.max(opts.pageSize ?? 50, 1), 100);
-  const page = Math.max(opts.page ?? 1, 1);
 
   const { results } = await db
     .prepare(
-      `SELECT order_no, status, customer_name, customer_phone, address_zone, total, currency,
+      `SELECT id, order_no, status, customer_name, customer_phone, address_zone, total, currency,
               payment_method, payment_status, payment_cod_amount, created_at
        FROM orders ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
-       ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`,
+       ORDER BY created_at DESC, id DESC LIMIT ?`,
     )
-    .bind(...params, pageSize + 1, (page - 1) * pageSize)
-    .all<Pick<OrderRow, "order_no" | "status" | "customer_name" | "customer_phone" | "address_zone" | "total" | "currency" | "payment_method" | "payment_status" | "payment_cod_amount" | "created_at">>();
+    .bind(...params, pageSize + 1)
+    .all<Pick<OrderRow, "id" | "order_no" | "status" | "customer_name" | "customer_phone" | "address_zone" | "total" | "currency" | "payment_method" | "payment_status" | "payment_cod_amount" | "created_at">>();
 
+  const page = results.slice(0, pageSize);
+  const last = page[page.length - 1];
   return {
-    hasMore: results.length > pageSize,
-    orders: results.slice(0, pageSize).map((r) => ({
+    nextCursor: results.length > pageSize && last ? `${last.created_at}~${last.id}` : null,
+    orders: page.map((r) => ({
       orderNo: r.order_no,
       status: r.status,
       customerName: r.customer_name,
@@ -459,17 +479,19 @@ export async function getOrder(db: Database, orderNoInput: string): Promise<Admi
 }
 
 export type UpdateStatusResult =
-  | { ok: true; from: OrderStatus; to: OrderStatus }
+  | { ok: true; from: OrderStatus; to: OrderStatus; stock: "reduce" | "restore" | null }
   | { ok: false; error: "not_found" | "invalid_transition" | "conflict" | "insufficient_stock" };
 
 /**
  * Move an order to a new status, with history + activity log, all in one transaction.
  *
- * On the move into `confirmed`, stock is reduced for every item in the same
- * transaction. The CHECK (stock >= 0) on product_variants makes any line that
- * would go negative fail the whole batch, so either every line is reduced or
- * none is. Every statement is guarded by "order still has status `from`", so
- * two admins confirming at once can't reduce stock twice.
+ * Stock (see stockChangeFor):
+ * - into `confirmed`: every line is reduced. The CHECK (stock >= 0) on
+ *   product_variants makes any line that would go negative fail the whole
+ *   batch, so either every line is reduced or none is.
+ * - confirmed/packed/shipped → cancelled/returned: every line is put back.
+ * Every statement is guarded by "order still has status `from`", so two admins
+ * clicking at once can't change stock twice.
  */
 export async function updateOrderStatus(
   db: Database,
@@ -497,24 +519,30 @@ export async function updateOrderStatus(
       .bind(order.id, to, at, actor.id, order.id, from),
   ];
 
-  if (to === "confirmed") {
+  const stock = stockChangeFor(from, to);
+  let stockLines: { sku: string; qty: number }[] | undefined;
+  if (stock) {
+    // One query for all items, then one UPDATE per line inside the same batch.
     const items = await itemsOf(db, order.id);
+    const sign = stock === "reduce" ? "-" : "+";
+    stockLines = items.map((i) => ({ sku: i.sku, qty: i.qty }));
     for (const item of items) {
       statements.push(
         db
-          .prepare(`UPDATE product_variants SET stock = stock - ? WHERE id = ? AND ${guard}`)
+          .prepare(`UPDATE product_variants SET stock = stock ${sign} ? WHERE id = ? AND ${guard}`)
           .bind(item.qty, item.variantId, order.id, from),
       );
     }
   }
 
   const courier = input.courier ?? null;
+  const after = { status: to, courier: courier ?? undefined, stock: stock ? { change: stock, lines: stockLines } : undefined };
   statements.push(
     db
       .prepare(
         `INSERT INTO activity_logs (admin_id, action, target, before, after, at) SELECT ?, 'order.status', ?, ?, ?, ? WHERE ${guard}`,
       )
-      .bind(actor.id, `order:${orderNo}`, JSON.stringify({ status: from }), JSON.stringify({ status: to, courier: courier ?? undefined }), at, order.id, from),
+      .bind(actor.id, `order:${orderNo}`, JSON.stringify({ status: from }), JSON.stringify(after), at, order.id, from),
     // Must be last: the guards above read the old status.
     db
       .prepare(
@@ -534,7 +562,7 @@ export async function updateOrderStatus(
   }
   const last = results[results.length - 1];
   if (!last || last.meta.changes !== 1) return { ok: false, error: "conflict" }; // someone changed it first
-  return { ok: true, from, to };
+  return { ok: true, from, to, stock };
 }
 
 export async function addCallNote(

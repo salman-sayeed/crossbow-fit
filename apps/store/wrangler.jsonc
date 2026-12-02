@@ -5,26 +5,36 @@
   "compatibility_date": "2026-11-30",
   // Node.js APIs in Workers (kept on for library compatibility)
   "compatibility_flags": ["nodejs_compat"],
-  // Both apps share ONE D1 database. Put the id from `wrangler d1 create crossbow-fit` in both files.
+  // Both apps share ONE D1 database (same database_id in both files).
+  // The binding must stay "DB": all code uses env.DB. If `wrangler d1 create`
+  // offers to edit this file, say no.
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "crossbow-fit",
-      "database_id": "00000000-0000-0000-0000-000000000000",
-      "migrations_dir": "../../packages/core/migrations"
-    }
+      "database_id": "0705260b-ef83-4d22-a2ba-c0d1717eb9bd",
+      "migrations_dir": "../../packages/core/migrations",
+    },
   ],
   // Per-IP limits (Cloudflare rate limiting binding; period must be 10 or 60 seconds).
   // Counters are per Cloudflare location, which is fine for "stop abuse" limits.
   "ratelimits": [
-    { "name": "ORDER_LIMITER", "namespace_id": "1001", "simple": { "limit": 5, "period": 60 } },
-    { "name": "TRACK_LIMITER", "namespace_id": "1002", "simple": { "limit": 10, "period": 60 } }
+    {
+      "name": "ORDER_LIMITER",
+      "namespace_id": "1001",
+      "simple": { "limit": 5, "period": 60 },
+    },
+    {
+      "name": "TRACK_LIMITER",
+      "namespace_id": "1002",
+      "simple": { "limit": 10, "period": 60 },
+    },
   ],
   "assets": {
     "binding": "ASSETS",
-    "directory": "./dist"
+    "directory": "./dist",
   },
   "observability": {
-    "enabled": true
-  }
+    "enabled": true,
+  },
 }

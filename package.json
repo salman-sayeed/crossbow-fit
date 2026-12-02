@@ -15,7 +15,8 @@
     "db:migrate:local": "pnpm --filter @crossbow/admin exec wrangler d1 migrations apply crossbow-fit --local --persist-to ../../.wrangler/state",
     "db:migrate:remote": "pnpm --filter @crossbow/admin exec wrangler d1 migrations apply crossbow-fit --remote",
     "seed:sysadmin": "node scripts/seed-sysadmin.ts",
-    "seed:dev": "node scripts/seed-dev.ts"
+    "seed:dev": "node scripts/seed-dev.ts",
+    "backup": "node scripts/backup-d1.ts"
   },
   "devDependencies": {
     "@types/node": "^24.19.4",
