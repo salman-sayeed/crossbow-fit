@@ -70,6 +70,18 @@ The free plan **fails hard** (queries error, nothing is throttled) past **5,000,
 - Indexes also cost writes (each indexed column updated = one extra row written). Don't add indexes nobody queries.
 - `OR` across two columns needs an index on **each** column, or it scans the table. Check new queries with `EXPLAIN QUERY PLAN` (look for `SCAN` without `USING INDEX`).
 
+## Design
+Tokens live in `apps/store/src/styles/global.css` (`@theme`) as CSS variables and Tailwind utilities. Use the token names, never raw hex values in markup.
+- **Colors**: `bg` #FAF8F5 (page), `ink` #1A1A1A (text), `muted` #6B6B6B (secondary text), `line` #E4E0DA (borders/dividers), `accent` #D0002F.
+  - Accent sparingly: sale prices, badges, active link, announcement bar. Nothing else.
+  - Primary buttons: `bg-ink text-bg`.
+- **Fonts** (self-hosted with `@fontsource`, latin subset, woff2, `font-display: swap`):
+  - `font-heading` = Montserrat 600/700 for headings, nav, labels and the wordmark: uppercase, letter-spacing ~0.14em (the `caps` utility).
+  - `font-body` = Inter 400/500 for body text (default on `<body>`).
+  - Preloaded in `Base.astro`: Inter 400 and Montserrat 700. Don't add other weights without a reason.
+- Thin 1px borders in `line`, **no shadows**, corners max 2px (`rounded-sm`). The theme removes the shadow utilities and larger radii so they can't creep in.
+- **Logo**: header uses the text wordmark "CROSSBOW FIT", not an image. The badge (footer, Open Graph) and favicons are generated from `assets/brand/badge.png` (source files, not deployed) by `node scripts/brand-assets.ts` (sharp, Node only). Re-run it if the PNG changes.
+
 ## Database
 - Schema lives in `packages/core/migrations/` as numbered `.sql` files. Never edit a migration that has been applied; add a new file.
 - Apply: `pnpm db:migrate:local` / `pnpm db:migrate:remote`.

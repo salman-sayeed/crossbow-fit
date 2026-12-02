@@ -1,1 +1,48 @@
 @import "tailwindcss";
+
+/* Fonts: latin subset only, woff2 (+woff fallback), font-display: swap. */
+@import "@fontsource/inter/latin-400.css";
+@import "@fontsource/inter/latin-500.css";
+@import "@fontsource/montserrat/latin-600.css";
+@import "@fontsource/montserrat/latin-700.css";
+
+/* Design tokens (CLAUDE.md → Design). */
+@theme {
+  --color-bg: #faf8f5;
+  --color-ink: #1a1a1a;
+  --color-muted: #6b6b6b;
+  --color-line: #e4e0da;
+  --color-accent: #d0002f;
+
+  --font-heading: "Montserrat", ui-sans-serif, system-ui, sans-serif;
+  --font-body: "Inter", ui-sans-serif, system-ui, sans-serif;
+
+  /* No shadows; corners max 2px. */
+  --shadow-*: initial;
+  --inset-shadow-*: initial;
+  --drop-shadow-*: initial;
+  --radius-*: initial;
+  --radius-sm: 2px;
+}
+
+@layer base {
+  html {
+    background-color: var(--color-bg);
+    color: var(--color-ink);
+    font-family: var(--font-body);
+  }
+  /* 1px borders default to the line colour. */
+  *,
+  ::before,
+  ::after {
+    border-color: var(--color-line);
+  }
+}
+
+/* Headings, nav, labels, wordmark: uppercase Montserrat with wide tracking. */
+@utility caps {
+  font-family: var(--font-heading);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+}
