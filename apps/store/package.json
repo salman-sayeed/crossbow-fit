@@ -1,0 +1,28 @@
+{
+  "name": "@crossbow/store",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler types && astro dev --port 4321",
+    "build": "wrangler types && astro build",
+    "preview": "astro build && wrangler dev --port 4321 --persist-to ../../.wrangler/state",
+    "deploy": "astro build && wrangler deploy",
+    "typecheck": "wrangler types && astro check"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.12",
+    "@types/node": "^24.19.4",
+    "typescript": "^6.0.3",
+    "wrangler": "^4.170.0"
+  },
+  "dependencies": {
+    "@astrojs/cloudflare": "^14.4.10",
+    "@astrojs/preact": "^6.1.6",
+    "@crossbow/core": "workspace:*",
+    "@tailwindcss/vite": "^4.3.5",
+    "astro": "^7.4.14",
+    "preact": "^10.29.8",
+    "tailwindcss": "^4.3.5",
+    "zod": "^4.6.7"
+  }
+}

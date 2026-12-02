@@ -1,0 +1,24 @@
+---
+import "../styles/global.css";
+interface Props { title?: string }
+const { title = "Crossbow Fit" } = Astro.props;
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+  </head>
+  <body>
+    <!-- Placeholder nav for development. Real header is designed later. -->
+    <nav class="p-4">
+      <a href="/">Home</a> · <a href="/men">Men</a> · <a href="/women">Women</a> ·
+      <a href="/unisex">Unisex</a> · <a href="/accessories">Accessories</a> ·
+      <a href="/cart">Cart</a> · <a href="/track">Track order</a>
+    </nav>
+    <main class="p-4">
+      <slot />
+    </main>
+  </body>
+</html>

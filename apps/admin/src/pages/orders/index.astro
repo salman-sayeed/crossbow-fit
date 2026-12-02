@@ -1,0 +1,27 @@
+---
+import { env } from "cloudflare:workers";
+import { listOrders } from "@crossbow/core/db/admin";
+import { ORDER_STATUSES, type OrderStatus } from "@crossbow/core/constants";
+import { formatMoney } from "@crossbow/core/utils/money";
+import Base from "../../layouts/Base.astro";
+import { requirePagePermission } from "../../lib/auth.ts";
+import { summaryForViewer } from "../../lib/contact.ts";
+const admin = requirePagePermission(Astro, "orders.view");
+if (admin instanceof Response) return admin;
+
+const s = Astro.url.searchParams.get("status");
+const status = (ORDER_STATUSES as readonly string[]).includes(s ?? "") ? (s as OrderStatus) : undefined;
+const { orders } = await listOrders(env.DB, { status });
+---
+<Base title="Orders · Crossbow Fit Admin">
+  <h1 class="text-xl font-bold">Orders</h1>
+  <p>Orders placeholder. Design comes later.</p>
+  <p>Filter: <a href="/orders">all</a>{ORDER_STATUSES.map((st) => <> · <a href={`/orders?status=${st}`}>{st}</a></>)}</p>
+  {orders.length === 0 ? <p>No orders.</p> : (
+    <ul>
+      {orders.map((o) => summaryForViewer(o, admin)).map((o) => (
+        <li><a href={`/orders/${o.orderNo}`}>{o.orderNo}</a> — {o.status} — {o.customerName} {o.customerPhone} — {formatMoney(o.total, o.currency)} ({o.paymentMethod}, {o.paymentStatus})</li>
+      ))}
+    </ul>
+  )}
+</Base>

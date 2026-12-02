@@ -1,0 +1,10 @@
+---
+import Base from "../layouts/Base.astro";
+import { requirePagePermission } from "../lib/auth.ts";
+const admin = requirePagePermission(Astro, "products.edit");
+if (admin instanceof Response) return admin;
+---
+<Base title="Categories · Crossbow Fit Admin">
+  <h1 class="text-xl font-bold">Categories</h1>
+  <p>Categories placeholder. Design comes later.</p>
+</Base>

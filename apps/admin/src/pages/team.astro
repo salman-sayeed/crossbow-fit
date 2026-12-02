@@ -1,0 +1,10 @@
+---
+import Base from "../layouts/Base.astro";
+import { requirePagePermission } from "../lib/auth.ts";
+const admin = requirePagePermission(Astro, "mods.manage", "admins.manage");
+if (admin instanceof Response) return admin;
+---
+<Base title="Team · Crossbow Fit Admin">
+  <h1 class="text-xl font-bold">Team</h1>
+  <p>Admins and mods placeholder. Design comes later.</p>
+</Base>

@@ -1,0 +1,7 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "store", "runtimeExecutable": "pnpm", "runtimeArgs": ["dev:store"], "port": 4321 },
+    { "name": "admin", "runtimeExecutable": "pnpm", "runtimeArgs": ["dev:admin"], "port": 4322 }
+  ]
+}

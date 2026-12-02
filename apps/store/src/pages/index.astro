@@ -1,0 +1,14 @@
+---
+import { env } from "cloudflare:workers";
+import { getPublicSettings, listActiveProducts } from "@crossbow/core/db/store";
+import Base from "../layouts/Base.astro";
+import ProductList from "../components/ProductList.astro";
+const [settings, featured] = await Promise.all([getPublicSettings(env.DB), listActiveProducts(env.DB, { featured: true, limit: 12 })]);
+---
+<Base>
+  <h1 class="text-xl font-bold">Crossbow Fit</h1>
+  <p>Home page placeholder. Design comes later.</p>
+  {settings.announcement && <p><strong>{settings.announcement}</strong></p>}
+  <h2>Featured</h2>
+  <ProductList products={featured} />
+</Base>

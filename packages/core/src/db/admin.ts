@@ -1,0 +1,32 @@
+/**
+ * Database functions for the ADMIN app: everything the store has, plus writes.
+ * Never import this from apps/store (the store build fails if you do).
+ * Permission checks happen in the admin routes (requirePermission) before calling these.
+ */
+export * from "./store.ts";
+export { type Actor } from "./client.ts";
+export { createProduct, updateProduct, archiveProduct, type ProductWriteResult, type ProductWriteError } from "./products.ts";
+export { upsertCategory, type UpsertCategoryResult } from "./categories.ts";
+export {
+  listOrders,
+  getOrder,
+  updateOrderStatus,
+  addCallNote,
+  verifyPayment,
+  type AdminOrder,
+  type OrderSummary,
+  type ListOrdersOptions,
+  type UpdateStatusResult,
+  type VerifyPaymentResult,
+} from "./orders.ts";
+export {
+  findAdminByEmail,
+  createSession,
+  getSession,
+  deleteSession,
+  deleteSessionsForAdmin,
+  type Admin,
+  type AdminWithHash,
+} from "./admins.ts";
+export { updateSettings } from "./settings.ts";
+export { logActivity, type ActivityEntry } from "./activityLogs.ts";

@@ -1,0 +1,18 @@
+---
+import type { StoreProduct } from "@crossbow/core/db/store";
+import { formatMoney } from "@crossbow/core/utils/money";
+interface Props { products: StoreProduct[] }
+const { products } = Astro.props;
+---
+{products.length === 0 ? (
+  <p>No products yet.</p>
+) : (
+  <ul>
+    {products.map((p) => (
+      <li>
+        <a href={`/product/${p.slug}`}>{p.name}</a> — {formatMoney(p.price, p.currency)}
+        {p.compareAtPrice && <s>{formatMoney(p.compareAtPrice, p.currency)}</s>}
+      </li>
+    ))}
+  </ul>
+)}

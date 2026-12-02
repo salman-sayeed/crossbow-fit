@@ -1,0 +1,10 @@
+---
+import Base from "../layouts/Base.astro";
+import { requirePagePermission } from "../lib/auth.ts";
+const admin = requirePagePermission(Astro, "logs.view");
+if (admin instanceof Response) return admin;
+---
+<Base title="Activity log · Crossbow Fit Admin">
+  <h1 class="text-xl font-bold">Activity log</h1>
+  <p>Activity log placeholder. Design comes later.</p>
+</Base>

@@ -1,0 +1,9 @@
+---
+import Base from "../layouts/Base.astro";
+import CartView from "../components/islands/CartView.tsx";
+---
+<Base title="Cart · Crossbow Fit">
+  <h1 class="text-xl font-bold">Cart</h1>
+  <p>Cart placeholder. Design comes later.</p>
+  <CartView client:load />
+</Base>

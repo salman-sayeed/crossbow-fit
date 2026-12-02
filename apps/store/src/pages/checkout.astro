@@ -1,0 +1,16 @@
+---
+import { env } from "cloudflare:workers";
+import { getPublicSettings } from "@crossbow/core/db/store";
+import Base from "../layouts/Base.astro";
+import CheckoutForm from "../components/islands/CheckoutForm.tsx";
+const settings = await getPublicSettings(env.DB);
+---
+<Base title="Checkout · Crossbow Fit">
+  <h1 class="text-xl font-bold">Checkout</h1>
+  <p>Checkout placeholder. Design comes later. Our team calls every customer to confirm the order.</p>
+  {settings.storeOpen ? (
+    <CheckoutForm client:load currency={settings.currency} deliveryCharge={settings.deliveryCharge} paymentNumbers={settings.paymentNumbers} />
+  ) : (
+    <p>We are not taking orders right now.</p>
+  )}
+</Base>

@@ -1,0 +1,11 @@
+---
+import Base from "../layouts/Base.astro";
+import { requirePagePermission } from "../lib/auth.ts";
+const admin = requirePagePermission(Astro);
+if (admin instanceof Response) return admin;
+---
+<Base>
+  <h1 class="text-xl font-bold">Dashboard</h1>
+  <p>Dashboard placeholder. Design comes later.</p>
+  <p>Logged in as {admin.name} ({admin.role}).</p>
+</Base>

@@ -1,0 +1,47 @@
+---
+// Works without JavaScript: the form posts back to this page.
+import { formatMoney } from "@crossbow/core/utils/money";
+import Base from "../layouts/Base.astro";
+import { type TrackResult, trackOrder } from "../lib/track.ts";
+
+let result: TrackResult | null = null;
+let orderNo = "";
+let phone = "";
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  orderNo = String(form.get("orderNo") ?? "").slice(0, 20);
+  phone = String(form.get("phone") ?? "").slice(0, 20);
+  result = await trackOrder(Astro.request, { orderNo, phone });
+  if (!result.ok) Astro.response.status = result.error === "rate_limited" ? 429 : result.error === "not_found" ? 404 : 400;
+}
+const messages = {
+  rate_limited: "Too many tries. Please wait a minute.",
+  invalid_input: "Enter your order number and phone number.",
+  not_found: "No order found with that order number and phone number.",
+};
+---
+<Base title="Track order · Crossbow Fit">
+  <h1 class="text-xl font-bold">Track your order</h1>
+  <p>Tracking placeholder. Design comes later.</p>
+  <form method="post">
+    <p><label>Order number <input name="orderNo" value={orderNo} required placeholder="CBF-XXXX" autocapitalize="characters" /></label></p>
+    <p><label>Phone number <input name="phone" value={phone} required inputmode="tel" placeholder="01XXXXXXXXX" /></label></p>
+    <button type="submit">Track</button>
+  </form>
+  {result && !result.ok && <p role="alert">{messages[result.error]}</p>}
+  {result?.ok && (
+    <section>
+      <h2>Order {result.order.orderNo}: {result.order.status}</h2>
+      <ul>
+        {result.order.items.map((i) => (
+          <li>{i.name} {[i.size, i.color].filter(Boolean).join(" / ")} × {i.qty} — {formatMoney(i.unitPrice * i.qty, result.order.currency)}</li>
+        ))}
+      </ul>
+      <p>Total {formatMoney(result.order.total, result.order.currency)} · Paid {formatMoney(result.order.payment.amountPaid, result.order.currency)} ({result.order.payment.status}) · Due on delivery {formatMoney(result.order.payment.codAmount, result.order.currency)}</p>
+      {result.order.courier && <p>Courier: {result.order.courier.name} {result.order.courier.trackingId}</p>}
+      <ol>
+        {result.order.statusHistory.map((h) => <li>{h.status} — {new Date(h.at).toLocaleString("en-BD", { timeZone: "Asia/Dhaka" })}</li>)}
+      </ol>
+    </section>
+  )}
+</Base>

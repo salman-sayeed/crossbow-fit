@@ -1,0 +1,42 @@
+---
+import "../styles/global.css";
+import { type Permission, can } from "@crossbow/core/permissions";
+interface Props { title?: string }
+const { title = "Crossbow Fit Admin" } = Astro.props;
+const admin = Astro.locals.admin;
+
+// Cosmetic only: hides links the admin can't use. Every page and API checks on the server.
+const links: { href: string; label: string; anyOf: Permission[] }[] = [
+  { href: "/", label: "Dashboard", anyOf: [] },
+  { href: "/orders", label: "Orders", anyOf: ["orders.view"] },
+  { href: "/products", label: "Products", anyOf: ["products.edit", "stock.edit"] },
+  { href: "/categories", label: "Categories", anyOf: ["products.edit"] },
+  { href: "/team", label: "Team", anyOf: ["mods.manage", "admins.manage"] },
+  { href: "/settings", label: "Settings", anyOf: ["settings.edit"] },
+  { href: "/logs", label: "Logs", anyOf: ["logs.view"] },
+];
+const visible = links.filter((l) => l.anyOf.length === 0 || l.anyOf.some((p) => can(admin, p)));
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>{title}</title>
+  </head>
+  <body>
+    <!-- Placeholder nav for development. Real layout is designed later. -->
+    <nav class="p-4">
+      {visible.map((l, i) => <>{i > 0 && " · "}<a href={l.href}>{l.label}</a></>)}
+      {admin && (
+        <form method="post" action="/logout" style="display:inline">
+          · {admin.name} ({admin.role}) <button type="submit">Log out</button>
+        </form>
+      )}
+    </nav>
+    <main class="p-4">
+      <slot />
+    </main>
+  </body>
+</html>

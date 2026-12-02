@@ -1,0 +1,42 @@
+import { defineMiddleware } from "astro:middleware";
+import { env } from "cloudflare:workers";
+import { getSession } from "@crossbow/core/db/admin";
+import { error } from "@crossbow/core/http";
+import { SESSION_COOKIE, clearSessionCookie, isPublicPath, sessionSecret } from "./lib/auth.ts";
+
+const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+export const onRequest = defineMiddleware(async (ctx, next) => {
+  const { request, url, cookies, locals } = ctx;
+  const isApi = url.pathname.startsWith("/api/");
+
+  // CSRF: writes must come from our own pages. (Plus sameSite=lax cookies and JSON-only APIs.)
+  if (!SAFE_METHODS.has(request.method)) {
+    const origin = request.headers.get("origin");
+    if (origin !== url.origin) {
+      return isApi ? error(403, "bad_origin", "Cross-site request blocked.") : new Response("Cross-site request blocked.", { status: 403 });
+    }
+  }
+
+  locals.admin = null;
+  const token = cookies.get(SESSION_COOKIE)?.value;
+  if (token) {
+    const session = await getSession(env.DB, token, sessionSecret());
+    if (session) locals.admin = session.admin;
+    else clearSessionCookie(ctx); // expired, logged out elsewhere or disabled
+  }
+
+  if (!locals.admin && !isPublicPath(url.pathname)) {
+    if (isApi) return error(401, "unauthorized", "Please log in.");
+    const nextPath = url.pathname + url.search;
+    return ctx.redirect(`/login${nextPath !== "/" ? `?next=${encodeURIComponent(nextPath)}` : ""}`, 302);
+  }
+
+  const response = await next();
+  // Admin pages are private: never cache, never index, never frame.
+  response.headers.set("cache-control", "no-store");
+  response.headers.set("x-robots-tag", "noindex, nofollow");
+  response.headers.set("x-frame-options", "DENY");
+  response.headers.set("referrer-policy", "same-origin");
+  return response;
+});
