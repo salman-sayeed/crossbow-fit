@@ -1,4 +1,12 @@
-import type { Audience, ProductStatus } from "../constants.ts";
+import {
+  type Audience,
+  LISTING_PAGE_SIZE,
+  MAX_LINE_QTY,
+  type ProductSort,
+  type ProductStatus,
+  type StockFilter,
+  isNewProduct,
+} from "../constants.ts";
 import type { ProductInput } from "../schema/product.ts";
 import { searchTerms } from "../utils/search.ts";
 import { logStatement } from "./activityLogs.ts";
@@ -146,6 +154,228 @@ export async function getProductBySlug(db: Database, slug: string): Promise<Stor
   return toStoreProduct(row, variants.get(row.id) ?? []);
 }
 
+// ---- category listings ----
+
+/** One variant as the quick-buy modal needs it. maxQty caps the qty stepper (never the exact stock above MAX_LINE_QTY). */
+export interface ListedVariant {
+  sku: string;
+  size: string;
+  color: string;
+  maxQty: number; // 0 = sold out
+}
+
+/** Everything a product card (and its quick-buy modal) needs. */
+export interface ListedProduct {
+  id: number;
+  slug: string;
+  name: string;
+  price: number;
+  compareAtPrice: number | null;
+  currency: string;
+  image: ProductImage | null;
+  isHot: boolean;
+  isNew: boolean;
+  soldOut: boolean;
+  sizeChartId: number | null;
+  variants: ListedVariant[];
+}
+
+export interface ListProductsInput {
+  /** "men" and "women" also include unisex products. Leave out for every audience (e.g. /accessories). */
+  audience?: Audience;
+  categorySlug?: string;
+  minPrice?: number;
+  maxPrice?: number;
+  stock?: StockFilter; // default "all"
+  sort?: ProductSort; // default "newest"
+  page?: number; // 1-based
+  perPage?: number; // default LISTING_PAGE_SIZE, max 60
+  now?: Date; // for "New"; tests pass a fixed date
+  /** Also return the categories that have active products in this audience (category chips). Same round trip. */
+  includeCategories?: boolean;
+}
+
+export interface ListingCategory {
+  name: string;
+  slug: string;
+}
+
+export interface ProductListing {
+  items: ListedProduct[];
+  /** Products matching every filter (for "15 products" and pagination). */
+  total: number;
+  /** Cheapest and dearest price in this audience/category, ignoring the price and stock filters (slider bounds). null = no products. */
+  priceRange: { min: number; max: number } | null;
+  page: number;
+  perPage: number;
+  pageCount: number;
+  /** Only with includeCategories. In display order. */
+  categories?: ListingCategory[];
+}
+
+const audiencesFor = (a: Audience): Audience[] => (a === "unisex" ? ["unisex"] : [a, "unisex"]);
+
+// Sold-out products always go last (with stock=in/out every row has the same
+// in_stock, so the prefix changes nothing). p.id is the tie-breaker so pages
+// don't overlap; it is the implicit last column of every index.
+const LISTING_ORDER: Record<ProductSort, string> = {
+  newest: "p.in_stock DESC, p.created_at DESC, p.id DESC",
+  popular: "p.in_stock DESC, p.sold_count DESC, p.id DESC",
+  price_asc: "p.in_stock DESC, p.price ASC, p.id ASC",
+  price_desc: "p.in_stock DESC, p.price DESC, p.id DESC",
+  name_asc: "p.in_stock DESC, p.name COLLATE NOCASE ASC, p.id ASC",
+  name_desc: "p.in_stock DESC, p.name COLLATE NOCASE DESC, p.id DESC",
+};
+
+interface ListingRow {
+  id: number;
+  slug: string;
+  name: string;
+  price: number;
+  compare_at_price: number | null;
+  currency: string;
+  images: string;
+  is_hot: number;
+  in_stock: number;
+  size_chart_id: number | null;
+  created_at: string;
+  variants: string; // JSON [[id, sku, size, color, stock], ...]
+}
+
+export interface ListingQueries {
+  page: number;
+  perPage: number;
+  items: { sql: string; params: (string | number)[] };
+  totals: { sql: string; params: (string | number)[] };
+  /** Categories with active products in the audience (each EXISTS is an index probe on products_listing). */
+  categories: { sql: string; params: (string | number)[] };
+}
+
+/** The two listing statements (exported for the EXPLAIN QUERY PLAN tests). */
+export function listingQueries(input: ListProductsInput = {}): ListingQueries {
+  const perPage = Math.min(Math.max(Math.trunc(input.perPage ?? LISTING_PAGE_SIZE), 1), 60);
+  const page = Math.max(Math.trunc(input.page ?? 1), 1);
+  const sort = input.sort ?? "newest";
+  const stock = input.stock ?? "all";
+
+  // Base: what this page is about. The price range is taken over this.
+  const base = ["p.status = 'active'"];
+  const baseParams: (string | number)[] = [];
+  if (input.categorySlug) {
+    // Scalar subquery runs once; the index then gets category_id as an equality.
+    base.push("p.category_id = (SELECT id FROM categories WHERE slug = ? AND active = 1)");
+    baseParams.push(input.categorySlug);
+  } else {
+    // Categories are few: read once into a list, no join per product.
+    base.push("p.category_id IN (SELECT id FROM categories WHERE active = 1)");
+  }
+  if (input.audience) {
+    const list = audiencesFor(input.audience);
+    base.push(`p.audience IN (${placeholders(list.length)})`);
+    baseParams.push(...list);
+  }
+
+  // Filters the visitor picked.
+  let lo = input.minPrice;
+  let hi = input.maxPrice;
+  if (lo !== undefined && hi !== undefined && lo > hi) [lo, hi] = [hi, lo];
+  const filters: string[] = [];
+  const filterParams: number[] = [];
+  if (lo !== undefined) {
+    filters.push("p.price >= ?");
+    filterParams.push(lo);
+  }
+  if (hi !== undefined) {
+    filters.push("p.price <= ?");
+    filterParams.push(hi);
+  }
+  if (stock !== "all") filters.push(`p.in_stock = ${stock === "in" ? 1 : 0}`);
+
+  const audienceList = input.audience ? audiencesFor(input.audience) : [];
+  const where = [...base, ...filters].join(" AND ");
+  const matches = filters.length ? `SUM(CASE WHEN ${filters.join(" AND ")} THEN 1 ELSE 0 END)` : "COUNT(*)";
+  return {
+    page,
+    perPage,
+    items: {
+      sql: `SELECT p.id, p.slug, p.name, p.price, p.compare_at_price, p.currency, p.images, p.is_hot, p.in_stock,
+           p.size_chart_id, p.created_at,
+           (SELECT json_group_array(json_array(v.id, v.sku, v.size, v.color, v.stock))
+              FROM product_variants v WHERE v.product_id = p.id) AS variants
+         FROM products p
+         WHERE ${where}
+         ORDER BY ${LISTING_ORDER[sort]}
+         LIMIT ? OFFSET ?`,
+      params: [...baseParams, ...filterParams, perPage, (page - 1) * perPage],
+    },
+    totals: {
+      sql: `SELECT ${matches} AS total, MIN(p.price) AS min_price, MAX(p.price) AS max_price
+         FROM products p WHERE ${base.join(" AND ")}`,
+      params: [...filterParams, ...baseParams],
+    },
+    categories: {
+      sql: `SELECT c.name, c.slug FROM categories c
+         WHERE c.active = 1 AND EXISTS (
+           SELECT 1 FROM products p WHERE p.status = 'active'
+             ${audienceList.length ? `AND p.audience IN (${placeholders(audienceList.length)})` : ""}
+             AND p.category_id = c.id)
+         ORDER BY c.sort_order, c.name`,
+      params: audienceList,
+    },
+  };
+}
+
+/**
+ * Active products for a category page, with filters, sort and page.
+ * Two statements in ONE batch (one round trip): the page of items, and
+ * total + price range. Variants come with each item through a correlated
+ * subquery (index product_variants_product), not a second query.
+ *
+ * Indexes: products_listing (status, audience, category_id, price) for
+ * audience/category/price filters, products_status_created / products_status_sold
+ * for the newest/popular order. Checked with EXPLAIN QUERY PLAN in listing.test.ts.
+ */
+export async function listProducts(db: Database, input: ListProductsInput = {}): Promise<ProductListing> {
+  const { page, perPage, items: q, totals: tq, categories: cq } = listingQueries(input);
+  const [itemsRes, totalsRes, categoriesRes] = await db.batch([
+    db.prepare(q.sql).bind(...q.params),
+    db.prepare(tq.sql).bind(...tq.params),
+    ...(input.includeCategories ? [db.prepare(cq.sql).bind(...cq.params)] : []),
+  ]);
+
+  const now = input.now ?? new Date();
+  const items = (itemsRes!.results as unknown as ListingRow[]).map((r): ListedProduct => {
+    const variants = parseJson<[number, string, string, string, number][]>(r.variants, [])
+      .sort((a, b) => a[0] - b[0])
+      .map(([, sku, size, color, stock]) => ({ sku, size, color, maxQty: Math.min(Math.max(stock, 0), MAX_LINE_QTY) }));
+    return {
+      id: r.id,
+      slug: r.slug,
+      name: r.name,
+      price: r.price,
+      compareAtPrice: r.compare_at_price,
+      currency: r.currency,
+      image: parseJson<ProductImage[]>(r.images, [])[0] ?? null,
+      isHot: r.is_hot === 1,
+      isNew: isNewProduct(r.created_at, now),
+      soldOut: r.in_stock === 0,
+      sizeChartId: r.size_chart_id,
+      variants,
+    };
+  });
+  const t = totalsRes!.results[0] as { total: number | null; min_price: number | null; max_price: number | null } | undefined;
+  const total = t?.total ?? 0;
+  return {
+    items,
+    total,
+    priceRange: t?.min_price == null || t.max_price == null ? null : { min: t.min_price, max: t.max_price },
+    page,
+    perPage,
+    pageCount: Math.ceil(total / perPage),
+    ...(categoriesRes ? { categories: categoriesRes.results as unknown as ListingCategory[] } : {}),
+  };
+}
+
 // ---- search ----
 
 export { searchTerms };
@@ -221,12 +451,13 @@ export async function createProduct(db: Database, input: ProductInput, actor: Ac
       db
         .prepare(
           `INSERT INTO products (slug, name, description, audience, category_id, price, compare_at_price, currency,
-             images, status, featured, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             images, status, featured, is_hot, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .bind(
           input.slug, input.name, input.description, input.audience, input.categoryId, input.price,
-          input.compareAtPrice, input.currency, JSON.stringify(input.images), input.status, input.featured ? 1 : 0, at, at,
+          input.compareAtPrice, input.currency, JSON.stringify(input.images), input.status, input.featured ? 1 : 0,
+          input.isHot ? 1 : 0, at, at,
         ),
       ...input.variants.map((v) =>
         db
@@ -285,12 +516,14 @@ export async function updateProduct(db: Database, id: number, input: ProductInpu
       db
         .prepare(
           `UPDATE products SET slug = ?, name = ?, description = ?, audience = ?, category_id = ?, price = ?,
-             compare_at_price = ?, currency = ?, images = ?, status = ?, featured = ?, updated_at = ?
+             compare_at_price = ?, currency = ?, images = ?, status = ?, featured = ?, is_hot = COALESCE(?, is_hot),
+             updated_at = ?
            WHERE id = ?`,
         )
         .bind(
           input.slug, input.name, input.description, input.audience, input.categoryId, input.price,
-          input.compareAtPrice, input.currency, JSON.stringify(input.images), input.status, input.featured ? 1 : 0, at, id,
+          input.compareAtPrice, input.currency, JSON.stringify(input.images), input.status, input.featured ? 1 : 0,
+          input.isHot === undefined ? null : input.isHot ? 1 : 0, at, id,
         ),
       ...input.variants.map((v) =>
         db

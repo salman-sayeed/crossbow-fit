@@ -1,0 +1,43 @@
+---
+// "Home / Men / T-Shirts". The last item is the current page (not a link).
+// Also writes BreadcrumbList JSON-LD for search engines.
+// Use on every page except the home page.
+interface Crumb {
+  label: string;
+  /** Path like "/men". Leave out on the last item. */
+  href?: string;
+}
+interface Props {
+  /** Without "Home": it is added. */
+  items: Crumb[];
+}
+const crumbs: Crumb[] = [{ label: "Home", href: "/" }, ...Astro.props.items];
+const last = crumbs.length - 1;
+const jsonLd = {
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  itemListElement: crumbs.map((c, i) => ({
+    "@type": "ListItem",
+    position: i + 1,
+    name: c.label,
+    item: new URL(i === last ? Astro.url.pathname : (c.href ?? "/"), Astro.url).href,
+  })),
+};
+// "<" escaped so a label can never close the script tag.
+const ld = JSON.stringify(jsonLd).replace(/</g, "\\u003c");
+---
+<nav aria-label="Breadcrumb" class="mb-3 text-xs text-muted">
+  <ol class="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+    {crumbs.map((c, i) => (
+      <li class="flex items-center gap-x-1.5">
+        {i > 0 && <span aria-hidden="true">/</span>}
+        {i === last ? (
+          <span aria-current="page" class="text-ink">{c.label}</span>
+        ) : (
+          <a href={c.href} class="hover:text-ink hover:underline">{c.label}</a>
+        )}
+      </li>
+    ))}
+  </ol>
+</nav>
+<script type="application/ld+json" set:html={ld} />

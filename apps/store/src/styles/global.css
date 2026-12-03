@@ -81,3 +81,51 @@
   height: 2.5rem;
   border-radius: var(--radius-sm);
 }
+
+/* Modal <dialog> (QuickBuy, SizeChartModal): bottom sheet on phones, centred
+   box from sm. Page scroll is locked by the html:has(dialog[open]) rule above;
+   the animations are switched off by the reduced-motion rule. */
+@layer components {
+  .modal {
+    margin: auto 0 0;
+    width: 100%;
+    max-width: 100%;
+    max-height: 90dvh;
+    padding: 0;
+    border-top: 1px solid var(--color-line);
+    background: var(--color-bg);
+    color: var(--color-ink);
+    overscroll-behavior: contain;
+  }
+  .modal::backdrop {
+    background: color-mix(in srgb, var(--color-ink) 45%, transparent);
+  }
+  .modal[open] {
+    animation: modal-sheet-in 0.2s ease-out;
+  }
+  .modal[open]::backdrop {
+    animation: modal-fade-in 0.2s ease-out;
+  }
+  @media (min-width: 640px) {
+    .modal {
+      margin: auto;
+      width: min(30rem, calc(100% - 2rem));
+      max-height: min(90dvh, 44rem);
+      border: 1px solid var(--color-line);
+      border-radius: var(--radius-sm);
+    }
+    .modal[open] {
+      animation-name: modal-fade-in;
+    }
+  }
+  @keyframes modal-sheet-in {
+    from {
+      transform: translateY(100%);
+    }
+  }
+  @keyframes modal-fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+}

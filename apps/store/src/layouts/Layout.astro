@@ -20,6 +20,8 @@ interface Props {
   image?: string;
   /** Keep this page out of search engines (search results, cart, checkout…). */
   noindex?: boolean;
+  /** Canonical path + query, e.g. "/men?page=2". Defaults to the path without a query. */
+  canonical?: string;
 }
 
 const SITE_NAME = "Crossbow Fit";
@@ -29,11 +31,12 @@ const {
   description = "Retro-inspired clothing, made in Bangladesh. Cash on delivery all over Bangladesh.",
   image = DEFAULT_IMAGE,
   noindex = false,
+  canonical: canonicalPath,
 } = Astro.props;
 
 const settings = await requestSettings(Astro.request);
 const fullTitle = title ? `${title} · ${SITE_NAME}` : SITE_NAME;
-const canonical = new URL(Astro.url.pathname, Astro.url).href;
+const canonical = new URL(canonicalPath ?? Astro.url.pathname, Astro.url).href;
 const imageUrl = new URL(image, Astro.url).href; // Open Graph needs absolute URLs
 ---
 <!doctype html>

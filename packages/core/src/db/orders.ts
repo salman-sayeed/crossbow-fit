@@ -490,6 +490,7 @@ export type UpdateStatusResult =
  *   product_variants makes any line that would go negative fail the whole
  *   batch, so either every line is reduced or none is.
  * - confirmed/packed/shipped → cancelled/returned: every line is put back.
+ * products.sold_count goes up/down by the same qty in the same batch.
  * Every statement is guarded by "order still has status `from`", so two admins
  * clicking at once can't change stock twice.
  */
@@ -531,6 +532,20 @@ export async function updateOrderStatus(
         db
           .prepare(`UPDATE product_variants SET stock = stock ${sign} ? WHERE id = ? AND ${guard}`)
           .bind(item.qty, item.variantId, order.id, from),
+      );
+    }
+    // sold_count ("Popular" sort) moves with the stock: one UPDATE per product, not per line.
+    const soldByProduct = new Map<number, number>();
+    for (const item of items) soldByProduct.set(item.productId, (soldByProduct.get(item.productId) ?? 0) + item.qty);
+    for (const [productId, qty] of soldByProduct) {
+      statements.push(
+        db
+          .prepare(
+            stock === "reduce"
+              ? `UPDATE products SET sold_count = sold_count + ? WHERE id = ? AND ${guard}`
+              : `UPDATE products SET sold_count = MAX(sold_count - ?, 0) WHERE id = ? AND ${guard}`,
+          )
+          .bind(qty, productId, order.id, from),
       );
     }
   }

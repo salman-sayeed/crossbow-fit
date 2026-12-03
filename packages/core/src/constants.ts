@@ -64,6 +64,24 @@ export type Audience = (typeof AUDIENCES)[number];
 export const PRODUCT_STATUSES = ["draft", "active", "archived"] as const;
 export type ProductStatus = (typeof PRODUCT_STATUSES)[number];
 
+/** Listing sort options (?sort= on category pages). First one is the default. */
+export const PRODUCT_SORTS = ["newest", "popular", "price_asc", "price_desc", "name_asc", "name_desc"] as const;
+export type ProductSort = (typeof PRODUCT_SORTS)[number];
+
+export const STOCK_FILTERS = ["all", "in", "out"] as const;
+export type StockFilter = (typeof STOCK_FILTERS)[number];
+
+/** Products per listing page. */
+export const LISTING_PAGE_SIZE = 24;
+
+/** A product counts as "New" for this many days after it was created (computed, not stored). */
+export const NEW_PRODUCT_DAYS = 30;
+
+export function isNewProduct(createdAt: string, now: Date = new Date()): boolean {
+  const created = Date.parse(createdAt);
+  return Number.isFinite(created) && now.getTime() - created < NEW_PRODUCT_DAYS * 24 * 60 * 60 * 1000;
+}
+
 export const CURRENCIES = ["BDT"] as const;
 export type Currency = (typeof CURRENCIES)[number];
 export const DEFAULT_CURRENCY: Currency = "BDT";

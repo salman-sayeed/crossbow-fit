@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { AUDIENCES, DEFAULT_CURRENCY, PRODUCT_STATUSES } from "../constants.ts";
+import { AUDIENCES, DEFAULT_CURRENCY, PRODUCT_SORTS, PRODUCT_STATUSES, STOCK_FILTERS } from "../constants.ts";
 import { amount, currency, id, slug } from "./common.ts";
 
 export const productImage = z.object({
@@ -34,6 +34,8 @@ export const productInput = z
     variants: z.array(variantInput).min(1).max(50),
     status: z.enum(PRODUCT_STATUSES).default("draft"),
     featured: z.boolean().default(false),
+    // Left out = keep the current value (forms that don't show it can't reset it).
+    isHot: z.boolean().optional(),
   })
   .superRefine((p, ctx) => {
     if (p.compareAtPrice !== null && p.compareAtPrice <= p.price) {
@@ -47,3 +49,39 @@ export const productInput = z
   });
 export type ProductInput = z.infer<typeof productInput>;
 export type VariantInput = z.infer<typeof variantInput>;
+
+/**
+ * Listing filters from the URL query (?min=&max=&stock=&sort=&page=).
+ * Never fails: a bad or missing value falls back to its default, so a mangled
+ * link still shows a page.
+ */
+const queryInt = (max: number) =>
+  z.preprocess(
+    (v) => (v === "" || v === null ? undefined : v),
+    z.coerce.number().int().min(0).max(max).optional(),
+  ).catch(undefined);
+
+export const listingQuery = z.object({
+  min: queryInt(10_000_000),
+  max: queryInt(10_000_000),
+  stock: z.enum(STOCK_FILTERS).catch("all"),
+  sort: z.enum(PRODUCT_SORTS).catch("newest"),
+  page: z.coerce.number().int().min(1).max(1_000).catch(1),
+});
+export type ListingQuery = z.infer<typeof listingQuery>;
+
+/**
+ * listingQuery from URLSearchParams. Availability is two checkboxes, so
+ * ?stock=in&stock=out (both ticked) means the same as none: "all".
+ */
+export function parseListingQuery(params: URLSearchParams): ListingQuery {
+  const get = (k: string) => params.get(k) ?? undefined;
+  const stock = [...new Set(params.getAll("stock"))];
+  return listingQuery.parse({
+    min: get("min"),
+    max: get("max"),
+    stock: stock.length === 1 ? stock[0] : "all",
+    sort: get("sort"),
+    page: get("page"),
+  });
+}

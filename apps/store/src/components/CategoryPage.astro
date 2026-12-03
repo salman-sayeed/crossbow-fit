@@ -1,0 +1,378 @@
+---
+// Category page view: breadcrumb, title, category chips, count + sort, filters
+// (sidebar from lg, bottom sheet below), product grid, pagination.
+// Server-rendered from the URL (lib/listing.ts); works without JS. The script
+// only enhances: auto-submit sort, price slider, filter sheet, tidy URLs.
+import { PRODUCT_SORTS } from "@crossbow/core/constants";
+import { formatMoney } from "@crossbow/core/utils/money";
+import Layout from "../layouts/Layout.astro";
+import { type ListingView, SORT_LABELS, STOCK_LABELS, pageList } from "../lib/listing.ts";
+import Breadcrumbs from "./Breadcrumbs.astro";
+import Icon from "./layout/Icon.astro";
+import ProductCard from "./ProductCard.astro";
+import QuickBuy from "./QuickBuy.astro";
+import SizeChartModal from "./SizeChartModal.astro";
+
+interface Props {
+  view: ListingView;
+}
+const { view } = Astro.props;
+const { section, query: q, listing, category, chips, filtersActive } = view;
+const { items, total, priceRange, page, pageCount } = listing;
+
+const heading = category ? category.name : section.label;
+const title = category ? `${category.name} · ${section.label}` : section.label;
+const crumbs = category
+  ? [{ label: section.label, href: section.basePath }, { label: category.name }]
+  : [{ label: section.label }];
+const countText = `${total} product${total === 1 ? "" : "s"}`;
+const clearHref = view.href({ min: undefined, max: undefined, stock: "all", page: 1 });
+// Filtered and re-sorted versions are the same products: keep them out of search engines.
+const noindex = filtersActive || q.sort !== "newest";
+const canonical = page > 1 ? `${view.path}?page=${page}` : view.path;
+const pages = pageList(page, pageCount);
+const description = `Shop ${heading.toLowerCase()} at Crossbow Fit. Cash on delivery all over Bangladesh.`;
+---
+<Layout title={title} description={description} noindex={noindex} canonical={canonical}>
+  <Breadcrumbs items={crumbs} />
+  <h1 class="caps text-2xl font-bold">{heading}</h1>
+
+  {chips.length > 1 && (
+    <nav aria-label="Categories" class="mt-4">
+      <ul class="flex flex-wrap gap-2">
+        {chips.map((c) => (
+          <li>
+            <a
+              href={c.href}
+              aria-current={c.current ? "page" : undefined}
+              class="caps flex h-9 items-center rounded-sm border px-3 text-[11px] hover:border-ink aria-[current=page]:border-ink aria-[current=page]:bg-ink aria-[current=page]:text-bg"
+            >{c.label}</a>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  )}
+
+  <div class="mt-6 lg:grid lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-8">
+    <aside aria-label="Filters" class="lg:block">
+      <div id="filter-panel" class="filter-panel" data-filter-panel>
+        <div class="flex items-center justify-between border-b py-2 pr-2 pl-4 lg:hidden">
+          <h2 class="caps text-xs font-semibold">Filters</h2>
+          <a href="#" class="icon-btn" data-filter-close aria-label="Close filters"><Icon name="close" /></a>
+        </div>
+        <form id="listing-filters" method="get" action={view.path} class="space-y-6 p-4 lg:p-0" data-filter-form>
+          {priceRange && (
+            <fieldset>
+              <legend class="caps mb-3 text-[11px]">Price</legend>
+              <div class="price-slider mb-4" data-price-slider hidden>
+                <div class="price-track"><div class="price-fill" data-price-fill></div></div>
+                <input type="range" min={priceRange.min} max={priceRange.max} step="10" value={q.min ?? priceRange.min} aria-label="Minimum price" data-range-min />
+                <input type="range" min={priceRange.min} max={priceRange.max} step="10" value={q.max ?? priceRange.max} aria-label="Maximum price" data-range-max />
+              </div>
+              <div class="flex items-center gap-2">
+                <label class="min-w-0 flex-1">
+                  <span class="sr-only">Minimum price</span>
+                  <input
+                    type="number" name="min" inputmode="numeric" min="0" step="1"
+                    value={q.min} placeholder={String(priceRange.min)}
+                    data-min data-bound={priceRange.min}
+                    class="h-10 w-full rounded-sm border px-2 text-sm tabular-nums"
+                  />
+                </label>
+                <span aria-hidden="true" class="text-muted">–</span>
+                <label class="min-w-0 flex-1">
+                  <span class="sr-only">Maximum price</span>
+                  <input
+                    type="number" name="max" inputmode="numeric" min="0" step="1"
+                    value={q.max} placeholder={String(priceRange.max)}
+                    data-max data-bound={priceRange.max}
+                    class="h-10 w-full rounded-sm border px-2 text-sm tabular-nums"
+                  />
+                </label>
+              </div>
+              <p class="mt-2 text-xs text-muted">
+                {formatMoney(priceRange.min, items[0]?.currency ?? "BDT")} – {formatMoney(priceRange.max, items[0]?.currency ?? "BDT")}
+              </p>
+              <button type="submit" class="caps mt-3 h-10 w-full rounded-sm bg-ink text-[11px] text-bg max-lg:hidden">Apply</button>
+            </fieldset>
+          )}
+
+          <fieldset>
+            <legend class="caps mb-3 text-[11px]">Availability</legend>
+            {(["in", "out"] as const).map((s) => (
+              <label class="flex min-h-10 items-center gap-3 text-sm">
+                <input type="checkbox" name="stock" value={s} checked={q.stock === s} class="size-4 accent-ink" data-stock />
+                {STOCK_LABELS[s]}
+              </label>
+            ))}
+            <noscript>
+              <button type="submit" class="caps mt-2 h-10 w-full rounded-sm border border-ink text-[11px] max-lg:hidden">Apply</button>
+            </noscript>
+          </fieldset>
+
+          {filtersActive && (
+            <a href={clearHref} class="inline-block text-sm underline underline-offset-2">Clear filters</a>
+          )}
+
+          <div class="sticky bottom-0 -mx-4 border-t bg-bg p-4 lg:hidden">
+            <button type="submit" class="caps h-12 w-full rounded-sm bg-ink text-xs text-bg" data-show-results>
+              Show {countText}
+            </button>
+          </div>
+        </form>
+      </div>
+    </aside>
+
+    <section aria-labelledby="products-heading" class="min-w-0">
+      <h2 id="products-heading" class="sr-only">Products</h2>
+      <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <p id="results-count" class="text-sm text-muted" aria-live="polite">{countText}</p>
+        <div class="flex items-center gap-2">
+          <a
+            href="#filter-panel"
+            class="caps flex h-10 items-center gap-2 rounded-sm border px-3 text-[11px] lg:hidden"
+            data-filter-open
+            aria-haspopup="dialog"
+          >
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>
+            Filter{filtersActive && <span class="size-1.5 rounded-full bg-accent" aria-hidden="true"></span>}
+            {filtersActive && <span class="sr-only">(active)</span>}
+          </a>
+          <label for="sort" class="text-xs text-muted max-sm:sr-only">Sort by</label>
+          <select
+            id="sort" name="sort" form="listing-filters"
+            class="h-10 rounded-sm border bg-bg pr-8 pl-2 text-sm"
+            data-sort
+          >
+            {PRODUCT_SORTS.map((s) => <option value={s} selected={s === q.sort}>{SORT_LABELS[s]}</option>)}
+          </select>
+          <noscript>
+            <button type="submit" form="listing-filters" class="caps h-10 rounded-sm border border-ink px-3 text-[11px]">Sort</button>
+          </noscript>
+        </div>
+      </div>
+
+      {items.length === 0 ? (
+        <div class="border py-16 text-center">
+          {filtersActive ? (
+            <>
+              <p class="text-sm">No products match these filters</p>
+              <a href={clearHref} class="caps mt-4 inline-flex h-10 items-center rounded-sm bg-ink px-4 text-[11px] text-bg">Clear filters</a>
+            </>
+          ) : (
+            <p class="text-sm">No products here yet.</p>
+          )}
+        </div>
+      ) : (
+        <ul class="-mx-1.5 grid grid-cols-2 gap-x-2 gap-y-4 sm:-mx-2 md:grid-cols-3 md:gap-4 lg:grid-cols-4" role="list">
+          {items.map((p, i) => <li><ProductCard product={p} index={i} /></li>)}
+        </ul>
+      )}
+
+      {pageCount > 1 && (
+        <nav aria-label="Pages" class="mt-10 flex items-center justify-center gap-1 text-sm">
+          {page > 1 ? (
+            <a href={view.href({ page: page - 1 })} rel="prev" class="flex h-10 items-center px-3 hover:underline">Prev</a>
+          ) : (
+            <span class="flex h-10 items-center px-3 text-line" aria-hidden="true">Prev</span>
+          )}
+          {pages.map((n) =>
+            n === "…" ? (
+              <span class="px-1 text-muted" aria-hidden="true">…</span>
+            ) : (
+              <a
+                href={view.href({ page: n })}
+                aria-current={n === page ? "page" : undefined}
+                aria-label={`Page ${n}`}
+                class="flex size-10 items-center justify-center rounded-sm tabular-nums hover:border aria-[current=page]:bg-ink aria-[current=page]:text-bg"
+              >{n}</a>
+            ),
+          )}
+          {page < pageCount ? (
+            <a href={view.href({ page: page + 1 })} rel="next" class="flex h-10 items-center px-3 hover:underline">Next</a>
+          ) : (
+            <span class="flex h-10 items-center px-3 text-line" aria-hidden="true">Next</span>
+          )}
+        </nav>
+      )}
+    </section>
+  </div>
+
+  <dialog id="filter-sheet" class="modal" aria-label="Filters" data-filter-sheet></dialog>
+  <QuickBuy />
+  <SizeChartModal />
+</Layout>
+
+<style>
+  @reference "../styles/global.css";
+
+  /* Below lg the panel is a bottom sheet: inside the <dialog> with JS, or
+     shown with :target (href="#filter-panel") without JS. */
+  @media (width < 64rem) {
+    .filter-panel {
+      display: none;
+    }
+    .filter-panel:target {
+      position: fixed;
+      inset: auto 0 0 0;
+      z-index: 50;
+      display: block;
+      max-height: 85dvh;
+      overflow-y: auto;
+      border-top: 1px solid var(--color-line);
+      background: var(--color-bg);
+    }
+    dialog .filter-panel {
+      display: block;
+      max-height: inherit;
+      overflow-y: auto;
+    }
+  }
+
+  /* Dual-handle price slider: two range inputs on one track. Only the thumbs
+     take pointer events, so both handles can be dragged. */
+  .price-slider {
+    position: relative;
+    height: 1.5rem;
+  }
+  .price-track {
+    position: absolute;
+    top: 50%;
+    right: 0;
+    left: 0;
+    height: 2px;
+    translate: 0 -50%;
+    background: var(--color-line);
+  }
+  .price-fill {
+    position: absolute;
+    inset: 0;
+    background: var(--color-ink);
+  }
+  .price-slider input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    margin: 0;
+    appearance: none;
+    background: none;
+    pointer-events: none;
+  }
+  .price-slider input::-webkit-slider-thumb {
+    width: 1.25rem;
+    height: 1.25rem;
+    appearance: none;
+    border: 2px solid var(--color-ink);
+    border-radius: 9999px;
+    background: var(--color-bg);
+    cursor: pointer;
+    pointer-events: auto;
+  }
+  .price-slider input::-moz-range-thumb {
+    width: 1rem;
+    height: 1rem;
+    border: 2px solid var(--color-ink);
+    border-radius: 9999px;
+    background: var(--color-bg);
+    cursor: pointer;
+    pointer-events: auto;
+  }
+  .price-slider input:focus-visible {
+    outline: none;
+  }
+  .price-slider input:focus-visible::-webkit-slider-thumb {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+  .price-slider input:focus-visible::-moz-range-thumb {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+</style>
+
+<script>
+  const form = document.querySelector<HTMLFormElement>("[data-filter-form]")!;
+  const panel = document.querySelector<HTMLElement>("[data-filter-panel]")!;
+  const sheet = document.querySelector<HTMLDialogElement>("[data-filter-sheet]")!;
+  const home = panel.parentElement!;
+  const desktop = matchMedia("(min-width: 1024px)");
+
+  // Tidy URLs: leave out empty prices, prices at the range ends, and sort=newest.
+  form.addEventListener("formdata", (e) => {
+    const data = e.formData;
+    for (const [name, sel] of [["min", "[data-min]"], ["max", "[data-max]"]] as const) {
+      const input = form.querySelector<HTMLInputElement>(sel);
+      const v = data.get(name);
+      if (!input || v === "" || v === null || v === input.dataset.bound) data.delete(name);
+    }
+    if (data.get("sort") === "newest") data.delete("sort");
+    if (data.getAll("stock").length === 2) data.delete("stock"); // both = all
+  });
+
+  // Sort: apply on change.
+  document.getElementById("sort")!.addEventListener("change", () => form.requestSubmit());
+
+  // Price slider <-> number inputs.
+  const slider = form.querySelector<HTMLElement>("[data-price-slider]");
+  if (slider) {
+    const rMin = slider.querySelector<HTMLInputElement>("[data-range-min]")!;
+    const rMax = slider.querySelector<HTMLInputElement>("[data-range-max]")!;
+    const nMin = form.querySelector<HTMLInputElement>("[data-min]")!;
+    const nMax = form.querySelector<HTMLInputElement>("[data-max]")!;
+    const fill = slider.querySelector<HTMLElement>("[data-price-fill]")!;
+    const lo = Number(rMin.min);
+    const hi = Number(rMin.max);
+    const paint = () => {
+      const span = hi - lo || 1;
+      fill.style.left = `${((Number(rMin.value) - lo) / span) * 100}%`;
+      fill.style.right = `${100 - ((Number(rMax.value) - lo) / span) * 100}%`;
+    };
+    rMin.addEventListener("input", () => {
+      if (Number(rMin.value) > Number(rMax.value)) rMin.value = rMax.value;
+      nMin.value = rMin.value === String(lo) ? "" : rMin.value;
+      paint();
+    });
+    rMax.addEventListener("input", () => {
+      if (Number(rMax.value) < Number(rMin.value)) rMax.value = rMin.value;
+      // The step can stop short of the top; the last stop means "no maximum".
+      nMax.value = Number(rMax.value) + Number(rMax.step) > hi ? "" : rMax.value;
+      paint();
+    });
+    nMin.addEventListener("input", () => ((rMin.value = nMin.value || String(lo)), paint()));
+    nMax.addEventListener("input", () => ((rMax.value = nMax.value || String(hi)), paint()));
+    slider.hidden = false;
+    paint();
+  }
+
+  // Desktop sidebar: availability applies straight away. (In the sheet,
+  // "Show N products" applies everything at once.)
+  form.querySelectorAll<HTMLInputElement>("[data-stock]").forEach((box) =>
+    box.addEventListener("change", () => desktop.matches && form.requestSubmit()),
+  );
+
+  // Mobile: the same panel moves into a modal <dialog> (focus trap, Esc, backdrop).
+  const showBtn = form.querySelector<HTMLButtonElement>("[data-show-results]")!;
+  const opener = document.querySelector<HTMLElement>("[data-filter-open]")!;
+  opener.setAttribute("role", "button");
+  const open = () => {
+    sheet.appendChild(panel);
+    sheet.showModal();
+    opener.setAttribute("aria-expanded", "true");
+  };
+  opener.addEventListener("click", (e) => (e.preventDefault(), open()));
+  opener.addEventListener("keydown", (e) => e.key === " " && (e.preventDefault(), open()));
+  panel.querySelector("[data-filter-close]")!.addEventListener("click", (e) => {
+    e.preventDefault();
+    if (sheet.open) sheet.close();
+    else history.replaceState(null, "", location.pathname + location.search); // :target fallback
+  });
+  sheet.addEventListener("click", (e) => e.target === sheet && sheet.close());
+  sheet.addEventListener("close", () => {
+    home.appendChild(panel);
+    opener.setAttribute("aria-expanded", "false");
+    opener.focus();
+  });
+  // The count on the button is for the current filters; after a change it's unknown until applied.
+  form.addEventListener("input", () => sheet.open && (showBtn.textContent = "Show products"));
+  desktop.addEventListener("change", (e) => e.matches && sheet.open && sheet.close());
+</script>

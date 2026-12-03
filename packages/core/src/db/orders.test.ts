@@ -51,6 +51,11 @@ async function stock(sku: string): Promise<number> {
   return row!.stock;
 }
 
+async function sold(): Promise<number> {
+  const row = await db.prepare("SELECT sold_count FROM products WHERE slug = 'tee'").first<{ sold_count: number }>();
+  return row!.sold_count;
+}
+
 async function setStock(sku: string, n: number): Promise<void> {
   await db.prepare("UPDATE product_variants SET stock = ? WHERE sku = ?").bind(n, sku).run();
 }
@@ -91,11 +96,13 @@ async function lastLog(orderNo: string) {
 
 describe("stock on status changes", () => {
   it("confirm reduces every line", async () => {
-    const [a, b] = [await stock("TEE-A"), await stock("TEE-B")];
+    const [a, b, s] = [await stock("TEE-A"), await stock("TEE-B"), await sold()];
     const no = await placeOrder([{ sku: "TEE-A", qty: 2 }, { sku: "TEE-B", qty: 1 }]);
     expect(await stock("TEE-A")).toBe(a); // placing doesn't touch stock
+    expect(await sold()).toBe(s);
     expect(await move(no, "confirmed")).toMatchObject({ ok: true, stock: "reduce" });
     expect([await stock("TEE-A"), await stock("TEE-B")]).toEqual([a - 2, b - 1]);
+    expect(await sold()).toBe(s + 3); // both lines are the same product
   });
 
   it.each([
@@ -103,13 +110,15 @@ describe("stock on status changes", () => {
     ["packed → cancelled", ["confirmed", "packed"], "cancelled"],
     ["shipped → returned", ["confirmed", "packed", "shipped"], "returned"],
   ] as const)("%s puts the stock back", async (_label, path, last) => {
-    const [a, b] = [await stock("TEE-A"), await stock("TEE-B")];
+    const [a, b, s] = [await stock("TEE-A"), await stock("TEE-B"), await sold()];
     const no = await placeOrder([{ sku: "TEE-A", qty: 3 }, { sku: "TEE-B", qty: 2 }]);
     await move(no, ...path);
     expect([await stock("TEE-A"), await stock("TEE-B")]).toEqual([a - 3, b - 2]);
+    expect(await sold()).toBe(s + 5);
 
     expect(await move(no, last)).toMatchObject({ ok: true, to: last, stock: "restore" });
     expect([await stock("TEE-A"), await stock("TEE-B")]).toEqual([a, b]);
+    expect(await sold()).toBe(s);
 
     const log = await lastLog(no);
     expect(log.action).toBe("order.status");
@@ -126,9 +135,10 @@ describe("stock on status changes", () => {
   ] as const)("%s doesn't change stock", async (_label, path, last) => {
     const no = await placeOrder([{ sku: "TEE-A", qty: 1 }]);
     if (path.length) await move(no, ...path);
-    const before = await stock("TEE-A");
+    const [before, s] = [await stock("TEE-A"), await sold()];
     expect(await move(no, last)).toMatchObject({ ok: true, stock: null });
     expect(await stock("TEE-A")).toBe(before);
+    expect(await sold()).toBe(s);
   });
 
   it("two cancels at the same time restore only once", async () => {
@@ -157,8 +167,9 @@ describe("stock on status changes", () => {
     await setStock("TEE-B", 5);
     const no = await placeOrder([{ sku: "TEE-A", qty: 1 }, { sku: "TEE-B", qty: 5 }]);
     await setStock("TEE-B", 4); // someone else took one meanwhile
-    const a = await stock("TEE-A");
+    const [a, s] = [await stock("TEE-A"), await sold()];
     expect(await move(no, "confirmed")).toEqual({ ok: false, error: "insufficient_stock" });
+    expect(await sold()).toBe(s); // rolled back with the stock
     expect([await stock("TEE-A"), await stock("TEE-B")]).toEqual([a, 4]); // TEE-A not reduced either
     await setStock("TEE-B", 100);
   });
