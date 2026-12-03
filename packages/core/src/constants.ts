@@ -43,6 +43,19 @@ export function stockChangeFor(from: OrderStatus, to: OrderStatus): "reduce" | "
   return null;
 }
 
+/** A customer may ask to cancel from the tracking page only while the order is in one of these. */
+export const CANCEL_REQUESTABLE_STATUSES = ["placed", "confirmed"] as const satisfies readonly OrderStatus[];
+
+/** From here on the courier (name + tracking id) is shown to the customer. */
+export const COURIER_VISIBLE_STATUSES = ["shipped", "delivered", "returned"] as const satisfies readonly OrderStatus[];
+
+/** Reasons offered in the "Request cancellation" dialog. */
+export const CANCEL_REASONS = ["mistake", "wrong_item", "found_cheaper", "too_slow", "other"] as const;
+export type CancelReason = (typeof CANCEL_REASONS)[number];
+
+export const CANCEL_REQUEST_STATES = ["pending", "resolved"] as const;
+export type CancelRequestState = (typeof CANCEL_REQUEST_STATES)[number];
+
 export const PAYMENT_METHODS = ["cod", "bkash", "nagad"] as const; // "card" reserved for later
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 

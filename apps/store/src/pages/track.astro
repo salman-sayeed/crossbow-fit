@@ -1,87 +1,50 @@
 ---
-// Works without JavaScript: the form posts back to this page.
-// /track?no=CBF-XXXX fills in the order number (link from the order-placed page).
-// "Recent orders" chips (orders placed in this browser) fill it in with one tap.
-import { formatMoney } from "@crossbow/core/utils/money";
+// /track — order tracking. Order number + phone, both must match.
+// Works without JavaScript: the form posts back here and the result is
+// rendered on the server. With JS (components/track/track.ts) the same POST
+// goes through fetch and the result replaces the form without a reload.
+// /track?no=CBF-XXXX fills in the order number and focuses the phone field.
 import { normalizeOrderNo } from "@crossbow/core/utils/orderNo";
+import Breadcrumbs from "../components/Breadcrumbs.astro";
+import TrackForm from "../components/track/TrackForm.astro";
+import TrackResult from "../components/track/TrackResult.astro";
 import Layout from "../layouts/Layout.astro";
-import { type TrackResult, trackOrder } from "../lib/track.ts";
+import { whatsappHref } from "../lib/contact.ts";
+import { requestSettings } from "../lib/settings.ts";
+import { TRACK_MESSAGES, TRACK_STATUS, type TrackResult as Result, trackOrder } from "../lib/track.ts";
+import { turnstileSiteKey } from "../lib/turnstile.ts";
 
-let result: TrackResult | null = null;
-let orderNo = normalizeOrderNo(Astro.url.searchParams.get("no")) ?? "";
+// Personal data: never cached anywhere.
+Astro.response.headers.set("cache-control", "no-store, private");
+
+let result: Result | null = null;
+const prefill = Astro.url.searchParams.get("no") ?? "";
+let orderNo = normalizeOrderNo(prefill) ?? prefill.trim().slice(0, 20);
 let phone = "";
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
   orderNo = String(form.get("orderNo") ?? "").slice(0, 20);
   phone = String(form.get("phone") ?? "").slice(0, 20);
-  result = await trackOrder(Astro.request, { orderNo, phone });
-  if (!result.ok) Astro.response.status = result.error === "rate_limited" ? 429 : result.error === "not_found" ? 404 : 400;
+  // From track.ts, or the field the Turnstile widget adds to the form by itself.
+  const turnstileToken = String(form.get("turnstileToken") ?? form.get("cf-turnstile-response") ?? "") || undefined;
+  result = await trackOrder(Astro.request, { orderNo, phone, turnstileToken });
+  if (!result.ok) Astro.response.status = TRACK_STATUS[result.error];
 }
-const messages = {
-  rate_limited: "Too many tries. Please wait a minute.",
-  invalid_input: "Enter your order number and phone number.",
-  not_found: "No order found with that order number and phone number.",
-};
+const settings = await requestSettings(Astro.request);
+const error = result && !result.ok ? TRACK_MESSAGES[result.error] : undefined;
 ---
-<Layout title="Track order" noindex>
-  <h1 class="text-xl font-bold">Track your order</h1>
-  <p>Tracking placeholder. Design comes later.</p>
-  <div class="mt-4" data-recent hidden>
-    <p class="caps text-[11px] text-muted" id="recent-label">Recent orders</p>
-    <ul class="mt-2 flex flex-wrap gap-2" aria-labelledby="recent-label" data-recent-list></ul>
+<Layout title="Track order" description="Track your Crossbow Fit order with your order number and phone number." noindex>
+  <Breadcrumbs items={[{ label: "Track order" }]} />
+  <h1 class="caps text-center text-xl font-bold md:text-2xl">Track your order</h1>
+  <div data-track-root data-site-key={turnstileSiteKey()}>
+    {result?.ok ? (
+      <TrackResult order={result.order} whatsapp={whatsappHref(settings.contact.whatsapp)} />
+    ) : (
+      <TrackForm orderNo={orderNo} phone={phone} error={error} />
+    )}
   </div>
-  <form method="post" data-track-form>
-    <p><label>Order number <input name="orderNo" value={orderNo} required placeholder="CBF-XXXX" autocapitalize="characters" /></label></p>
-    <p><label>Phone number <input name="phone" value={phone} required inputmode="tel" placeholder="01XXXXXXXXX" autofocus={!!orderNo && !phone} /></label></p>
-    <button type="submit">Track</button>
-  </form>
-  {result && !result.ok && <p role="alert">{messages[result.error]}</p>}
-  {result?.ok && (
-    <section>
-      <h2>Order {result.order.orderNo}: {result.order.status}</h2>
-      <ul>
-        {result.order.items.map((i) => (
-          <li>{i.name} {[i.size, i.color].filter(Boolean).join(" / ")} × {i.qty} — {formatMoney(i.unitPrice * i.qty, result.order.currency)}</li>
-        ))}
-      </ul>
-      <p>Total {formatMoney(result.order.total, result.order.currency)} · Paid {formatMoney(result.order.payment.amountPaid, result.order.currency)} ({result.order.payment.status}) · Due on delivery {formatMoney(result.order.payment.codAmount, result.order.currency)}</p>
-      {result.order.courier && <p>Courier: {result.order.courier.name} {result.order.courier.trackingId}</p>}
-      <ol>
-        {result.order.statusHistory.map((h) => <li>{h.status} — {new Date(h.at).toLocaleString("en-BD", { timeZone: "Asia/Dhaka" })}</li>)}
-      </ol>
-    </section>
-  )}
 </Layout>
 
 <script>
-  import { readRecentOrders } from "../components/order/recent-orders.ts";
-
-  const box = document.querySelector<HTMLElement>("[data-recent]");
-  const form = document.querySelector<HTMLFormElement>("[data-track-form]");
-  const recent = readRecentOrders();
-  if (box && form && recent.length) {
-    const orderInput = form.elements.namedItem("orderNo") as HTMLInputElement;
-    const phoneInput = form.elements.namedItem("phone") as HTMLInputElement;
-    const list = box.querySelector("[data-recent-list]")!;
-    for (const o of recent) {
-      const li = document.createElement("li");
-      const b = document.createElement("button");
-      b.type = "button";
-      b.className = "flex h-9 items-center gap-1.5 rounded-sm border px-3 text-sm tabular-nums hover:border-ink";
-      b.textContent = o.orderNo;
-      const hint = document.createElement("span");
-      hint.className = "text-xs text-muted";
-      hint.textContent = `· phone …${o.phoneLast3}`;
-      b.appendChild(hint);
-      b.setAttribute("aria-label", `Use order ${o.orderNo}, phone ending in ${o.phoneLast3}`);
-      b.addEventListener("click", () => {
-        orderInput.value = o.orderNo;
-        phoneInput.placeholder = `Phone ending in ${o.phoneLast3}`;
-        phoneInput.focus();
-      });
-      li.appendChild(b);
-      list.appendChild(li);
-    }
-    box.hidden = false;
-  }
+  import "../components/track/track.ts";
 </script>

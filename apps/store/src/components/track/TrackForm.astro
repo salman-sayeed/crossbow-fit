@@ -1,0 +1,67 @@
+---
+// Lookup form. Posts to /track (works without JS); track.ts sends it with
+// fetch and swaps in the result. The error sits above the button.
+interface Props {
+  orderNo: string;
+  phone: string;
+  error?: string;
+}
+const { orderNo, phone, error } = Astro.props;
+const input = "block h-12 w-full rounded-sm border bg-bg px-3 text-base tabular-nums aria-invalid:border-2 aria-invalid:border-ink";
+---
+<div class="mx-auto mt-6 max-w-[480px]">
+  <div class="mb-6" data-recent hidden>
+    <p class="caps text-[11px] text-muted" id="recent-label">Recent orders on this device</p>
+    <ul class="mt-2 flex flex-wrap gap-2" aria-labelledby="recent-label" data-recent-list></ul>
+  </div>
+
+  <form method="post" action="/track" novalidate data-track-form>
+    <div>
+      <label for="track-order-no" class="mb-1.5 block text-sm font-medium">Order number</label>
+      <input
+        id="track-order-no"
+        name="orderNo"
+        value={orderNo}
+        required
+        maxlength="20"
+        placeholder="CBF-XXXX"
+        autocapitalize="characters"
+        autocomplete="off"
+        spellcheck="false"
+        aria-describedby="track-order-no-hint"
+        aria-invalid={error ? "true" : undefined}
+        class={input}
+      />
+      <p id="track-order-no-hint" class="mt-1.5 text-xs text-muted">From your order confirmation, e.g. CBF-7K2Q.</p>
+    </div>
+    <div class="mt-4">
+      <label for="track-phone" class="mb-1.5 block text-sm font-medium">Phone number</label>
+      <input
+        id="track-phone"
+        name="phone"
+        type="tel"
+        inputmode="numeric"
+        value={phone}
+        required
+        maxlength="20"
+        placeholder="01XXXXXXXXX"
+        autocomplete="tel-national"
+        aria-describedby="track-phone-hint"
+        aria-invalid={error ? "true" : undefined}
+        autofocus={!!orderNo && !phone}
+        class={input}
+      />
+      <p id="track-phone-hint" class="mt-1.5 text-xs text-muted">The number you placed the order with.</p>
+    </div>
+
+    <div class="mt-5" data-turnstile></div>
+    <p class="mt-5 rounded-sm border-2 border-ink p-3 text-sm focus:outline-none" role="alert" tabindex="-1" data-track-error hidden={!error}>{error}</p>
+    <button
+      type="submit"
+      class="caps mt-5 flex h-12 w-full items-center justify-center gap-2 rounded-sm bg-ink text-xs text-bg aria-busy:cursor-wait aria-busy:opacity-80"
+      data-track-submit
+    >
+      <span data-track-submit-label>Track order</span>
+    </button>
+  </form>
+</div>

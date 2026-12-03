@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { COUPON_TYPES, DELIVERY_ZONES, MAX_LINE_QTY, MAX_ORDER_LINES, ORDER_STATUSES, PAYMENT_METHODS } from "../constants.ts";
+import { CANCEL_REASONS, COUPON_TYPES, DELIVERY_ZONES, MAX_LINE_QTY, MAX_ORDER_LINES, ORDER_STATUSES, PAYMENT_METHODS } from "../constants.ts";
 import { DISTRICTS, deliveryZoneFor } from "../data/districts.ts";
 import { amount, bdPhone, optionalText } from "./common.ts";
 import { variantInput } from "./product.ts";
@@ -109,11 +109,23 @@ export const couponPatch = z
   .partial();
 export type CouponPatch = z.infer<typeof couponPatch>;
 
+/**
+ * POST /api/track. orderNo is only length-checked here: the db function
+ * normalises it ("7k2q" → "CBF-7K2Q"), and a bad one is just "not found".
+ */
 export const trackOrderInput = z.object({
   orderNo: z.string().trim().min(4).max(20),
   phone: bdPhone,
+  turnstileToken: z.string().max(2048).optional(),
 });
 export type TrackOrderInput = z.infer<typeof trackOrderInput>;
+
+/** POST /api/track/cancel-request */
+export const cancelRequestInput = trackOrderInput.extend({
+  reason: z.preprocess(emptyToUndefined, z.enum(CANCEL_REASONS).optional()),
+  note: optionalText(300),
+});
+export type CancelRequestInput = z.infer<typeof cancelRequestInput>;
 
 // ---- admin ----
 

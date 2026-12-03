@@ -1,0 +1,31 @@
+---
+// The one line under the current timeline step.
+import type { TrackedOrder } from "@crossbow/core/db/store";
+import Icon from "../layout/Icon.astro";
+
+interface Props {
+  order: TrackedOrder;
+  deliveredOn: string | null;
+}
+const { order, deliveredOn } = Astro.props;
+const c = order.courier;
+---
+<p class="text-sm">
+  {order.status === "placed" && "We'll call you soon to confirm your order."}
+  {order.status === "confirmed" && "Your order is confirmed and being prepared."}
+  {order.status === "packed" && "Packed and ready to hand over to the courier."}
+  {order.status === "shipped" && (c ? (
+    <>
+      On the way with {c.name}.{" "}
+      {c.trackingId && (
+        <span class="whitespace-nowrap">
+          Tracking ID: <span class="font-medium tabular-nums select-all">{c.trackingId}</span>
+          <button type="button" class="icon-btn -my-2 size-9 align-middle text-muted hover:text-ink" data-copy={c.trackingId} data-copy-label="Tracking ID" aria-label="Copy tracking ID" hidden>
+            <Icon name="copy" size={16} />
+          </button>
+        </span>
+      )}
+    </>
+  ) : "On the way to you.")}
+  {order.status === "delivered" && `Delivered${deliveredOn ? ` on ${deliveredOn}` : ""}. Thanks for shopping with us!`}
+</p>

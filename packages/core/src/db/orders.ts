@@ -1,4 +1,8 @@
 import {
+  CANCEL_REQUESTABLE_STATUSES,
+  COURIER_VISIBLE_STATUSES,
+  type CancelReason,
+  type CancelRequestState,
   type DeliveryZone,
   ORDER_STATUS_TRANSITIONS,
   stockChangeFor,
@@ -34,21 +38,50 @@ export interface OrderItem {
   qty: number;
 }
 
-/** What a customer sees on the tracking page. No address, no staff notes, no staff ids. */
+/** Stored in orders.cancel_request (JSON). */
+export interface CancelRequest {
+  requestedAt: string;
+  reason?: CancelReason;
+  note?: string;
+  state: CancelRequestState;
+  resolvedBy?: number;
+  resolvedAt?: string;
+}
+
+/**
+ * What a customer sees on the tracking page. Built field by field from an
+ * explicit column list, so a new column never leaks by accident. NEVER add:
+ * call notes, flags, admin ids, full address/phone, email, trxId/sender
+ * number/verification fields. orders.test.ts checks the exact keys.
+ */
 export interface TrackedOrder {
   orderNo: string;
-  status: OrderStatus;
   createdAt: string;
-  customerName: string;
-  items: Omit<OrderItem, "productId" | "variantId">[];
+  status: OrderStatus;
+  /** Status + date only (no "by"). */
+  statusHistory: { status: OrderStatus; at: string }[];
+  /** Only once shipped (shipped, delivered, returned). */
+  courier: { name: string; trackingId: string } | null;
+  items: TrackedItem[];
   subtotal: number;
-  deliveryCharge: number;
   discount: number;
+  deliveryCharge: number;
   total: number;
   currency: string;
-  payment: { method: PaymentMethod; status: PaymentStatus; amountPaid: number; codAmount: number };
-  courier: { name: string; trackingId: string } | null;
-  statusHistory: { status: OrderStatus; at: string }[];
+  payment: { method: PaymentMethod; status: PaymentStatus; codAmount: number };
+  customer: { firstName: string; phoneMasked: string };
+  delivery: { district: string; address: string };
+  cancelRequest: { state: CancelRequestState } | null;
+}
+
+export interface TrackedItem {
+  name: string;
+  size: string;
+  qty: number;
+  unitPrice: number;
+  image: string | null;
+  /** Product page link; null if the product is gone or no longer on sale. */
+  slug: string | null;
 }
 
 /** Full order for the admin app. */
@@ -83,6 +116,8 @@ export interface AdminOrder {
   flags: string[];
   statusHistory: { status: OrderStatus; at: string; by: number | null }[];
   callNotes: { text: string; at: string; by: number }[];
+  /** Customer's cancellation request from /track, or null. */
+  cancelRequest: CancelRequest | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -98,6 +133,8 @@ export interface OrderSummary {
   paymentMethod: PaymentMethod;
   paymentStatus: PaymentStatus;
   codAmount: number;
+  /** A customer cancellation request is waiting (badge in the list). */
+  cancelRequested: boolean;
   createdAt: string;
 }
 
@@ -136,6 +173,7 @@ interface OrderRow {
   courier_name: string | null;
   courier_tracking_id: string | null;
   flags: string;
+  cancel_request: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -163,6 +201,8 @@ const toItem = (r: ItemRow): OrderItem => ({
   unitPrice: r.unit_price,
   qty: r.qty,
 });
+
+const firstNameOf = (name: string) => name.trim().split(/\s+/)[0] ?? "";
 
 const courierOf = (r: OrderRow) => (r.courier_name ? { name: r.courier_name, trackingId: r.courier_tracking_id ?? "" } : null);
 
@@ -390,7 +430,7 @@ export async function getPlacedOrder(db: Database, orderNoInput: string | null |
   if (!r || now.getTime() - Date.parse(r.created_at) > 24 * 60 * 60 * 1000) return null;
   return {
     orderNo: r.order_no,
-    firstName: r.customer_name.trim().split(/\s+/)[0] ?? "",
+    firstName: firstNameOf(r.customer_name),
     phoneMasked: maskPhone(r.customer_phone, "•"),
     phoneLast3: r.customer_phone.slice(-3),
     paymentMethod: r.payment_method,
@@ -398,39 +438,130 @@ export async function getPlacedOrder(db: Database, orderNoInput: string | null |
   };
 }
 
-/** Customer tracking: order number AND phone must both match, else null. */
+/** "House 12, Road 5, Mirpur…" — enough for the customer to recognise it, not the full address. */
+export function shortenAddress(full: string, max = 25): string {
+  const s = full.trim().replace(/\s+/g, " ");
+  return s.length <= max ? s : `${s.slice(0, max).trimEnd()}…`;
+}
+
+const includes = <T extends string>(list: readonly T[], value: string): value is T => (list as readonly string[]).includes(value);
+
+/** Columns the tracking page may read. Explicit on purpose (no SELECT *). */
+type TrackRow = Pick<
+  OrderRow,
+  | "order_no" | "status" | "created_at" | "customer_name" | "customer_phone" | "customer_alt_phone"
+  | "address_district" | "address_full" | "subtotal" | "discount" | "delivery_charge" | "total" | "currency"
+  | "payment_method" | "payment_status" | "payment_cod_amount" | "courier_name" | "courier_tracking_id" | "cancel_request"
+>;
+
+/**
+ * Customer tracking: order number AND phone (main or staff-added alt phone)
+ * must both match, else null — the same null for both, so numbers can't be probed.
+ * Order, items and history are read in one batch (one round trip, all by index).
+ */
 export async function getOrderForTracking(db: Database, orderNoInput: string, phoneInput: string): Promise<TrackedOrder | null> {
   const orderNo = normalizeOrderNo(orderNoInput);
   const phone = normalizeBdPhone(phoneInput);
   if (!orderNo || !phone) return null;
 
-  const r = await db
-    .prepare("SELECT * FROM orders WHERE order_no = ? AND (customer_phone = ? OR customer_alt_phone = ?)")
-    .bind(orderNo, phone, phone)
-    .first<OrderRow>();
-  if (!r) return null;
+  const orderId = "(SELECT id FROM orders WHERE order_no = ?)";
+  const [orderRes, itemsRes, historyRes] = await db.batch([
+    db
+      .prepare(
+        `SELECT order_no, status, created_at, customer_name, customer_phone, customer_alt_phone,
+                address_district, address_full, subtotal, discount, delivery_charge, total, currency,
+                payment_method, payment_status, payment_cod_amount, courier_name, courier_tracking_id, cancel_request
+         FROM orders WHERE order_no = ?`,
+      )
+      .bind(orderNo),
+    db
+      .prepare(
+        `SELECT oi.name, oi.size, oi.qty, oi.unit_price, oi.image, CASE WHEN p.status = 'active' THEN p.slug END AS slug
+         FROM order_items oi LEFT JOIN products p ON p.id = oi.product_id
+         WHERE oi.order_id = ${orderId} ORDER BY oi.id`,
+      )
+      .bind(orderNo),
+    db.prepare(`SELECT status, at FROM order_status_history WHERE order_id = ${orderId} ORDER BY id`).bind(orderNo),
+  ]);
+  const r = (orderRes?.results as TrackRow[] | undefined)?.[0];
+  if (!r || (r.customer_phone !== phone && r.customer_alt_phone !== phone)) return null;
 
-  const [items, history] = await Promise.all([itemsOf(db, r.id), historyOf(db, r.id)]);
+  const items = (itemsRes?.results ?? []) as { name: string; size: string; qty: number; unit_price: number; image: string | null; slug: string | null }[];
+  const history = (historyRes?.results ?? []) as { status: OrderStatus; at: string }[];
+  const cancel = parseJson<CancelRequest | null>(r.cancel_request, null);
+
   return {
     orderNo: r.order_no,
-    status: r.status,
     createdAt: r.created_at,
-    customerName: r.customer_name,
-    items: items.map(({ productId: _p, variantId: _v, ...rest }) => rest),
+    status: r.status,
+    statusHistory: history.map((h) => ({ status: h.status, at: h.at })),
+    courier: includes(COURIER_VISIBLE_STATUSES, r.status) ? courierOf(r as OrderRow) : null,
+    items: items.map((i) => ({ name: i.name, size: i.size, qty: i.qty, unitPrice: i.unit_price, image: i.image, slug: i.slug })),
     subtotal: r.subtotal,
-    deliveryCharge: r.delivery_charge,
     discount: r.discount,
+    deliveryCharge: r.delivery_charge,
     total: r.total,
     currency: r.currency,
-    payment: {
-      method: r.payment_method,
-      status: r.payment_status,
-      amountPaid: r.payment_amount_paid,
-      codAmount: r.payment_cod_amount,
-    },
-    courier: courierOf(r),
-    statusHistory: history.map(({ status, at }) => ({ status, at })),
+    payment: { method: r.payment_method, status: r.payment_status, codAmount: r.payment_cod_amount },
+    customer: { firstName: firstNameOf(r.customer_name), phoneMasked: maskPhone(r.customer_phone, "•") },
+    delivery: { district: r.address_district, address: shortenAddress(r.address_full) },
+    cancelRequest: cancel ? { state: cancel.state } : null,
   };
+}
+
+export type CancellationResult =
+  | { ok: true }
+  | { ok: false; error: "not_found" | "not_allowed" | "already_requested" };
+
+const PENDING = "json_extract(cancel_request, '$.state') = 'pending'";
+
+/**
+ * A customer asks to cancel (tracking page). Order number + phone must match.
+ * Only while the order is placed/confirmed and no request is pending. Does NOT
+ * change the order status: staff call first, then cancel the normal way.
+ * The request and its activity log (admin_id NULL, actor "customer") are one batch.
+ */
+export async function requestCancellation(
+  db: Database,
+  input: { orderNo: string; phone: string; reason?: CancelReason | undefined; note?: string | undefined },
+): Promise<CancellationResult> {
+  const orderNo = normalizeOrderNo(input.orderNo);
+  const phone = normalizeBdPhone(input.phone);
+  if (!orderNo || !phone) return { ok: false, error: "not_found" };
+
+  const order = await db
+    .prepare("SELECT id, status, customer_phone, customer_alt_phone, cancel_request FROM orders WHERE order_no = ?")
+    .bind(orderNo)
+    .first<{ id: number; status: OrderStatus; customer_phone: string; customer_alt_phone: string | null; cancel_request: string | null }>();
+  if (!order || (order.customer_phone !== phone && order.customer_alt_phone !== phone)) return { ok: false, error: "not_found" };
+  if (parseJson<CancelRequest | null>(order.cancel_request, null)?.state === "pending") return { ok: false, error: "already_requested" };
+  if (!includes(CANCEL_REQUESTABLE_STATUSES, order.status)) return { ok: false, error: "not_allowed" };
+
+  const at = nowIso();
+  const request: CancelRequest = { requestedAt: at, state: "pending" };
+  if (input.reason) request.reason = input.reason;
+  if (input.note) request.note = input.note;
+  const json = JSON.stringify(request);
+
+  // Both statements re-check the conditions, so a double tap or a status change
+  // in between can't write a second request or a log without a request.
+  const guard = `EXISTS (SELECT 1 FROM orders WHERE id = ? AND status IN ('placed', 'confirmed') AND (cancel_request IS NULL OR NOT ${PENDING}))`;
+  const results = await db.batch([
+    db
+      .prepare(
+        `INSERT INTO activity_logs (admin_id, action, target, before, after, at)
+         SELECT NULL, 'order.cancel_request', ?, ?, ?, ? WHERE ${guard}`,
+      )
+      .bind(`order:${orderNo}`, JSON.stringify({ status: order.status }), JSON.stringify({ actor: "customer", ...request }), at, order.id),
+    db
+      .prepare(
+        `UPDATE orders SET cancel_request = ?, updated_at = ?
+         WHERE id = ? AND status IN ('placed', 'confirmed') AND (cancel_request IS NULL OR NOT ${PENDING})`,
+      )
+      .bind(json, at, order.id),
+  ]);
+  if (results[1]?.meta.changes !== 1) return { ok: false, error: "already_requested" };
+  return { ok: true };
 }
 
 // ---------------------------------------------------------------------------
@@ -439,6 +570,8 @@ export async function getOrderForTracking(db: Database, orderNoInput: string, ph
 
 export interface ListOrdersOptions {
   status?: OrderStatus;
+  /** Only orders with a pending customer cancellation request (index orders_cancel_pending). */
+  cancelRequested?: boolean;
   phone?: string;
   /** `nextCursor` from the previous page. Omit for the first page. */
   cursor?: string;
@@ -452,6 +585,7 @@ const CURSOR_RE = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)~(\d{1,15})$
 /**
  * Newest first. Every filter uses an index:
  * - status → orders_status_created, no status → orders_created
+ * - cancelRequested → orders_cancel_pending (partial index, same WHERE expression)
  * - phone → orders_customer_phone UNION orders_customer_alt_phone (an OR would scan the table)
  */
 export async function listOrders(
@@ -464,6 +598,7 @@ export async function listOrders(
     where.push("status = ?");
     params.push(opts.status);
   }
+  if (opts.cancelRequested) where.push(PENDING);
   if (opts.phone) {
     const phone = normalizeBdPhone(opts.phone);
     if (!phone) return { orders: [], nextCursor: null };
@@ -481,12 +616,12 @@ export async function listOrders(
   const { results } = await db
     .prepare(
       `SELECT id, order_no, status, customer_name, customer_phone, address_zone, total, currency,
-              payment_method, payment_status, payment_cod_amount, created_at
+              payment_method, payment_status, payment_cod_amount, created_at, ${PENDING} AS cancel_requested
        FROM orders ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
        ORDER BY created_at DESC, id DESC LIMIT ?`,
     )
     .bind(...params, pageSize + 1)
-    .all<Pick<OrderRow, "id" | "order_no" | "status" | "customer_name" | "customer_phone" | "address_zone" | "total" | "currency" | "payment_method" | "payment_status" | "payment_cod_amount" | "created_at">>();
+    .all<Pick<OrderRow, "id" | "order_no" | "status" | "customer_name" | "customer_phone" | "address_zone" | "total" | "currency" | "payment_method" | "payment_status" | "payment_cod_amount" | "created_at"> & { cancel_requested: number | null }>();
 
   const page = results.slice(0, pageSize);
   const last = page[page.length - 1];
@@ -503,6 +638,7 @@ export async function listOrders(
       paymentMethod: r.payment_method,
       paymentStatus: r.payment_status,
       codAmount: r.payment_cod_amount,
+      cancelRequested: r.cancel_requested === 1,
       createdAt: r.created_at,
     })),
   };
@@ -561,6 +697,7 @@ export async function getOrder(db: Database, orderNoInput: string): Promise<Admi
     flags: parseJson<string[]>(r.flags, []),
     statusHistory: history,
     callNotes: notes.results,
+    cancelRequest: parseJson<CancelRequest | null>(r.cancel_request, null),
     createdAt: r.created_at,
     updatedAt: r.updated_at,
   };
@@ -747,4 +884,41 @@ export async function verifyPayment(
   ]);
   if (results[1]?.meta.changes !== 1) return { ok: false, error: "conflict" };
   return { ok: true, status: input.decision, amountPaid, codAmount: order.total - amountPaid };
+}
+
+export type ResolveCancelResult = { ok: true } | { ok: false; error: "not_found" | "not_pending" | "conflict" };
+
+/**
+ * Staff mark a customer's cancellation request as handled (they called the
+ * customer). The order status does not change here: to cancel, use
+ * updateOrderStatus (which puts stock and sold_count back).
+ * The change and its activity log are one batch, both guarded by "still pending".
+ */
+export async function resolveCancelRequest(db: Database, orderNoInput: string, actor: Actor): Promise<ResolveCancelResult> {
+  const orderNo = normalizeOrderNo(orderNoInput);
+  const order = orderNo
+    ? await db.prepare("SELECT id, status, cancel_request FROM orders WHERE order_no = ?").bind(orderNo).first<{ id: number; status: OrderStatus; cancel_request: string | null }>()
+    : null;
+  if (!order) return { ok: false, error: "not_found" };
+  const before = parseJson<CancelRequest | null>(order.cancel_request, null);
+  if (before?.state !== "pending") return { ok: false, error: "not_pending" };
+
+  const at = nowIso();
+  const after: CancelRequest = { ...before, state: "resolved", resolvedBy: actor.id, resolvedAt: at };
+  const results = await db.batch([
+    db
+      .prepare(
+        `INSERT INTO activity_logs (admin_id, action, target, before, after, at)
+         SELECT ?, 'order.cancel_request_resolve', ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM orders WHERE id = ? AND ${PENDING})`,
+      )
+      .bind(actor.id, `order:${orderNo}`, JSON.stringify({ ...before, orderStatus: order.status }), JSON.stringify(after), at, order.id),
+    db
+      .prepare(
+        `UPDATE orders SET cancel_request = json_set(cancel_request, '$.state', 'resolved', '$.resolvedBy', ?, '$.resolvedAt', ?), updated_at = ?
+         WHERE id = ? AND ${PENDING}`,
+      )
+      .bind(actor.id, at, at, order.id),
+  ]);
+  if (results[1]?.meta.changes !== 1) return { ok: false, error: "conflict" };
+  return { ok: true };
 }

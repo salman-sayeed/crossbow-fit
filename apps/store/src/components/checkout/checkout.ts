@@ -4,13 +4,14 @@
 // - Coupon via /api/coupon. Every amount shown is cosmetic: /api/orders recalculates all of it.
 // - Saves the form in localStorage (cleared after the order is placed).
 // - One idempotencyKey per page load, so a double tap or a retry can't make two orders.
-// - Cloudflare Turnstile loads on the first interaction with the form.
+// - Cloudflare Turnstile loads on the first interaction with the form (turnstile-client.ts).
 
 import { deliveryZoneFor, isDistrict } from "@crossbow/core/data/districts";
 import { formatMoney } from "@crossbow/core/utils/money";
 import { normalizeBdPhone } from "@crossbow/core/utils/phone";
 import { productImageUrl } from "../../lib/images.ts";
 import { type CartLine, readCart, replaceCart } from "../islands/cart.ts";
+import { createTurnstile } from "../turnstile-client.ts";
 
 interface Config {
   currency: string;
@@ -32,10 +33,6 @@ interface ApiError {
   message?: string;
   fields?: Record<string, string>;
 }
-type Turnstile = {
-  render(el: HTMLElement, opts: Record<string, unknown>): string;
-  reset(id: string): void;
-};
 
 const FORM_KEY = "cbf_checkout_v1";
 const SAVED_FIELDS = ["name", "phone", "email", "district", "zone", "full", "postalCode", "note", "method"] as const;
@@ -433,53 +430,7 @@ function init(form: HTMLFormElement) {
   }
 
   // ---------------------------------------------------------------- Turnstile
-  const turnstileBox = $("[data-turnstile]");
-  let widgetId: string | undefined;
-  let token = "";
-  let waiting: ((t: string) => void)[] = [];
-  let turnstileRequested = false;
-  const ts = () => (window as unknown as { turnstile?: Turnstile }).turnstile;
-
-  function loadTurnstile() {
-    if (turnstileRequested || !cfg.siteKey) return;
-    turnstileRequested = true;
-    (window as unknown as Record<string, unknown>).onCbfTurnstile = () => {
-      widgetId = ts()!.render(turnstileBox, {
-        sitekey: cfg.siteKey,
-        size: "flexible",
-        appearance: "interaction-only", // only shows when Cloudflare needs the customer to click
-        action: "checkout",
-        callback: (t: string) => {
-          token = t;
-          waiting.forEach((fn) => fn(t));
-          waiting = [];
-        },
-        "expired-callback": () => (token = ""),
-        "error-callback": () => {
-          token = "";
-        },
-      });
-    };
-    const s = document.createElement("script");
-    s.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=onCbfTurnstile";
-    s.async = true;
-    document.head.appendChild(s);
-  }
-  function getToken(ms = 20_000): Promise<string> {
-    // No site key: the check is switched off (or not set up). Don't wait for a widget.
-    if (!cfg.siteKey) return Promise.resolve("");
-    if (token) return Promise.resolve(token);
-    loadTurnstile();
-    return new Promise((resolve) => {
-      waiting.push(resolve);
-      setTimeout(() => resolve(""), ms);
-    });
-  }
-  function resetTurnstile() {
-    token = "";
-    if (widgetId !== undefined) ts()?.reset(widgetId);
-  }
-  for (const ev of ["focusin", "pointerdown"]) form.addEventListener(ev, loadTurnstile, { once: true });
+  const turnstile = createTurnstile(cfg.siteKey, form, $("[data-turnstile]"), "checkout");
 
   // ---------------------------------------------------------------- submit
   const submit = $<HTMLButtonElement>("[data-submit]");
@@ -503,7 +454,7 @@ function init(form: HTMLFormElement) {
     if (Object.keys(errors).length) return showErrors(errors, "Please check the highlighted fields.");
 
     setBusy(true);
-    const turnstileToken = await getToken();
+    const turnstileToken = await turnstile.getToken();
     if (!turnstileToken && cfg.siteKey) {
       setBusy(false);
       return showFormError("The security check didn't load. Check your connection and try again.");
@@ -534,7 +485,7 @@ function init(form: HTMLFormElement) {
       data = await res.json();
     } catch {
       setBusy(false);
-      resetTurnstile();
+      turnstile.reset();
       // Same idempotencyKey on retry: if the order did go through, the retry returns it.
       return showFormError("We couldn't reach the store. Check your connection and try again. You won't get a duplicate order.");
     }
@@ -550,7 +501,7 @@ function init(form: HTMLFormElement) {
     }
 
     setBusy(false);
-    resetTurnstile();
+    turnstile.reset();
     const msg = data.message ?? "Something went wrong. Please try again.";
     if (data.error === "coupon_invalid") {
       coupon = null;
