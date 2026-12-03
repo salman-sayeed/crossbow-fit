@@ -4,7 +4,7 @@
 import Icon from "./Icon.astro";
 ---
 <header class="border-b bg-bg">
-  <div class="mx-auto grid h-14 max-w-7xl grid-cols-[1fr_auto_1fr] items-center gap-2 px-3 md:h-16 md:px-6">
+  <div class="site-container grid h-14 grid-cols-[1fr_auto_1fr] items-center gap-2 px-3 md:h-16 md:px-6 xl:px-10">
     <a href="/cart" class="flex items-center gap-1 text-sm hover:underline underline-offset-2">
       <Icon name="chevron" size={18} class="rotate-90" />
       <span>Back to bag</span>
@@ -12,7 +12,7 @@ import Icon from "./Icon.astro";
     <a href="/" class="flex items-center gap-2" aria-label="Crossbow Fit home">
       <picture class="shrink-0">
         <source type="image/webp" srcset="/brand/badge-48.webp 48w, /brand/badge-96.webp 96w" sizes="(min-width: 768px) 44px, 36px" />
-        <img src="/brand/badge-96.png" alt="" width="44" height="42" class="h-[34px] w-9 md:h-[42px] md:w-11" decoding="async" />
+        <img src="/brand/badge-96.png" alt="" width="44" height="44" class="size-9 md:size-11" decoding="async" />
       </picture>
       <span class="hidden font-heading text-[15px] font-bold tracking-[0.14em] whitespace-nowrap uppercase sm:inline md:text-[17px]">Crossbow Fit</span>
     </a>

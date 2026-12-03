@@ -39,6 +39,12 @@ const paymentLogos = Object.fromEntries(
 );
 
 export default defineConfig({
+  // Old policy pages, merged into /policies. 301 so old links and search results keep working.
+  redirects: {
+    "/shipping-delivery": { status: 301, destination: "/policies#shipping" },
+    "/returns-exchange": { status: 301, destination: "/policies#returns" },
+    "/terms": { status: 301, destination: "/policies#terms" },
+  },
   output: "server",
   // Admin sessions live in our own D1 table (see CLAUDE.md), not Astro/KV sessions.
   session: false,

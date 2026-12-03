@@ -91,7 +91,7 @@ const imageUrl = new URL(image, Astro.url).href; // Open Graph needs absolute UR
         <Header contact={settings.contact} />
       </>
     )}
-    <main id="main" class="mx-auto w-full max-w-7xl flex-1 px-4 py-8 md:px-6">
+    <main id="main" class="site-container flex-1 px-4 py-8 md:px-6 xl:px-10">
       <slot />
     </main>
     <Footer settings={settings} />

@@ -1,0 +1,28 @@
+---
+// Shipping, returns & exchange, and terms on one page. Each section has an
+// anchor (#shipping, #returns, #terms); the old pages 301 here (astro.config.mjs).
+// Placeholder text until the policies are written.
+import Breadcrumbs from "../components/Breadcrumbs.astro";
+import Layout from "../layouts/Layout.astro";
+
+const sections = [
+  { id: "shipping", title: "Shipping & delivery" },
+  { id: "returns", title: "Returns & exchange" },
+  { id: "terms", title: "Terms & conditions" },
+];
+---
+<Layout title="Policies" description="Shipping & delivery, returns & exchange, and terms & conditions at Crossbow Fit.">
+  <Breadcrumbs items={[{ label: "Policies" }]} />
+  <h1 class="caps text-xl font-bold">Policies</h1>
+  <nav aria-label="On this page" class="mt-4">
+    <ul class="flex flex-wrap gap-x-6 gap-y-2 text-sm">
+      {sections.map((s) => <li><a href={`#${s.id}`} class="underline underline-offset-4 hover:no-underline">{s.title}</a></li>)}
+    </ul>
+  </nav>
+  {sections.map((s) => (
+    <section id={s.id} aria-labelledby={`${s.id}-title`} class="mt-10 max-w-3xl scroll-mt-24 border-t pt-8">
+      <h2 id={`${s.id}-title`} class="caps text-base font-bold">{s.title}</h2>
+      <p class="mt-3 text-muted">Coming soon.</p>
+    </section>
+  ))}
+</Layout>
