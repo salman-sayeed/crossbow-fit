@@ -146,7 +146,7 @@ Tokens live in `apps/store/src/styles/global.css` (`@theme`) as CSS variables an
 - **CSRF**: admin rejects any non-GET request whose `Origin` isn't the admin site. APIs accept only `application/json`.
 - **Rate limits** (Cloudflare rate limiting binding, per key per 60s):
   - store: `ORDER_LIMITER` 5 orders/IP, `TRACK_LIMITER` 10 lookups/IP (API and `/track` form share it), `SEARCH_LIMITER` 40 searches/IP (`/api/search` and `/search` share it), `CART_LIMITER` 30/IP (`/api/cart/validate` and `/api/coupon` share it)
-- **Bots on checkout**: `/api/orders` needs a Cloudflare Turnstile token (`lib/turnstile.ts`) and an empty honeypot field `website`.
+- **Bots on checkout**: `/api/orders` needs a Cloudflare Turnstile token (`lib/turnstile.ts`) and an empty honeypot field `website`. **Turnstile is switched off for now** (`TURNSTILE_DISABLED = "true"` in the store's `wrangler.jsonc` vars): no widget, orders pass the check, a warning is logged. Turn it on by setting both keys and deleting that var.
   - admin: `LOGIN_LIMITER` 5 attempts per IP and per email (brute-force limit)
 - Login gives one message for every failure (unknown email, wrong password, disabled account) and takes the same time either way.
 - Order tracking gives the same "not found" for a missing order and a wrong phone, so order numbers can't be probed.
