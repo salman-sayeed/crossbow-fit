@@ -1,0 +1,116 @@
+// Landing page category cards (section_categories) against a real local D1.
+
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { categoryInput, productInput, sectionCardsInput } from "../schema/index.ts";
+import { upsertCategory } from "./categories.ts";
+import type { Database } from "./client.ts";
+import { createProduct, listProducts } from "./products.ts";
+import { getSectionCards, listSectionCards, setSectionCards } from "./sections.ts";
+import { type TestDb, createTestDb, insertTestAdmin } from "./test-db.ts";
+
+let t: TestDb;
+let db: Database;
+const me = { id: 1 };
+const cat: Record<string, number> = {};
+
+beforeAll(async () => {
+  t = await createTestDb();
+  db = t.db;
+  await insertTestAdmin(db);
+  for (const [slug, active] of [["shirts", true], ["pants", true], ["caps", true], ["bags", true], ["old", false]] as const) {
+    const r = await upsertCategory(db, { name: slug.toUpperCase(), slug, sortOrder: 0, active }, me);
+    if (!r.ok) throw new Error(slug);
+    cat[slug] = r.category.id;
+  }
+  const add = async (slug: string, audience: string, category: string, stock = 3) => {
+    const r = await createProduct(
+      db,
+      productInput.parse({
+        slug, name: slug, audience, categoryId: cat[category], price: 500, status: "active",
+        images: [{ key: `dev/${slug}.webp`, alt: slug }],
+        variants: [{ sku: slug.toUpperCase(), size: "M", stock }],
+      }),
+      me,
+    );
+    if (!r.ok) throw new Error(slug);
+  };
+  await add("m-shirt", "men", "shirts");
+  await add("u-shirt-sold-out", "unisex", "shirts", 0);
+  await add("w-pant", "women", "pants");
+  await add("cap", "unisex", "caps");
+  await add("bag", "unisex", "bags");
+  await add("old-thing", "men", "old");
+}, 60_000);
+
+afterAll(async () => {
+  await t?.dispose();
+});
+
+const save = (section: string, cards: { categoryId: number; imageKey?: string | null }[]) =>
+  setSectionCards(db, sectionCardsInput.parse({ section, cards }), me);
+
+describe("section cards", () => {
+  it("saves order and images, replaces the whole list, and logs it", async () => {
+    expect(await save("men", [{ categoryId: cat.pants! }, { categoryId: cat.shirts!, imageKey: "dev/hero.webp" }, { categoryId: cat.old! }])).toEqual({ ok: true, count: 3 });
+    // Store: pants has no men/unisex product and "old" is inactive, so only shirts shows.
+    expect(await getSectionCards(db, "men")).toEqual([{ name: "SHIRTS", slug: "shirts", image: { key: "dev/hero.webp", alt: "SHIRTS" } }]);
+    // Admin sees all three, in order, with why they're hidden.
+    expect((await listSectionCards(db, "men")).map((c) => [c.slug, c.hasProducts, c.categoryActive])).toEqual([
+      ["pants", false, true],
+      ["shirts", true, true],
+      ["old", true, false],
+    ]);
+
+    await save("men", [{ categoryId: cat.shirts! }]); // remove two, drop the image
+    expect(await listSectionCards(db, "men")).toHaveLength(1);
+    // No image of its own: the newest in-stock product photo of that category.
+    expect((await getSectionCards(db, "men"))[0]!.image).toEqual({ key: "dev/m-shirt.webp", alt: "m-shirt" });
+
+    const logs = await db.prepare("SELECT target FROM activity_logs WHERE action = 'section.cards'").all<{ target: string }>();
+    expect(logs.results.map((l) => l.target)).toEqual(["section:men", "section:men"]);
+  });
+
+  it("sections are independent; empty is allowed", async () => {
+    await save("women", [{ categoryId: cat.pants! }, { categoryId: cat.shirts! }]);
+    expect((await getSectionCards(db, "women")).map((c) => c.slug)).toEqual(["pants", "shirts"]);
+    expect((await getSectionCards(db, "men")).map((c) => c.slug)).toEqual(["shirts"]);
+    await save("women", []);
+    expect(await getSectionCards(db, "women")).toEqual([]);
+  });
+
+  it("rejects unknown categories, duplicates, bad image keys and the reserved slug", async () => {
+    expect(await save("men", [{ categoryId: 9999 }])).toEqual({ ok: false, error: "category_not_found" });
+    expect(sectionCardsInput.safeParse({ section: "men", cards: [{ categoryId: 1 }, { categoryId: 1 }] }).success).toBe(false);
+    expect(sectionCardsInput.safeParse({ section: "men", cards: [{ categoryId: 1, imageKey: "../etc" }] }).success).toBe(false);
+    expect(sectionCardsInput.safeParse({ section: "kids", cards: [] }).success).toBe(false);
+    expect(sectionCardsInput.parse({ section: "men", cards: [{ categoryId: 1, imageKey: "" }] }).cards[0]!.imageKey).toBeNull();
+    expect(categoryInput.safeParse({ name: "All", slug: "all" }).success).toBe(false);
+  });
+
+  it("accessories: the listing and its categories are only the section's categories", async () => {
+    await save("accessories", [{ categoryId: cat.caps! }, { categoryId: cat.bags! }]);
+    const r = await listProducts(db, { onlySection: "accessories", includeCategories: true });
+    expect(r.items.map((p) => p.slug).sort()).toEqual(["bag", "cap"]);
+    expect(r.categories!.map((c) => c.slug).sort()).toEqual(["bags", "caps"]);
+    expect((await listProducts(db, { onlySection: "accessories", categorySlug: "caps" })).items.map((p) => p.slug)).toEqual(["cap"]);
+    expect((await listProducts(db, { onlySection: "accessories", categorySlug: "shirts" })).items).toEqual([]);
+  });
+
+  it("uses indexes, not table scans", async () => {
+    const plan = async (sql: string, ...params: (string | number)[]) =>
+      (await db.prepare(`EXPLAIN QUERY PLAN ${sql}`).bind(...params).all<{ detail: string }>()).results.map((r) => r.detail).join("\n");
+    // The same statement cardRows() runs (men: 2 audiences; accessories: all 3).
+    for (const audiences of [["men", "unisex"], ["men", "women", "unisex"]]) {
+      const cards = await plan(
+        `SELECT sc.category_id, (SELECT p.images FROM products p INDEXED BY products_listing
+           WHERE p.status = 'active' AND p.audience IN (${audiences.map(() => "?").join(", ")})
+           AND p.category_id = sc.category_id ORDER BY p.in_stock DESC, p.created_at DESC LIMIT 1)
+         FROM section_categories sc JOIN categories c ON c.id = sc.category_id WHERE sc.section = ? ORDER BY sc.sort_order`,
+        ...audiences, "men",
+      );
+      expect(cards).toMatch(/SEARCH sc USING PRIMARY KEY \(section=\?\)/);
+      expect(cards).toMatch(/SEARCH p USING INDEX products_listing \(status=\? AND audience=\? AND category_id=\?\)/);
+      expect(cards).not.toMatch(/^SCAN (p|sc)\b/m);
+    }
+  });
+});

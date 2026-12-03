@@ -1,10 +1,12 @@
 ---
 import { env } from "cloudflare:workers";
-import CategoryPage from "../components/CategoryPage.astro";
-import { loadListing } from "../lib/listing.ts";
+import { getSectionCards } from "@crossbow/core/db/store";
+import SectionLanding from "../components/SectionLanding.astro";
+import { SECTION_CONFIG, allPath, hasListingQuery } from "../lib/listing.ts";
 
-const result = await loadListing(env.DB, Astro.url, { basePath: "/women", label: "Women", audience: "women" });
-if (result.kind === "redirect") return Astro.redirect(result.to, 302);
-if (result.kind === "not_found") return new Response(null, { status: 404 }); // can't happen without a category slug
+const section = SECTION_CONFIG.women;
+// Old links to the listing (/women?sort=…) now live at /women/all.
+if (hasListingQuery(Astro.url)) return Astro.redirect(allPath(section) + Astro.url.search, 301);
+const cards = await getSectionCards(env.DB, section.id);
 ---
-<CategoryPage view={result.view} />
+<SectionLanding section={section} cards={cards} />

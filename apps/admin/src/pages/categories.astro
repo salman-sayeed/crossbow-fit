@@ -1,10 +1,181 @@
 ---
+// Landing page category cards per section (/men, /women, /unisex, /accessories).
+// Add, remove, reorder, set the image; "Save" replaces the section's list
+// (POST /api/sections/<section>/cards). Plain admin placeholder styling.
+import { env } from "cloudflare:workers";
+import { MAX_SECTION_CARDS, SECTIONS, type Section } from "@crossbow/core/constants";
+import { listCategories, listSectionCards } from "@crossbow/core/db/admin";
 import Base from "../layouts/Base.astro";
 import { requirePagePermission } from "../lib/auth.ts";
 const admin = requirePagePermission(Astro, "products.edit");
 if (admin instanceof Response) return admin;
+
+const LABELS: Record<Section, string> = { men: "Men", women: "Women", unisex: "Unisex", accessories: "Accessories" };
+const asked = Astro.url.searchParams.get("section");
+const section: Section = (SECTIONS as readonly string[]).includes(asked ?? "") ? (asked as Section) : "men";
+const [cards, categories] = await Promise.all([listSectionCards(env.DB, section), listCategories(env.DB, { activeOnly: false })]);
+const onPage = new Set(cards.map((c) => c.categoryId));
+const addable = categories.filter((c) => !onPage.has(c.id));
 ---
 <Base title="Categories · Crossbow Fit Admin">
-  <h1 class="text-xl font-bold">Categories</h1>
-  <p>Categories placeholder. Design comes later.</p>
+  <h1 class="text-xl font-bold">Landing page cards</h1>
+  <p class="mt-1 text-sm text-gray-600">
+    The big category cards on the store's {LABELS[section]} page. Top of the list shows first.
+    Up to {MAX_SECTION_CARDS} cards.
+  </p>
+
+  <nav class="mt-4 flex gap-3" aria-label="Sections">
+    {SECTIONS.map((s) => (
+      <a href={`/categories?section=${s}`} aria-current={s === section ? "page" : undefined} class="underline aria-[current=page]:font-bold aria-[current=page]:no-underline">
+        {LABELS[s]}
+      </a>
+    ))}
+  </nav>
+
+  <form class="mt-6 max-w-3xl" data-cards-form data-section={section}>
+    <ol class="space-y-2" data-cards>
+      {cards.map((c) => (
+        <li class="flex flex-wrap items-center gap-2 border p-2" data-card data-category-id={c.categoryId}>
+          <span class="min-w-40 flex-1">
+            <strong>{c.name}</strong> <span class="text-gray-500">/{c.slug}</span>
+            {!c.categoryActive && <span class="ml-1 text-xs text-red-700">(category inactive: hidden)</span>}
+            {c.categoryActive && !c.hasProducts && <span class="ml-1 text-xs text-red-700">(no products yet: hidden)</span>}
+          </span>
+          <label class="text-sm">
+            Image key
+            <input
+              type="text" name="imageKey" value={c.imageKey ?? ""} maxlength="300"
+              placeholder={c.fallbackImage ? `${c.fallbackImage.key} (newest product)` : "newest product photo"}
+              class="ml-1 w-72 border px-1"
+            />
+          </label>
+          <button type="button" data-move="-1" aria-label={`Move ${c.name} up`}>↑</button>
+          <button type="button" data-move="1" aria-label={`Move ${c.name} down`}>↓</button>
+          <button type="button" data-remove aria-label={`Remove ${c.name}`}>Remove</button>
+        </li>
+      ))}
+    </ol>
+    <p class="mt-2 text-sm text-gray-600" data-empty hidden={cards.length > 0}>No cards: the store shows "No categories yet" with a link to all products.</p>
+
+    <div class="mt-4 flex items-center gap-2">
+      <label>
+        Add category
+        <select class="border" data-add-select>
+          {addable.map((c) => <option value={c.id} data-name={c.name} data-slug={c.slug}>{c.name}{c.active ? "" : " (inactive)"}</option>)}
+        </select>
+      </label>
+      <button type="button" data-add disabled={addable.length === 0}>Add</button>
+    </div>
+
+    <p class="mt-3 text-xs text-gray-600">
+      Image key: the file name the store serves under /images/ (e.g. <code>dev/oversized-hoodie.webp</code>, which also needs
+      -400/-800/-1200 sizes). Leave empty to use the category's newest product photo. Uploads come with R2.
+    </p>
+
+    <div class="mt-4 flex items-center gap-3">
+      <button type="submit" class="border px-3 py-1 font-bold">Save</button>
+      <span role="status" class="text-sm" data-status></span>
+    </div>
+  </form>
 </Base>
+
+<script>
+  const form = document.querySelector<HTMLFormElement>("[data-cards-form]")!;
+  const list = form.querySelector<HTMLOListElement>("[data-cards]")!;
+  // (HTMLSelectElement is mistyped here by the Workers types, so plain element queries.)
+  const select = form.querySelector<HTMLElement>("[data-add-select]")!;
+  const addBtn = form.querySelector<HTMLButtonElement>("[data-add]")!;
+  const status = form.querySelector<HTMLElement>("[data-status]")!;
+  const empty = form.querySelector<HTMLElement>("[data-empty]")!;
+  const sync = () => {
+    empty.hidden = list.children.length > 0;
+    addBtn.disabled = select.querySelectorAll("option").length === 0;
+  };
+
+  list.addEventListener("click", (e) => {
+    const btn = (e.target as Element).closest<HTMLButtonElement>("button");
+    const row = btn?.closest<HTMLLIElement>("[data-card]");
+    if (!btn || !row) return;
+    if (btn.dataset.move) {
+      const other = btn.dataset.move === "-1" ? row.previousElementSibling : row.nextElementSibling?.nextElementSibling ?? null;
+      if (btn.dataset.move === "-1" && !other) return;
+      list.insertBefore(row, other);
+      btn.focus();
+    } else if (btn.hasAttribute("data-remove")) {
+      const name = row.querySelector("strong")?.textContent ?? "";
+      const opt = document.createElement("option");
+      opt.value = row.dataset.categoryId!;
+      opt.textContent = name;
+      opt.dataset.name = name;
+      select.appendChild(opt);
+      row.remove();
+    }
+    status.textContent = "Not saved yet";
+    sync();
+  });
+
+  addBtn.addEventListener("click", () => {
+    const opt = select.querySelector<HTMLOptionElement>("option:checked");
+    if (!opt) return;
+    const name = opt.dataset.name ?? opt.textContent ?? "";
+    const row = document.createElement("li");
+    row.className = "flex flex-wrap items-center gap-2 border p-2";
+    row.dataset.card = "";
+    row.dataset.categoryId = opt.value;
+    const label = document.createElement("span");
+    label.className = "min-w-40 flex-1";
+    const strong = document.createElement("strong");
+    strong.textContent = name;
+    label.appendChild(strong);
+    const imgLabel = document.createElement("label");
+    imgLabel.className = "text-sm";
+    imgLabel.textContent = "Image key";
+    const input = document.createElement("input");
+    input.type = "text";
+    input.name = "imageKey";
+    input.maxLength = 300;
+    input.placeholder = "newest product photo";
+    input.className = "ml-1 w-72 border px-1";
+    imgLabel.appendChild(input);
+    row.appendChild(label);
+    row.appendChild(imgLabel);
+    for (const [text, attr, value, aria] of [
+      ["↑", "data-move", "-1", `Move ${name} up`],
+      ["↓", "data-move", "1", `Move ${name} down`],
+      ["Remove", "data-remove", "", `Remove ${name}`],
+    ]) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = text!;
+      b.setAttribute(attr!, value!);
+      b.setAttribute("aria-label", aria!);
+      row.appendChild(b);
+    }
+    list.appendChild(row);
+    opt.remove();
+    status.textContent = "Not saved yet";
+    sync();
+    input.focus();
+  });
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const cards = [...list.querySelectorAll<HTMLElement>("[data-card]")].map((row) => ({
+      categoryId: Number(row.dataset.categoryId),
+      imageKey: row.querySelector<HTMLInputElement>("input[name=imageKey]")!.value.trim() || null,
+    }));
+    status.textContent = "Saving…";
+    try {
+      const res = await fetch(`/api/sections/${form.dataset.section}/cards`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ cards }),
+      });
+      const data = (await res.json()) as { ok: boolean; message?: string; fields?: Record<string, string> };
+      if (data.ok) location.reload();
+      else status.textContent = [data.message, ...Object.values(data.fields ?? {})].filter(Boolean).join(" · ");
+    } catch {
+      status.textContent = "Couldn't save. Check your connection and try again.";
+    }
+  });
+</script>

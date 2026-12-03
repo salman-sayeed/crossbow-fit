@@ -1,18 +1,14 @@
 ---
-// /men/t-shirts, /women/shirts, /unisex/hoodies. Static routes (/product/…,
-// /order/…, /api/…) win over this one, so only these three audiences land here.
+// /men/all, /men/t-shirts, /women/shirts, /accessories/caps, … Static routes
+// (/product/…, /order/…, /api/…) win over this one, so only the four sections land here.
 import { env } from "cloudflare:workers";
-import type { Audience } from "@crossbow/core/constants";
+import { SECTIONS, type Section } from "@crossbow/core/constants";
 import CategoryPage from "../../components/CategoryPage.astro";
 import Layout from "../../layouts/Layout.astro";
-import { type ListingSection, loadListing } from "../../lib/listing.ts";
+import { SECTION_CONFIG, loadListing } from "../../lib/listing.ts";
 
-const SECTIONS: Record<string, ListingSection> = {
-  men: { basePath: "/men", label: "Men", audience: "men" satisfies Audience },
-  women: { basePath: "/women", label: "Women", audience: "women" },
-  unisex: { basePath: "/unisex", label: "Unisex", audience: "unisex" },
-};
-const section = Object.hasOwn(SECTIONS, Astro.params.audience ?? "") ? SECTIONS[Astro.params.audience!] : undefined;
+const id = Astro.params.audience ?? "";
+const section = (SECTIONS as readonly string[]).includes(id) ? SECTION_CONFIG[id as Section] : undefined;
 const slug = (Astro.params.category ?? "").toLowerCase();
 const result = section && /^[a-z0-9-]{1,80}$/.test(slug) ? await loadListing(env.DB, Astro.url, section, slug) : null;
 if (result?.kind === "redirect") return Astro.redirect(result.to, 302);
