@@ -466,6 +466,8 @@ function init(form: HTMLFormElement) {
     document.head.appendChild(s);
   }
   function getToken(ms = 20_000): Promise<string> {
+    // No site key: the check is switched off (or not set up). Don't wait for a widget.
+    if (!cfg.siteKey) return Promise.resolve("");
     if (token) return Promise.resolve(token);
     loadTurnstile();
     return new Promise((resolve) => {

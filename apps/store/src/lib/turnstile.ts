@@ -2,6 +2,9 @@
 // Keys: TURNSTILE_SITE_KEY + TURNSTILE_SECRET_KEY (see .env.example).
 // In `astro dev` with no keys set, Cloudflare's always-pass test keys are used.
 // In production, a missing secret rejects every order (fail closed) and logs why.
+// TURNSTILE_DISABLED = "true" (wrangler.jsonc vars) switches the check off on
+// purpose: no widget on checkout, every order passes, and the log says so.
+// Remove that line once the keys are set.
 
 import { env } from "cloudflare:workers";
 
@@ -9,9 +12,16 @@ import { env } from "cloudflare:workers";
 const TEST_SITE_KEY = "1x00000000000000000000BB"; // always passes, invisible
 const TEST_SECRET_KEY = "1x0000000000000000000000000000000AA"; // always passes
 
-const vars = env as unknown as { TURNSTILE_SITE_KEY?: string; TURNSTILE_SECRET_KEY?: string };
+const vars = env as unknown as { TURNSTILE_SITE_KEY?: string; TURNSTILE_SECRET_KEY?: string; TURNSTILE_DISABLED?: string };
 
+/** True only when TURNSTILE_DISABLED is exactly "true". Anything else keeps the check on. */
+export function turnstileDisabled(): boolean {
+  return vars.TURNSTILE_DISABLED === "true";
+}
+
+/** Site key for the checkout widget; empty when the check is off (the page then loads no widget). */
 export function turnstileSiteKey(): string {
+  if (turnstileDisabled()) return "";
   return vars.TURNSTILE_SITE_KEY || (import.meta.env.DEV ? TEST_SITE_KEY : "");
 }
 
@@ -21,6 +31,10 @@ function secretKey(): string {
 
 /** True if Cloudflare accepts the token. Tokens are single-use and valid for 5 minutes. */
 export async function verifyTurnstile(token: string, ip: string | null, idempotencyKey?: string): Promise<boolean> {
+  if (turnstileDisabled()) {
+    console.warn("Turnstile is switched off (TURNSTILE_DISABLED=true): order accepted without a bot check");
+    return true;
+  }
   const secret = secretKey();
   if (!secret) {
     console.error("TURNSTILE_SECRET_KEY is not set: orders are rejected until it is (wrangler secret put TURNSTILE_SECRET_KEY)");

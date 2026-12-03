@@ -43,6 +43,12 @@
       "simple": { "limit": 30, "period": 60 },
     },
   ],
+  // Turnstile (bot check on checkout) is OFF until its keys are set.
+  // To turn it on: create the widget, `wrangler secret put TURNSTILE_SITE_KEY` and
+  // `TURNSTILE_SECRET_KEY`, then delete this "vars" block and deploy.
+  "vars": {
+    "TURNSTILE_DISABLED": "true",
+  },
   "assets": {
     "binding": "ASSETS",
     "directory": "./dist",
