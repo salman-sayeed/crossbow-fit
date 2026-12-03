@@ -7,7 +7,7 @@ import { upsertCategory } from "./categories.ts";
 import type { Database } from "./client.ts";
 import { validateCart } from "./cart.ts";
 import { createCoupon, deactivateCoupon, getCouponByCode, validateCoupon } from "./coupons.ts";
-import { createOrder, getPlacedOrder, listOrders, updateOrderStatus } from "./orders.ts";
+import { createOrder, getOrderForTracking, getPlacedOrder, listOrders, requestCancellation, resolveCancelRequest, shortenAddress, updateOrderStatus, getOrder } from "./orders.ts";
 import { createProduct } from "./products.ts";
 import { updateSettings } from "./settings.ts";
 import { type TestDb, createTestDb, insertTestAdmin } from "./test-db.ts";
@@ -356,5 +356,214 @@ describe("coupons", () => {
     expect(await validateCoupon(db, "WELCOME10", 1500)).toEqual({ ok: false, reason: "not_found" });
     const r = await createOrder(db, checkout([{ sku: "TEE-A", qty: 1 }], { couponCode: "WELCOME10" }));
     expect(r).toMatchObject({ ok: false, error: "coupon_invalid" });
+  });
+});
+
+// ---- tracking (customer) ----
+
+/** Every key, nested, as "a.b" paths. Arrays use "[]". */
+function keyPaths(value: unknown, prefix = ""): string[] {
+  if (Array.isArray(value)) return [...new Set(value.flatMap((v) => keyPaths(v, `${prefix}[]`)))];
+  if (value && typeof value === "object") {
+    return Object.entries(value).flatMap(([k, v]) => {
+      const path = prefix ? `${prefix}.${k}` : k;
+      return v && typeof v === "object" ? [path, ...keyPaths(v, path)] : [path];
+    });
+  }
+  return [];
+}
+
+describe("getOrderForTracking", () => {
+  it("returns exactly the customer-safe keys, nothing internal", async () => {
+    const no = await placeOrder([{ sku: "TEE-A", qty: 2 }], "01812345234");
+    // Fill every internal field so a leak would show up.
+    await db
+      .prepare(
+        `UPDATE orders SET customer_email = 'a@b.c', customer_alt_phone = '01900000000', address_note = 'gate code 1234',
+           address_full = 'House 12, Road 5, Block C, Mirpur 10, near the blue mosque',
+           payment_sender_number = '01811111111', payment_trx_id = 'TRX123', payment_verified_by = 1,
+           payment_verified_at = '2026-01-01T00:00:00Z', flags = '["vip"]', courier_name = 'Pathao', courier_tracking_id = 'P-1'
+         WHERE order_no = ?`,
+      )
+      .bind(no)
+      .run();
+    await db.prepare("INSERT INTO order_call_notes (order_id, text, at, by) SELECT id, 'secret note', '2026-01-01T00:00:00Z', 1 FROM orders WHERE order_no = ?").bind(no).run();
+    await move(no, "confirmed", "packed", "shipped");
+
+    const t = await getOrderForTracking(db, no, "01812345234");
+    expect(keyPaths(t).sort()).toEqual(
+      [
+        "orderNo", "createdAt", "status",
+        "statusHistory", "statusHistory[].status", "statusHistory[].at",
+        "courier", "courier.name", "courier.trackingId",
+        "items", "items[].name", "items[].size", "items[].qty", "items[].unitPrice", "items[].image", "items[].slug",
+        "subtotal", "discount", "deliveryCharge", "total", "currency",
+        "payment", "payment.method", "payment.status", "payment.codAmount",
+        "customer", "customer.firstName", "customer.phoneMasked",
+        "delivery", "delivery.district", "delivery.address",
+        "cancelRequest",
+      ].sort(),
+    );
+    const text = JSON.stringify(t);
+    for (const secret of ["a@b.c", "01900000000", "gate code", "01811111111", "TRX123", "vip", "secret note", "01812345234", "blue mosque"]) {
+      expect(text).not.toContain(secret);
+    }
+    expect(t!.customer).toEqual({ firstName: "Test", phoneMasked: "018•••••234" });
+    expect(t!.delivery).toEqual({ district: "Dhaka", address: "House 12, Road 5, Block C…" });
+    expect(t!.courier).toEqual({ name: "Pathao", trackingId: "P-1" });
+    expect(t!.items).toEqual([{ name: "Tee", size: "M", qty: 2, unitPrice: 500, image: null, slug: "tee" }]);
+    expect(t!.statusHistory.map((h) => h.status)).toEqual(["placed", "confirmed", "packed", "shipped"]);
+  });
+
+  it("hides the courier until the order is shipped", async () => {
+    const no = await placeOrder([{ sku: "TEE-A", qty: 1 }], "01812345235");
+    await db.prepare("UPDATE orders SET courier_name = 'Pathao', courier_tracking_id = 'P-2' WHERE order_no = ?").bind(no).run();
+    expect((await getOrderForTracking(db, no, "01812345235"))!.courier).toBeNull();
+  });
+
+  it("needs order number AND phone; accepts any common input form", async () => {
+    const no = await placeOrder([{ sku: "TEE-A", qty: 1 }], "01812345236", "01912345236");
+    const code = no.slice(4).toLowerCase();
+    expect(await getOrderForTracking(db, ` ${code} `, "+880 1812-345236")).not.toBeNull();
+    expect(await getOrderForTracking(db, no, "01912345236")).not.toBeNull(); // staff-added alt phone
+    expect(await getOrderForTracking(db, no, "01812345299")).toBeNull();
+    expect(await getOrderForTracking(db, "CBF-2222", "01812345236")).toBeNull();
+    expect(await getOrderForTracking(db, "junk", "01812345236")).toBeNull();
+  });
+
+  it("shortens the address", () => {
+    expect(shortenAddress("House 12, Road 5, Block C, Mirpur 10, Dhaka")).toBe("House 12, Road 5, Block C…");
+    expect(shortenAddress("  Short   address ")).toBe("Short address");
+  });
+});
+
+describe("requestCancellation", () => {
+  async function cancelLogs(no: string) {
+    const { results } = await db
+      .prepare("SELECT admin_id, after FROM activity_logs WHERE target = ? AND action = 'order.cancel_request'")
+      .bind(`order:${no}`)
+      .all<{ admin_id: number | null; after: string }>();
+    return results;
+  }
+
+  it("records a pending request + customer log, without changing status or stock", async () => {
+    const no = await placeOrder([{ sku: "TEE-B", qty: 1 }], "01812345240");
+    await move(no, "confirmed");
+    const before = await stock("TEE-B");
+
+    expect(await requestCancellation(db, { orderNo: no, phone: "01812345240", reason: "mistake", note: "sorry" })).toEqual({ ok: true });
+    const row = await orderRow(no);
+    expect(row.status).toBe("confirmed");
+    expect(JSON.parse(row.cancel_request as string)).toMatchObject({ state: "pending", reason: "mistake", note: "sorry" });
+    expect(await stock("TEE-B")).toBe(before);
+    const logs = await cancelLogs(no);
+    expect(logs).toHaveLength(1);
+    expect(logs[0]!.admin_id).toBeNull();
+    expect(JSON.parse(logs[0]!.after)).toMatchObject({ actor: "customer", state: "pending", reason: "mistake" });
+
+    expect((await getOrderForTracking(db, no, "01812345240"))!.cancelRequest).toEqual({ state: "pending" });
+  });
+
+  it("refuses a second pending request (and writes no second log)", async () => {
+    const no = await placeOrder([{ sku: "TEE-A", qty: 1 }], "01812345241");
+    expect((await requestCancellation(db, { orderNo: no, phone: "01812345241" })).ok).toBe(true);
+    expect(await requestCancellation(db, { orderNo: no, phone: "01812345241" })).toEqual({ ok: false, error: "already_requested" });
+    expect(await cancelLogs(no)).toHaveLength(1);
+  });
+
+  it("two requests at once: exactly one wins", async () => {
+    const no = await placeOrder([{ sku: "TEE-A", qty: 1 }], "01812345242");
+    const results = await Promise.all([1, 2, 3].map(() => requestCancellation(db, { orderNo: no, phone: "01812345242" })));
+    expect(results.filter((r) => r.ok)).toHaveLength(1);
+    expect(await cancelLogs(no)).toHaveLength(1);
+  });
+
+  it("only while placed or confirmed", async () => {
+    const no = await placeOrder([{ sku: "TEE-A", qty: 1 }], "01812345243");
+    await move(no, "confirmed", "packed");
+    expect(await requestCancellation(db, { orderNo: no, phone: "01812345243" })).toEqual({ ok: false, error: "not_allowed" });
+    expect((await orderRow(no)).cancel_request).toBeNull();
+  });
+
+  it("same not_found for a wrong phone and a missing order", async () => {
+    const no = await placeOrder([{ sku: "TEE-A", qty: 1 }], "01812345244");
+    expect(await requestCancellation(db, { orderNo: no, phone: "01812345299" })).toEqual({ ok: false, error: "not_found" });
+    expect(await requestCancellation(db, { orderNo: "CBF-2222", phone: "01812345244" })).toEqual({ ok: false, error: "not_found" });
+  });
+
+  it("the pending filter uses the partial index", async () => {
+    const { results } = await db
+      .prepare(
+        `EXPLAIN QUERY PLAN SELECT id FROM orders WHERE json_extract(cancel_request, '$.state') = 'pending'
+         ORDER BY created_at DESC, id DESC LIMIT 50`,
+      )
+      .all<{ detail: string }>();
+    expect(results.map((r) => r.detail).join("\n")).toContain("orders_cancel_pending");
+  });
+});
+
+describe("resolveCancelRequest (admin)", () => {
+  it("lists pending requests with a badge flag, resolves with by/at + log, and leaves the status alone", async () => {
+    const no = await placeOrder([{ sku: "TEE-A", qty: 1 }], "01812345250");
+    const other = await placeOrder([{ sku: "TEE-A", qty: 1 }], "01812345251");
+    await requestCancellation(db, { orderNo: no, phone: "01812345250", reason: "too_slow" });
+
+    const listed = await listOrders(db, { cancelRequested: true, pageSize: 100 });
+    expect(listed.orders.map((o) => o.orderNo)).toContain(no);
+    expect(listed.orders.map((o) => o.orderNo)).not.toContain(other);
+    expect(listed.orders.every((o) => o.cancelRequested)).toBe(true);
+    const all = await listOrders(db, { pageSize: 100 });
+    expect(all.orders.find((o) => o.orderNo === other)!.cancelRequested).toBe(false);
+
+    expect(await resolveCancelRequest(db, no, me)).toEqual({ ok: true });
+    const order = (await getOrder(db, no))!;
+    expect(order.status).toBe("placed");
+    expect(order.cancelRequest).toMatchObject({ state: "resolved", reason: "too_slow", resolvedBy: 1 });
+    expect(order.cancelRequest!.resolvedAt).toMatch(/Z$/);
+    expect((await listOrders(db, { cancelRequested: true, pageSize: 100 })).orders.map((o) => o.orderNo)).not.toContain(no);
+
+    const log = await lastLog(no);
+    expect(log.action).toBe("order.cancel_request_resolve");
+    expect(log.before).toMatchObject({ state: "pending", orderStatus: "placed" });
+    expect(log.after).toMatchObject({ state: "resolved", resolvedBy: 1 });
+
+    expect(await resolveCancelRequest(db, no, me)).toEqual({ ok: false, error: "not_pending" });
+    expect(await resolveCancelRequest(db, other, me)).toEqual({ ok: false, error: "not_pending" });
+    expect(await resolveCancelRequest(db, "CBF-2222", me)).toEqual({ ok: false, error: "not_found" });
+
+    // After it is resolved the customer may ask again.
+    expect((await requestCancellation(db, { orderNo: no, phone: "01812345250" })).ok).toBe(true);
+  });
+
+  it("resolving twice at once: one wins, one log row", async () => {
+    const no = await placeOrder([{ sku: "TEE-A", qty: 1 }], "01812345252");
+    await requestCancellation(db, { orderNo: no, phone: "01812345252" });
+    const results = await Promise.all([1, 2].map(() => resolveCancelRequest(db, no, me)));
+    expect(results.filter((r) => r.ok)).toHaveLength(1);
+    const { results: logs } = await db
+      .prepare("SELECT 1 FROM activity_logs WHERE target = ? AND action = 'order.cancel_request_resolve'")
+      .bind(`order:${no}`)
+      .all();
+    expect(logs).toHaveLength(1);
+  });
+
+  it("cancelling still goes through updateOrderStatus and puts stock back", async () => {
+    const no = await placeOrder([{ sku: "TEE-B", qty: 2 }], "01812345253");
+    await move(no, "confirmed");
+    const held = await stock("TEE-B");
+    await requestCancellation(db, { orderNo: no, phone: "01812345253" });
+    expect((await move(no, "cancelled")).ok).toBe(true);
+    expect(await stock("TEE-B")).toBe(held + 2);
+    expect((await resolveCancelRequest(db, no, me)).ok).toBe(true);
+  });
+
+  it("the filter with keyset paging still uses the partial index", async () => {
+    const { results } = await db
+      .prepare(
+        `EXPLAIN QUERY PLAN SELECT id FROM orders WHERE json_extract(cancel_request, '$.state') = 'pending'
+         AND (created_at, id) < ('2027-01-01T00:00:00Z', 999) ORDER BY created_at DESC, id DESC LIMIT 51`,
+      )
+      .all<{ detail: string }>();
+    expect(results.map((r) => r.detail).join("\n")).toContain("orders_cancel_pending");
   });
 });

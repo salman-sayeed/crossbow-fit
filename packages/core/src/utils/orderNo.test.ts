@@ -31,11 +31,13 @@ describe("normalizeOrderNo", () => {
     ["  CBF-7K2Q ", "CBF-7K2Q"],
     ["CBF7K2Q", "CBF-7K2Q"],
     ["cbf 7k2q", "CBF-7K2Q"],
+    ["7K2Q", "CBF-7K2Q"],
+    [" 7k2q ", "CBF-7K2Q"],
   ])("%s -> %s", (input, expected) => {
     expect(normalizeOrderNo(input)).toBe(expected);
   });
 
-  it.each(["", "CBF-7K2", "CBF-7K2QX", "CBF-0K2Q", "CBF-IK2Q", "ABC-7K2Q", "7K2Q"])("rejects %s", (input) => {
+  it.each(["", "CBF-7K2", "CBF-7K2QX", "CBF-0K2Q", "CBF-IK2Q", "ABC-7K2Q", "7K2", "0K2Q", "-7K2Q"])("rejects %s", (input) => {
     expect(normalizeOrderNo(input)).toBeNull();
   });
 });

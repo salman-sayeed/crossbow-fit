@@ -10,12 +10,14 @@ import { requirePermission } from "../../../lib/auth.ts";
 
 const query = z.object({
   status: z.enum(ORDER_STATUSES).optional(),
+  /** "1" = only orders with a pending customer cancellation request */
+  cancelRequested: z.enum(["1", "0"]).optional().transform((v) => v === "1"),
   phone: z.string().trim().max(20).optional(),
   cursor: z.string().max(60).optional(),
   pageSize: z.coerce.number().int().min(1).max(100).default(50),
 });
 
-/** GET /api/orders?status=placed&phone=017...&cursor=<nextCursor>  (orders.view; phone search needs orders.view_contact) */
+/** GET /api/orders?status=placed&cancelRequested=1&phone=017...&cursor=<nextCursor>  (orders.view; phone search needs orders.view_contact) */
 export const GET: APIRoute = async (ctx) => {
   const admin = requirePermission(ctx, "orders.view");
   if (admin instanceof Response) return admin;

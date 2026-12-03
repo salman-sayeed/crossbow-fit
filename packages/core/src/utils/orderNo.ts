@@ -22,10 +22,14 @@ export function generateOrderNo(): string {
   return `${ORDER_NO_PREFIX}-${out}`;
 }
 
-/** Tidy what a customer typed: trims, uppercases, adds the dash. Returns null if invalid. */
+/**
+ * Tidy what a customer typed: trims, uppercases, adds the dash, and adds the
+ * "CBF-" prefix when only the code was typed ("7k2q"). Returns null if invalid.
+ */
 export function normalizeOrderNo(input: string | null | undefined): string | null {
   if (typeof input !== "string") return null;
   let s = input.trim().toUpperCase().replace(/\s+/g, "");
-  if (!s.includes("-") && s.startsWith(ORDER_NO_PREFIX)) s = `${ORDER_NO_PREFIX}-${s.slice(ORDER_NO_PREFIX.length)}`;
+  if (s.length === ORDER_NO_LENGTH) s = `${ORDER_NO_PREFIX}-${s}`;
+  else if (!s.includes("-") && s.startsWith(ORDER_NO_PREFIX)) s = `${ORDER_NO_PREFIX}-${s.slice(ORDER_NO_PREFIX.length)}`;
   return ORDER_NO_RE.test(s) ? s : null;
 }

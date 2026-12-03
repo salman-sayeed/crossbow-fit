@@ -1,4 +1,4 @@
-// Cloudflare Turnstile (free bot check) for placing orders.
+// Cloudflare Turnstile (free bot check) for placing orders and tracking lookups.
 // Keys: TURNSTILE_SITE_KEY + TURNSTILE_SECRET_KEY (see .env.example).
 // In `astro dev` with no keys set, Cloudflare's always-pass test keys are used.
 // In production, a missing secret rejects every order (fail closed) and logs why.
@@ -19,7 +19,7 @@ export function turnstileDisabled(): boolean {
   return vars.TURNSTILE_DISABLED === "true";
 }
 
-/** Site key for the checkout widget; empty when the check is off (the page then loads no widget). */
+/** Site key for the checkout/track widget; empty when the check is off (the page then loads no widget). */
 export function turnstileSiteKey(): string {
   if (turnstileDisabled()) return "";
   return vars.TURNSTILE_SITE_KEY || (import.meta.env.DEV ? TEST_SITE_KEY : "");
@@ -32,7 +32,7 @@ function secretKey(): string {
 /** True if Cloudflare accepts the token. Tokens are single-use and valid for 5 minutes. */
 export async function verifyTurnstile(token: string, ip: string | null, idempotencyKey?: string): Promise<boolean> {
   if (turnstileDisabled()) {
-    console.warn("Turnstile is switched off (TURNSTILE_DISABLED=true): order accepted without a bot check");
+    console.warn("Turnstile is switched off (TURNSTILE_DISABLED=true): request accepted without a bot check");
     return true;
   }
   const secret = secretKey();

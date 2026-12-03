@@ -1,0 +1,275 @@
+---
+// Tracking result. Only gets TrackedOrder (customer-safe fields, see core).
+// Interactive bits (copy, cancel dialog, details open on desktop) are wired by
+// track.ts with event delegation, so this HTML can be swapped in after a fetch.
+import type { TrackedOrder } from "@crossbow/core/db/store";
+import type { OrderStatus } from "@crossbow/core/constants";
+import { formatMoney } from "@crossbow/core/utils/money";
+import Icon from "../layout/Icon.astro";
+import BrandIcon from "../layout/BrandIcon.astro";
+import StepNote from "./StepNote.astro";
+import { productImageUrl } from "../../lib/images.ts";
+
+interface Props {
+  order: TrackedOrder;
+  /** wa.me link or "" (no WhatsApp number in settings). */
+  whatsapp: string;
+}
+const { order, whatsapp } = Astro.props;
+const money = (n: number) => formatMoney(n, order.currency);
+
+const dateFmt = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Dhaka" });
+const fmtDate = (iso: string) => dateFmt.format(new Date(iso));
+/** When the order last reached this status (history is oldest first). */
+const reachedAt = (s: OrderStatus) => order.statusHistory.filter((h) => h.status === s).pop()?.at ?? null;
+
+const STEPS = ["placed", "confirmed", "packed", "shipped", "delivered"] as const;
+const LABEL: Record<OrderStatus, string> = {
+  placed: "Placed",
+  confirmed: "Confirmed",
+  packed: "Packed",
+  shipped: "Shipped",
+  delivered: "Delivered",
+  cancelled: "Cancelled",
+  unreachable: "Couldn't reach you",
+  returned: "Returned",
+};
+const current = (STEPS as readonly string[]).indexOf(order.status); // -1 = cancelled/unreachable/returned
+const deliveredAt = reachedAt("delivered");
+
+const METHOD = { cod: "Cash on delivery", bkash: "bKash", nagad: "Nagad" } as const;
+const closed = ["cancelled", "returned"].includes(order.status);
+const toPay = !closed && order.payment.codAmount > 0 ? `${money(order.payment.codAmount)} to pay on delivery` : null;
+const manual = order.payment.method !== "cod";
+const verified = manual && !closed && order.payment.status === "verified";
+/** "Cash on delivery · ৳1,530 to pay on delivery", "bKash · Awaiting payment confirmation", … */
+function paymentNote(): string | null {
+  if (!manual) return toPay;
+  if (closed) return null;
+  switch (order.payment.status) {
+    case "verified":
+      return null;
+    case "refunded":
+      return "Refunded";
+    case "rejected":
+      return toPay ? `Payment not received · ${toPay}` : "Payment not received";
+    default:
+      return "Awaiting payment confirmation";
+  }
+}
+const note = paymentNote();
+
+const canCancel = (order.status === "placed" || order.status === "confirmed") && order.cancelRequest?.state !== "pending";
+const pending = order.cancelRequest?.state === "pending";
+const lateStage = ["packed", "shipped", "delivered"].includes(order.status);
+
+const helpHref = whatsapp ? `${whatsapp}?text=${encodeURIComponent(`Hi, I need help with order ${order.orderNo}`)}` : "/contact";
+const helpExternal = !!whatsapp;
+const recent = JSON.stringify({ orderNo: order.orderNo, phoneLast3: order.customer.phoneMasked.slice(-3) });
+const box = "rounded-sm border p-4 md:p-5";
+const h2 = "caps text-xs font-semibold";
+---
+<article class="mx-auto mt-6 max-w-3xl" aria-labelledby="track-result-title" data-track-result={recent}>
+  <!-- 1. Summary -->
+  <header class="border-b pb-6">
+    <div class="flex flex-wrap items-center gap-x-1 gap-y-1">
+      <h2 id="track-result-title" class="caps text-sm font-semibold focus:outline-none" tabindex="-1">
+        Order <span class="tabular-nums select-all">{order.orderNo}</span>
+      </h2>
+      <button type="button" class="icon-btn size-9 text-muted hover:text-ink" data-copy={order.orderNo} data-copy-label="Order number" aria-label="Copy order number" hidden>
+        <Icon name="copy" size={16} />
+      </button>
+    </div>
+    <p class="mt-1 text-sm text-muted">Placed on <time datetime={order.createdAt}>{fmtDate(order.createdAt)}</time></p>
+    <p class="caps mt-4 text-2xl font-bold md:text-3xl" data-status>{LABEL[order.status]}</p>
+  </header>
+  <p class="sr-only" role="status" data-copy-status></p>
+
+  <!-- 2. Progress -->
+  <section class="py-6" aria-label="Order progress">
+    {current >= 0 ? (
+      <>
+        <ol class="flex flex-col md:flex-row">
+          {STEPS.map((step, i) => {
+            const state = i < current ? "done" : i === current ? "current" : "todo";
+            const at = state === "todo" ? null : reachedAt(step);
+            return (
+              <li class="relative flex-1 pb-7 pl-9 last:pb-0 md:pt-9 md:pb-0 md:pl-0" aria-current={state === "current" ? "step" : undefined}>
+                {i < STEPS.length - 1 && (
+                  <span
+                    aria-hidden="true"
+                    class:list={[
+                      "absolute top-6 bottom-1 left-[9.5px] w-px md:top-[9.5px] md:right-1 md:bottom-auto md:left-7 md:h-px md:w-auto",
+                      i < current ? "bg-ink" : "bg-line",
+                    ]}
+                  />
+                )}
+                <span
+                  aria-hidden="true"
+                  class:list={[
+                    "absolute top-0 left-0 size-5 rounded-full",
+                    state === "done" && "bg-ink",
+                    state === "current" && "bg-ink outline-2 outline-offset-2 outline-accent",
+                    state === "todo" && "border bg-line",
+                  ]}
+                />
+                <p class:list={["text-sm font-medium", state === "todo" && "text-muted"]}>
+                  {LABEL[step]}
+                  <span class="sr-only">{state === "done" ? ", done" : state === "current" ? ", current step" : ", not yet"}</span>
+                </p>
+                {at && <p class="mt-0.5 text-xs text-muted tabular-nums"><time datetime={at}>{fmtDate(at)}</time></p>}
+                {state === "current" && (
+                  <div class="mt-2 md:hidden">
+                    <StepNote order={order} deliveredOn={deliveredAt && fmtDate(deliveredAt)} />
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+        <div class="mt-6 hidden border-l-2 border-ink pl-3 md:block">
+          <StepNote order={order} deliveredOn={deliveredAt && fmtDate(deliveredAt)} />
+        </div>
+      </>
+    ) : (
+      <div class={box}>
+        <p class="text-sm">
+          {order.status === "cancelled" && "This order was cancelled."}
+          {order.status === "returned" && "This order was returned."}
+          {order.status === "unreachable" && (
+            <>We couldn't reach you on <span class="whitespace-nowrap tabular-nums">{order.customer.phoneMasked}</span>. Please message us to confirm your order.</>
+          )}
+        </p>
+        <a href={helpHref} target={helpExternal ? "_blank" : undefined} rel={helpExternal ? "noopener" : undefined} class="mt-3 inline-flex min-h-11 items-center gap-2 text-sm underline underline-offset-2">
+          {helpExternal && <BrandIcon name="whatsapp" />} Message us{helpExternal && " on WhatsApp"}
+        </a>
+      </div>
+    )}
+  </section>
+
+  <div class="grid gap-4 md:grid-cols-2">
+    <!-- 3. Payment -->
+    <section class={box} aria-labelledby="track-payment">
+      <h3 id="track-payment" class={h2}>Payment</h3>
+      <p class="mt-2 text-sm">
+        {METHOD[order.payment.method]}
+        {verified && <> · Payment verified <span aria-hidden="true">✓</span></>}
+        {note && <> · {note}</>}
+        {verified && toPay && <> · {toPay}</>}
+      </p>
+    </section>
+
+    <!-- 5. Delivery -->
+    <section class={box} aria-labelledby="track-delivery">
+      <h3 id="track-delivery" class={h2}>Delivery</h3>
+      <p class="mt-2 text-sm">
+        {order.customer.firstName} · <span class="whitespace-nowrap tabular-nums">{order.customer.phoneMasked}</span>
+      </p>
+      <p class="mt-0.5 text-sm text-muted">{order.delivery.address}</p>
+      <p class="text-sm text-muted">{order.delivery.district}</p>
+    </section>
+  </div>
+
+  <!-- 4. Order details: closed on mobile, track.ts opens it from md -->
+  <details class="group mt-4 rounded-sm border" data-track-details>
+    <summary class="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-4 md:px-5 [&::-webkit-details-marker]:hidden">
+      <span class={h2}>Order details <span class="text-muted">({order.items.reduce((n, i) => n + i.qty, 0)})</span></span>
+      <span class="flex items-center gap-2 text-sm">
+        {money(order.total)}
+        <Icon name="chevron" size={18} class="transition-transform group-open:rotate-180" />
+      </span>
+    </summary>
+    <div class="border-t px-4 pb-4 md:px-5 md:pb-5">
+      <ul class="divide-y">
+        {order.items.map((item) => {
+          const thumb = item.image ? productImageUrl(item.image, 400) : null;
+          const href = item.slug ? `/product/${item.slug}` : null;
+          return (
+            <li class="flex gap-3 py-3">
+              {href ? (
+                <a href={href} class="block size-16 shrink-0 overflow-hidden rounded-sm border bg-line" tabindex="-1" aria-hidden="true">
+                  {thumb && <img src={thumb} alt="" width="64" height="64" loading="lazy" decoding="async" class="size-full object-cover" />}
+                </a>
+              ) : (
+                <span class="block size-16 shrink-0 overflow-hidden rounded-sm border bg-line" aria-hidden="true">
+                  {thumb && <img src={thumb} alt="" width="64" height="64" loading="lazy" decoding="async" class="size-full object-cover" />}
+                </span>
+              )}
+              <div class="min-w-0 flex-1 text-sm">
+                {href ? <a href={href} class="font-medium hover:underline">{item.name}</a> : <span class="font-medium">{item.name}</span>}
+                <p class="mt-0.5 text-muted">
+                  {item.size && <>Size {item.size} · </>}Qty {item.qty}
+                  {item.qty > 1 && <> × {money(item.unitPrice)}</>}
+                </p>
+              </div>
+              <p class="text-sm tabular-nums">{money(item.unitPrice * item.qty)}</p>
+            </li>
+          );
+        })}
+      </ul>
+      <dl class="mt-2 space-y-1.5 border-t pt-3 text-sm tabular-nums">
+        <div class="flex justify-between"><dt class="text-muted">Subtotal</dt><dd>{money(order.subtotal)}</dd></div>
+        {order.discount > 0 && <div class="flex justify-between"><dt class="text-muted">Discount</dt><dd>−{money(order.discount)}</dd></div>}
+        <div class="flex justify-between"><dt class="text-muted">Delivery</dt><dd>{money(order.deliveryCharge)}</dd></div>
+        <div class="flex justify-between border-t pt-2 font-medium"><dt>Total</dt><dd>{money(order.total)}</dd></div>
+      </dl>
+    </div>
+  </details>
+
+  <!-- 6. Cancellation -->
+  {(canCancel || pending) && (
+    <section class="mt-6" aria-label="Cancellation" data-cancel-section>
+      <div class="rounded-sm border p-4 text-sm focus:outline-none" role="status" tabindex="-1" data-cancel-pending hidden={!pending}>
+        Cancellation requested. Our team will contact you soon.
+      </div>
+      {canCancel && (
+        <>
+          <button type="button" class="min-h-11 text-sm underline underline-offset-2 hover:text-muted" data-cancel-open hidden>
+            Request cancellation
+          </button>
+          <p class="text-sm text-muted" data-cancel-fallback>To cancel this order, message us.</p>
+        </>
+      )}
+    </section>
+  )}
+  {lateStage && <p class="mt-6 text-sm text-muted">To change or cancel this order, message us.</p>}
+
+  <!-- 7. Help -->
+  <div class="mt-8 flex flex-col gap-3 border-t pt-6 sm:flex-row sm:items-center sm:justify-between">
+    <p class="text-sm">Need help with this order?</p>
+    <a href={helpHref} target={helpExternal ? "_blank" : undefined} rel={helpExternal ? "noopener" : undefined} class="caps flex h-12 items-center justify-center gap-2 rounded-sm border border-ink px-5 text-xs">
+      {helpExternal && <BrandIcon name="whatsapp" />} {helpExternal ? "Message us on WhatsApp" : "Contact us"}
+    </a>
+  </div>
+  <p class="mt-6 text-center">
+    <a href="/track" class="inline-flex min-h-11 items-center text-sm underline underline-offset-2">Track another order</a>
+  </p>
+
+  {canCancel && (
+    <dialog class="modal" aria-labelledby="cancel-title" data-cancel-dialog data-order-no={order.orderNo}>
+      <form method="dialog" class="p-5" novalidate data-cancel-form>
+        <div class="flex items-start justify-between gap-3">
+          <h2 id="cancel-title" class="caps text-sm font-semibold">Request cancellation</h2>
+          <button type="button" class="icon-btn -mt-2 -mr-2" aria-label="Close" data-cancel-close><Icon name="close" /></button>
+        </div>
+        <p class="mt-2 text-sm text-muted">This sends a request to our team. We'll call you before cancelling.</p>
+        <label for="cancel-reason" class="mt-5 mb-1.5 block text-sm font-medium">Reason <span class="font-normal text-muted">(optional)</span></label>
+        <select id="cancel-reason" name="reason" autofocus class="block h-12 w-full rounded-sm border bg-bg px-3 text-base">
+          <option value="">Choose a reason</option>
+          <option value="mistake">Ordered by mistake</option>
+          <option value="wrong_item">Wrong size or item</option>
+          <option value="found_cheaper">Found cheaper</option>
+          <option value="too_slow">Delivery too slow</option>
+          <option value="other">Other</option>
+        </select>
+        <label for="cancel-note" class="mt-4 mb-1.5 block text-sm font-medium">Note <span class="font-normal text-muted">(optional)</span></label>
+        <textarea id="cancel-note" name="note" rows="3" maxlength="300" class="block w-full rounded-sm border bg-bg px-3 py-2 text-base"></textarea>
+        <div class="mt-4" data-cancel-turnstile></div>
+        <p class="mt-4 rounded-sm border-2 border-ink p-3 text-sm" role="alert" data-cancel-error hidden></p>
+        <button type="submit" class="caps mt-5 flex h-12 w-full items-center justify-center rounded-sm bg-ink text-xs text-bg aria-busy:cursor-wait aria-busy:opacity-80" data-cancel-submit>
+          Send request
+        </button>
+      </form>
+    </dialog>
+  )}
+</article>
