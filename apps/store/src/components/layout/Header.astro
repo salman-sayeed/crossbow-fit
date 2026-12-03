@@ -17,7 +17,7 @@ const path = Astro.url.pathname;
 ---
 <div id="scroll-sentinel" class="pointer-events-none absolute top-0 left-0 h-5 w-px" aria-hidden="true"></div>
 <header id="site-header" class="site-header sticky top-0 z-40 border-b border-transparent bg-bg">
-  <div class="site-container grid h-14 grid-cols-[1fr_auto_1fr] items-center gap-1 px-1.5 md:h-16 md:gap-4 md:px-6 xl:px-10">
+  <div class="site-container grid h-16 grid-cols-[1fr_auto_1fr] items-center gap-1 px-1.5 md:h-20 md:gap-4 md:px-6 xl:px-10">
     <div class="flex min-w-0 items-center">
       <button
         type="button"
@@ -43,8 +43,8 @@ const path = Astro.url.pathname;
 
     <a href="/" class="flex min-w-0 items-center gap-2 md:gap-2.5">
       <picture class="shrink-0">
-        <source type="image/webp" srcset="/brand/badge-48.webp 48w, /brand/badge-96.webp 96w" sizes="(min-width: 1280px) 52px, (min-width: 768px) 48px, 38px" />
-        <img src="/brand/badge-96.png" alt="" width="48" height="48" class="badge" decoding="async" />
+        <source type="image/webp" srcset="/brand/badge-square-48.webp 48w, /brand/badge-square-96.webp 96w, /brand/badge-square-240.webp 240w" sizes="(min-width: 1280px) 68px, (min-width: 768px) 60px, 46px" />
+        <img src="/brand/badge-square-96.png" alt="" width="60" height="60" class="badge" decoding="async" />
       </picture>
       <span class="wordmark font-heading font-bold whitespace-nowrap uppercase">Crossbow Fit</span>
     </a>
@@ -75,14 +75,17 @@ const path = Astro.url.pathname;
     backdrop-filter: blur(8px);
     border-bottom-color: var(--color-line);
   }
-  /* Badge + wordmark. Fits 360px phones on one line next to the icons; the
-     larger sizes start at xl so the 4 nav links still fit at lg (1024px).
+  /* Badge + wordmark. Header row: 64px on phones, 80px from md.
+     Fits 360px phones on one line next to the icons; at lg (1024px) the
+     badge is a little smaller so the 4 nav links still clear the logo.
      The badge files are square (scripts/brand-assets.ts), so the box is always
-     square: set the size once, aspect-ratio keeps height = width. */
+     square: set the width, aspect-ratio keeps height = width. */
   .badge {
-    width: 36px;
+    width: 44px;
     height: auto;
     aspect-ratio: 1;
+    /* Never stretch: if a non-square file is ever served here, fit it inside. */
+    object-fit: contain;
   }
   .wordmark {
     font-size: 13px;
@@ -90,7 +93,7 @@ const path = Astro.url.pathname;
   }
   @media (min-width: 375px) {
     .badge {
-      width: 38px;
+      width: 46px;
     }
     .wordmark {
       font-size: 14px;
@@ -104,7 +107,7 @@ const path = Astro.url.pathname;
   }
   @media (min-width: 768px) {
     .badge {
-      width: 48px;
+      width: 60px;
     }
     .wordmark {
       font-size: 18px;
@@ -113,7 +116,7 @@ const path = Astro.url.pathname;
   }
   @media (min-width: 1024px) {
     .badge {
-      width: 46px;
+      width: 58px;
     }
     .wordmark {
       font-size: 17px;
@@ -121,10 +124,10 @@ const path = Astro.url.pathname;
   }
   @media (min-width: 1280px) {
     .badge {
-      width: 52px;
+      width: 68px;
     }
     .wordmark {
-      font-size: 19px;
+      font-size: 20px;
     }
   }
   /* Underline grows left → right on hover/focus; accent on the current page. */
