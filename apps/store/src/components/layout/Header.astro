@@ -17,7 +17,7 @@ const path = Astro.url.pathname;
 ---
 <div id="scroll-sentinel" class="pointer-events-none absolute top-0 left-0 h-5 w-px" aria-hidden="true"></div>
 <header id="site-header" class="site-header sticky top-0 z-40 border-b border-transparent bg-bg">
-  <div class="mx-auto grid h-14 max-w-7xl grid-cols-[1fr_auto_1fr] items-center gap-1 px-1.5 md:h-16 md:gap-4 md:px-6">
+  <div class="site-container grid h-14 grid-cols-[1fr_auto_1fr] items-center gap-1 px-1.5 md:h-16 md:gap-4 md:px-6 xl:px-10">
     <div class="flex min-w-0 items-center">
       <button
         type="button"
@@ -34,7 +34,7 @@ const path = Astro.url.pathname;
         <ul class="flex gap-6 xl:gap-8">
           {SHOP_LINKS.map((l) => (
             <li>
-              <a href={l.href} class="nav-link caps text-xs font-semibold" aria-current={isActive(path, l.href) ? "page" : undefined}>{l.label}</a>
+              <a href={l.href} class="nav-link caps text-xs font-semibold xl:text-[13px]" aria-current={isActive(path, l.href) ? "page" : undefined}>{l.label}</a>
             </li>
           ))}
         </ul>
@@ -43,17 +43,17 @@ const path = Astro.url.pathname;
 
     <a href="/" class="flex min-w-0 items-center gap-2 md:gap-2.5">
       <picture class="shrink-0">
-        <source type="image/webp" srcset="/brand/badge-48.webp 48w, /brand/badge-96.webp 96w" sizes="(min-width: 768px) 44px, 36px" />
-        <img src="/brand/badge-96.png" alt="" width="44" height="42" class="h-[34px] w-9 md:h-[42px] md:w-11" decoding="async" />
+        <source type="image/webp" srcset="/brand/badge-48.webp 48w, /brand/badge-96.webp 96w" sizes="(min-width: 1280px) 52px, (min-width: 768px) 48px, 38px" />
+        <img src="/brand/badge-96.png" alt="" width="48" height="45" class="badge" decoding="async" />
       </picture>
       <span class="wordmark font-heading font-bold whitespace-nowrap uppercase">Crossbow Fit</span>
     </a>
 
     <div class="flex items-center justify-end">
-      <a href="/search" class="icon-btn" data-search-open aria-controls="search-panel" aria-expanded="false" aria-label="Search">
+      <a href="/search" class="icon-btn header-icon" data-search-open aria-controls="search-panel" aria-expanded="false" aria-label="Search">
         <Icon name="search" />
       </a>
-      <a href="/track" class="icon-btn hidden md:inline-flex" aria-label="Track your order" title="Track your order">
+      <a href="/track" class="icon-btn header-icon hidden md:inline-flex" aria-label="Track your order" title="Track your order">
         <Icon name="package" />
       </a>
       <CartCount />
@@ -75,21 +75,58 @@ const path = Astro.url.pathname;
     backdrop-filter: blur(8px);
     border-bottom-color: var(--color-line);
   }
-  /* Fits 360px phones on one line next to the icons; full tracking from md. */
+  /* Badge + wordmark. Fits 360px phones on one line next to the icons; the
+     larger sizes start at xl so the 4 nav links still fit at lg (1024px).
+     Badge is 2053×1945, so height = width × 0.947. */
+  .badge {
+    width: 36px;
+    height: 34px;
+  }
   .wordmark {
     font-size: 13px;
     letter-spacing: 0.1em;
   }
-  @media (min-width: 400px) {
+  @media (min-width: 375px) {
+    .badge {
+      width: 38px;
+      height: 36px;
+    }
     .wordmark {
       font-size: 14px;
+    }
+  }
+  @media (min-width: 400px) {
+    .wordmark {
+      font-size: 15px;
       letter-spacing: 0.12em;
     }
   }
   @media (min-width: 768px) {
+    .badge {
+      width: 48px;
+      height: 45px;
+    }
+    .wordmark {
+      font-size: 18px;
+      letter-spacing: 0.14em;
+    }
+  }
+  @media (min-width: 1024px) {
+    .badge {
+      width: 46px;
+      height: 44px;
+    }
     .wordmark {
       font-size: 17px;
-      letter-spacing: 0.14em;
+    }
+  }
+  @media (min-width: 1280px) {
+    .badge {
+      width: 52px;
+      height: 49px;
+    }
+    .wordmark {
+      font-size: 19px;
     }
   }
   /* Underline grows left → right on hover/focus; accent on the current page. */

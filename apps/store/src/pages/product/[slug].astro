@@ -92,7 +92,7 @@ const sections = product
   ? [
       { title: "Description", text: product.description },
       { title: "Fabric & care", text: product.fabricCare },
-      { title: "Delivery & returns", text: settings.deliveryNote, link: { href: "/shipping-delivery", label: "Shipping & delivery details" } },
+      { title: "Delivery & returns", text: settings.deliveryNote, link: { href: "/policies#shipping", label: "Shipping & delivery details" } },
     ].filter((s) => s.text.trim())
   : [];
 ---

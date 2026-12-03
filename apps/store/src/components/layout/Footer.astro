@@ -28,9 +28,7 @@ const columns = [
       { href: "/contact", label: "Contact us" },
       { href: "/faq", label: "FAQ" },
       { href: "/track", label: "Order tracking" },
-      { href: "/shipping-delivery", label: "Shipping & delivery" },
-      { href: "/returns-exchange", label: "Returns & exchange" },
-      { href: "/terms", label: "Terms & conditions" },
+      { href: "/policies", label: "Policies" },
       { href: "/privacy", label: "Privacy policy" },
     ],
   },
@@ -68,7 +66,7 @@ const year = new Date().getFullYear();
 const linkClass = "text-footer-text/85 hover:text-footer-text hover:underline underline-offset-4";
 ---
 <footer class="bg-footer-bg text-footer-text">
-  <div class="mx-auto grid max-w-7xl gap-8 px-5 pt-12 pb-8 md:grid-cols-[1.5fr_1fr_1fr] md:gap-12 md:px-6 md:pt-16">
+  <div class="site-container grid gap-8 px-5 pt-12 pb-8 md:grid-cols-[1.5fr_1fr_1fr] md:gap-12 md:px-6 xl:px-10 md:pt-16">
     <!-- Column 1: always open -->
     <div class="flex flex-col items-start gap-5">
       <a href="/" aria-label="Crossbow Fit home">
@@ -127,7 +125,7 @@ const linkClass = "text-footer-text/85 hover:text-footer-text hover:underline un
     {columns.map((col) => (
       <div>
         <details class="group border-b border-footer-text/15 md:hidden">
-          <summary class="caps flex min-h-12 cursor-pointer list-none items-center justify-between text-xs font-semibold [&::-webkit-details-marker]:hidden">
+          <summary class="caps flex min-h-12 cursor-pointer list-none items-center justify-between text-sm font-semibold [&::-webkit-details-marker]:hidden">
             {col.title}
             <Icon name="chevron" size={18} class="text-footer-muted transition-transform group-open:rotate-180" />
           </summary>
@@ -136,7 +134,7 @@ const linkClass = "text-footer-text/85 hover:text-footer-text hover:underline un
           </ul>
         </details>
         <div class="hidden md:block">
-          <h2 class="caps mb-5 text-xs font-semibold">{col.title}</h2>
+          <h2 class="caps mb-5 text-sm font-semibold">{col.title}</h2>
           <ul class="grid gap-3 text-sm">
             {col.links.map((l) => <li><a href={l.href} class={linkClass}>{l.label}</a></li>)}
           </ul>
@@ -146,13 +144,13 @@ const linkClass = "text-footer-text/85 hover:text-footer-text hover:underline un
   </div>
 
   <div class="border-t border-footer-text/15">
-    <div class="mx-auto flex max-w-7xl flex-col items-center gap-5 px-5 py-6 text-xs text-footer-muted md:px-6">
+    <div class="site-container flex flex-col items-center gap-5 px-5 py-6 text-xs text-footer-muted md:px-6 xl:px-10">
       {badges.length > 0 && (
         <div class="flex flex-col items-center gap-3 md:flex-row md:self-start">
           <span class="caps text-[11px] font-semibold">We accept</span>
           <ul class="flex flex-wrap items-center justify-center gap-2" aria-label="Payment methods">
             {badges.map((b) => (
-              <li class="flex h-6 items-center gap-1 rounded-sm bg-bg px-1.5 text-ink">
+              <li class="flex h-6 items-center gap-1 rounded-tile bg-bg px-1.5 text-ink">
                 {b.kind === "cod" && (
                   <>
                     <Icon name="truck" size={16} />
