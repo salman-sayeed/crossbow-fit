@@ -9,7 +9,9 @@ import interRegular from "@fontsource/inter/files/inter-latin-400-normal.woff2?u
 import montserratBold from "@fontsource/montserrat/files/montserrat-latin-700-normal.woff2?url";
 import AnnouncementBar from "../components/layout/AnnouncementBar.astro";
 import Footer from "../components/layout/Footer.astro";
+import CheckoutHeader from "../components/layout/CheckoutHeader.astro";
 import Header from "../components/layout/Header.astro";
+import SideCart from "../components/cart/SideCart.astro";
 import { requestSettings } from "../lib/settings.ts";
 
 interface Props {
@@ -26,6 +28,8 @@ interface Props {
   noindex?: boolean;
   /** Canonical path + query, e.g. "/men?page=2". Defaults to the path without a query. */
   canonical?: string;
+  /** Checkout: minimal header (logo + back to bag), no announcement bar or side cart. */
+  checkout?: boolean;
 }
 
 const SITE_NAME = "Crossbow Fit";
@@ -38,6 +42,7 @@ const {
   imageAlt,
   noindex = false,
   canonical: canonicalPath,
+  checkout = false,
 } = Astro.props;
 
 const settings = await requestSettings(Astro.request);
@@ -78,11 +83,18 @@ const imageUrl = new URL(image, Astro.url).href; // Open Graph needs absolute UR
   </head>
   <body class="flex min-h-dvh flex-col">
     <a href="#main" class="sr-only z-50 bg-ink px-4 py-2 text-bg focus:not-sr-only focus:fixed focus:top-2 focus:left-2">Skip to content</a>
-    <AnnouncementBar messages={settings.announcements} />
-    <Header contact={settings.contact} />
+    {checkout ? (
+      <CheckoutHeader />
+    ) : (
+      <>
+        <AnnouncementBar messages={settings.announcements} />
+        <Header contact={settings.contact} />
+      </>
+    )}
     <main id="main" class="mx-auto w-full max-w-7xl flex-1 px-4 py-8 md:px-6">
       <slot />
     </main>
     <Footer settings={settings} />
+    {!checkout && <SideCart />}
   </body>
 </html>

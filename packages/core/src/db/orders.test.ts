@@ -2,10 +2,12 @@
 // Each run applies the migrations to a fresh temp database; dev data is never touched.
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { checkoutInput, productInput } from "../schema/index.ts";
+import { checkoutInput, couponInput, productInput } from "../schema/index.ts";
 import { upsertCategory } from "./categories.ts";
 import type { Database } from "./client.ts";
-import { createOrder, listOrders, updateOrderStatus } from "./orders.ts";
+import { validateCart } from "./cart.ts";
+import { createCoupon, deactivateCoupon, getCouponByCode, validateCoupon } from "./coupons.ts";
+import { createOrder, getPlacedOrder, listOrders, updateOrderStatus } from "./orders.ts";
 import { createProduct } from "./products.ts";
 import { updateSettings } from "./settings.ts";
 import { type TestDb, createTestDb, insertTestAdmin } from "./test-db.ts";
@@ -18,7 +20,11 @@ beforeAll(async () => {
   t = await createTestDb();
   db = t.db;
   await insertTestAdmin(db);
-  await updateSettings(db, { storeOpen: true, deliveryCharge: { insideDhaka: 70, outsideDhaka: 130 } }, me);
+  await updateSettings(
+    db,
+    { storeOpen: true, paymentNumbers: { bkash: "01700000000", nagad: "" }, paymentMethods: { cod: true, bkash: true, nagad: true, bank: false, card: false } },
+    me,
+  );
   const cat = await upsertCategory(db, { name: "Clothing", slug: "clothing", sortOrder: 0, active: true }, me);
   if (!cat.ok) throw new Error("category");
   const prod = await createProduct(
@@ -61,18 +67,31 @@ async function setStock(sku: string, n: number): Promise<void> {
 }
 
 let phoneSeq = 0;
+function checkout(items: { sku: string; qty: number }[], extra: Record<string, unknown> = {}, address: Record<string, unknown> = {}) {
+  return checkoutInput.parse({
+    idempotencyKey: crypto.randomUUID(),
+    customer: { name: "Test Customer", phone: `0171${String(1000000 + ++phoneSeq).slice(-7)}` },
+    address: { district: "Dhaka", zone: "inside_dhaka", full: "House 1, Road 1, Mirpur", ...address },
+    items,
+    payment: { method: "cod" },
+    ...extra,
+  });
+}
+
 async function placeOrder(items: { sku: string; qty: number }[], phone?: string, altPhone?: string): Promise<string> {
-  const result = await createOrder(
-    db,
-    checkoutInput.parse({
-      customer: { name: "Test", phone: phone ?? `0171${String(1000000 + ++phoneSeq).slice(-7)}`, altPhone },
-      address: { zone: "inside_dhaka", district: "Dhaka", area: "Mirpur", full: "House 1, Road 1" },
-      items,
-      payment: { method: "cod" },
-    }),
-  );
+  const input = checkout(items);
+  if (phone) input.customer.phone = phone;
+  const result = await createOrder(db, input);
   if (!result.ok) throw new Error(`createOrder: ${result.error}`);
+  if (altPhone) {
+    // Checkout no longer asks for an alt phone; staff may add one later.
+    await db.prepare("UPDATE orders SET customer_alt_phone = ? WHERE order_no = ?").bind(altPhone, result.orderNo).run();
+  }
   return result.orderNo;
+}
+
+async function orderRow(orderNo: string) {
+  return (await db.prepare("SELECT * FROM orders WHERE order_no = ?").bind(orderNo).first<Record<string, unknown>>())!;
 }
 
 async function move(orderNo: string, ...statuses: Parameters<typeof updateOrderStatus>[2]["status"][]) {
@@ -218,5 +237,124 @@ describe("listOrders", () => {
   it("returns nothing for a bad cursor or bad phone", async () => {
     expect((await listOrders(db, { cursor: "garbage" })).orders).toEqual([]);
     expect((await listOrders(db, { phone: "123" })).orders).toEqual([]);
+  });
+});
+
+// ---- checkout ----
+
+describe("createOrder: zone, delivery, payment", () => {
+  it.each([
+    ["Dhaka", "inside_dhaka", "inside_dhaka", 70],
+    ["Dhaka", "dhaka_suburb", "dhaka_suburb", 100],
+    ["Gazipur", "inside_dhaka", "dhaka_suburb", 100], // browser's zone ignored
+    ["Narayanganj", undefined, "dhaka_suburb", 100],
+    ["Sylhet", "inside_dhaka", "outside_dhaka", 130],
+  ] as const)("%s + %s → %s (%i)", async (district, zone, expected, charge) => {
+    const result = await createOrder(db, checkout([{ sku: "TEE-A", qty: 1 }], {}, { district, zone }));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const row = await orderRow(result.orderNo);
+    expect(row).toMatchObject({ address_zone: expected, delivery_charge: charge, subtotal: 500, total: 500 + charge });
+  });
+
+  it("Dhaka without a city/outside choice is rejected by the schema", () => {
+    const bad = checkoutInput.safeParse({ ...checkout([{ sku: "TEE-A", qty: 1 }]), address: { district: "Dhaka", full: "House 1, Road 1, Mirpur" } });
+    expect(bad.success).toBe(false);
+  });
+
+  it("bKash starts pending_verification with nothing paid; a method without a number is refused", async () => {
+    const ok = await createOrder(db, checkout([{ sku: "TEE-A", qty: 1 }], { payment: { method: "bkash" } }));
+    expect(ok.ok).toBe(true);
+    if (ok.ok) expect(await orderRow(ok.orderNo)).toMatchObject({ payment_status: "pending_verification", payment_amount_paid: 0 });
+    const nagad = await createOrder(db, checkout([{ sku: "TEE-A", qty: 1 }], { payment: { method: "nagad" } }));
+    expect(nagad).toEqual({ ok: false, error: "payment_method_unavailable" });
+  });
+
+  it("sold-out and short lines are named", async () => {
+    await setStock("TEE-B", 0);
+    const r = await createOrder(db, checkout([{ sku: "TEE-A", qty: 1 }, { sku: "TEE-B", qty: 1 }]));
+    expect(r).toMatchObject({ ok: false, error: "unavailable", lines: [{ sku: "TEE-B", name: "Tee", size: "L", available: 0 }] });
+    await setStock("TEE-B", 2);
+    const short = await createOrder(db, checkout([{ sku: "TEE-B", qty: 3 }]));
+    expect(short).toMatchObject({ ok: false, error: "insufficient_stock", lines: [{ sku: "TEE-B", available: 2 }] });
+    await setStock("TEE-B", 100);
+  });
+
+  it("the same idempotency key returns the same order", async () => {
+    const input = checkout([{ sku: "TEE-A", qty: 1 }]);
+    const [a, b] = await Promise.all([createOrder(db, input), createOrder(db, input)]);
+    const c = await createOrder(db, input);
+    expect(a.ok && b.ok && c.ok).toBe(true);
+    if (!a.ok || !b.ok || !c.ok) return;
+    expect(new Set([a.orderNo, b.orderNo, c.orderNo]).size).toBe(1);
+    expect(c.existing).toBe(true);
+  });
+
+  it("getPlacedOrder shows only the first name and a masked phone", async () => {
+    const no = await placeOrder([{ sku: "TEE-A", qty: 1 }], "01712345234");
+    expect(await getPlacedOrder(db, no)).toEqual({
+      orderNo: no, firstName: "Test", phoneMasked: "017•••••234", phoneLast3: "234", paymentMethod: "cod", status: "placed",
+    });
+    expect(await getPlacedOrder(db, "CBF-ZZZZ")).toBeNull();
+  });
+});
+
+describe("validateCart", () => {
+  it("flags unavailable, price changes and reduced quantities", async () => {
+    await setStock("TEE-B", 2);
+    const lines = await validateCart(db, [
+      { sku: "TEE-A", qty: 1, price: 450 },
+      { sku: "TEE-B", qty: 5, price: 500 },
+      { sku: "NOPE-1", qty: 1 },
+    ], "BDT");
+    expect(lines.map((l) => [l.sku, l.qty, l.flags])).toEqual([
+      ["TEE-A", 1, { unavailable: false, priceChanged: true, qtyReduced: false }],
+      ["TEE-B", 2, { unavailable: false, priceChanged: false, qtyReduced: true }],
+      ["NOPE-1", 0, { unavailable: true, priceChanged: false, qtyReduced: false }],
+    ]);
+    expect(lines[0]).toMatchObject({ price: 500, product: { slug: "tee", name: "Tee", size: "M" }, maxQty: 10 });
+    await setStock("TEE-B", 100);
+  });
+});
+
+describe("coupons", () => {
+  beforeAll(async () => {
+    await createCoupon(db, couponInput.parse({ code: "WELCOME10", type: "percent", value: 10, maxDiscount: 200 }), me);
+    await createCoupon(db, couponInput.parse({ code: "FLAT100", type: "fixed", value: 100, minSubtotal: 1000 }), me);
+    await createCoupon(db, couponInput.parse({ code: "ONCE", type: "fixed", value: 50, usageLimit: 1 }), me);
+  });
+
+  it("validates code, minimum and cap", async () => {
+    expect(await validateCoupon(db, "welcome10", 1500)).toEqual({ ok: true, code: "WELCOME10", discount: 150 });
+    expect(await validateCoupon(db, "WELCOME10", 5000)).toMatchObject({ discount: 200 });
+    expect(await validateCoupon(db, "FLAT100", 999)).toEqual({ ok: false, reason: "min_subtotal", minSubtotal: 1000 });
+    expect(await validateCoupon(db, "NOPE", 999)).toEqual({ ok: false, reason: "not_found" });
+  });
+
+  it("discount is on the subtotal only and used_count follows place/cancel", async () => {
+    const r = await createOrder(db, checkout([{ sku: "TEE-A", qty: 3 }], { couponCode: "FLAT100" }, { district: "Sylhet" }));
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(await orderRow(r.orderNo)).toMatchObject({ subtotal: 1500, discount: 100, delivery_charge: 130, total: 1530, coupon_code: "FLAT100" });
+    expect((await getCouponByCode(db, "FLAT100"))!.usedCount).toBe(1);
+    await updateOrderStatus(db, r.orderNo, { status: "cancelled" }, me);
+    expect((await getCouponByCode(db, "FLAT100"))!.usedCount).toBe(0);
+  });
+
+  it("usage limit holds when two orders race", async () => {
+    const results = await Promise.all([
+      createOrder(db, checkout([{ sku: "TEE-A", qty: 1 }], { couponCode: "ONCE" })),
+      createOrder(db, checkout([{ sku: "TEE-A", qty: 1 }], { couponCode: "ONCE" })),
+    ]);
+    expect(results.filter((r) => r.ok)).toHaveLength(1);
+    expect(results.find((r) => !r.ok)).toMatchObject({ error: "coupon_invalid", coupon: { reason: "used_up" } });
+    expect((await getCouponByCode(db, "ONCE"))!.usedCount).toBe(1);
+  });
+
+  it("a deactivated coupon looks like a missing one", async () => {
+    await deactivateCoupon(db, "WELCOME10", me);
+    expect(await validateCoupon(db, "WELCOME10", 1500)).toEqual({ ok: false, reason: "not_found" });
+    const r = await createOrder(db, checkout([{ sku: "TEE-A", qty: 1 }], { couponCode: "WELCOME10" }));
+    expect(r).toMatchObject({ ok: false, error: "coupon_invalid" });
   });
 });

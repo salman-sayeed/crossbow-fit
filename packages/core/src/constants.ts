@@ -52,7 +52,11 @@ export const MANUAL_PAYMENT_METHODS = ["bkash", "nagad"] as const satisfies read
 export const PAYMENT_STATUSES = ["unpaid", "pending_verification", "verified", "rejected", "refunded"] as const;
 export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
 
-export const DELIVERY_ZONES = ["inside_dhaka", "outside_dhaka"] as const;
+/**
+ * Delivery zones. The server picks the zone from the district (see
+ * deliveryZoneFor in data/districts.ts); charges and labels live in settings.deliveryZones.
+ */
+export const DELIVERY_ZONES = ["inside_dhaka", "dhaka_suburb", "outside_dhaka"] as const;
 export type DeliveryZone = (typeof DELIVERY_ZONES)[number];
 
 export const ROLES = ["sysadmin", "admin", "mod"] as const;
@@ -98,3 +102,6 @@ export const CLEANUP_MAX_ROWS_PER_TABLE = 5_000;
 /** Max different lines and max qty per line in one order (abuse guard). */
 export const MAX_ORDER_LINES = 20;
 export const MAX_LINE_QTY = 10;
+
+export const COUPON_TYPES = ["percent", "fixed"] as const;
+export type CouponType = (typeof COUPON_TYPES)[number];

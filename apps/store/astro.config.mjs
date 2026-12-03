@@ -2,7 +2,6 @@
 import { defineConfig } from "astro/config";
 import cloudflare from "@astrojs/cloudflare";
 import tailwindcss from "@tailwindcss/vite";
-import preact from "@astrojs/preact";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 
 /** The store must never import admin-only db functions (see CLAUDE.md). Fails dev and build. */
@@ -43,8 +42,7 @@ export default defineConfig({
   output: "server",
   // Admin sessions live in our own D1 table (see CLAUDE.md), not Astro/KV sessions.
   session: false,
-  // Preact only for small islands (cart, checkout form).
-  integrations: [preact()],
+  // No UI framework: store scripts are vanilla (CLAUDE.md).
   adapter: cloudflare({
     // We don't use Astro's image service (R2 comes later), so no IMAGES binding.
     imageService: "passthrough",

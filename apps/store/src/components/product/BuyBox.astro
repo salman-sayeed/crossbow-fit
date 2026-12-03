@@ -2,7 +2,7 @@
 // Product page: sizes, quantity, BUY NOW / ADD TO BAG, and the mobile bottom
 // bar. Vanilla script, no island. Cart lines go to localStorage through
 // islands/cart.ts (which fires "cart:updated"); the server re-prices at checkout.
-// Needs <SizeChartModal /> (size chart link) and <QuickBuy /> (its toast) on the page.
+// Needs <SizeChartModal /> (size chart link) on the page. Adding opens the side cart ("cart:open").
 import type { ListedVariant } from "@crossbow/core/db/store";
 import { formatMoney } from "@crossbow/core/utils/money";
 import Icon from "../layout/Icon.astro";
@@ -14,8 +14,10 @@ interface Props {
   currency: string;
   variants: ListedVariant[];
   sizeChartId: number | null;
+  /** 400w image URL for the cart thumbnail. */
+  image: string | null;
 }
-const { slug, name, price, currency, variants, sizeChartId } = Astro.props;
+const { slug, name, price, currency, variants, sizeChartId, image } = Astro.props;
 
 const inStock = variants.some((v) => v.maxQty > 0);
 // Colours are separate products, so a product's variants are normally sizes of one
@@ -26,7 +28,7 @@ const label = (v: ListedVariant) => (mixedColors ? [v.color, v.size].filter(Bool
 const choose = variants.length > 1;
 const only = !choose && inStock ? variants[0] : undefined;
 const priceText = formatMoney(price, currency);
-const data = JSON.stringify({ slug, name, price, currency, variants });
+const data = JSON.stringify({ slug, name, price, currency, image, variants });
 ---
 <div data-buy={data}>
   {choose && (
@@ -106,22 +108,19 @@ const data = JSON.stringify({ slug, name, price, currency, variants });
   .pp-bar {
     padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
   }
-  /* While the bar shows: keep the footer and the toast clear of it. */
+  /* While the bar shows: keep the footer clear of it. */
   @media (max-width: 767px) {
     :global(body:has([data-bar]:not([hidden])) > footer) {
       padding-bottom: calc(4.5rem + env(safe-area-inset-bottom));
-    }
-    :global(body:has([data-bar]:not([hidden])) [data-toast]) {
-      bottom: calc(5rem + env(safe-area-inset-bottom));
     }
   }
 </style>
 
 <script>
-  import { addToCart } from "../islands/cart.ts";
+  import { addToCart, openCart } from "../islands/cart.ts";
 
   type Variant = { sku: string; size: string; color: string; maxQty: number };
-  type Product = { slug: string; name: string; price: number; currency: string; variants: Variant[] };
+  type Product = { slug: string; name: string; price: number; currency: string; image: string | null; variants: Variant[] };
 
   const root = document.querySelector<HTMLElement>("[data-buy]");
   if (root) {
@@ -133,7 +132,6 @@ const data = JSON.stringify({ slug, name, price, currency, variants });
     const qtyOut = $<HTMLOutputElement>("[data-qty]");
     const dec = $<HTMLButtonElement>("[data-dec]");
     const inc = $<HTMLButtonElement>("[data-inc]");
-    const toastEl = document.querySelector<HTMLElement>("[data-toast]");
     const reduce = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     // One variant (in stock): chosen from the start. Otherwise the size radios decide.
@@ -147,14 +145,6 @@ const data = JSON.stringify({ slug, name, price, currency, variants });
       if (dec) dec.disabled = !variant || qty <= 1;
       if (inc) inc.disabled = !variant || qty >= max;
       root!.querySelectorAll("[data-act]").forEach((b) => (variant ? b.removeAttribute("aria-disabled") : b.setAttribute("aria-disabled", "true")));
-    }
-
-    let toastTimer = 0;
-    function toast(text: string) {
-      if (!toastEl) return;
-      toastEl.textContent = text;
-      clearTimeout(toastTimer);
-      toastTimer = window.setTimeout(() => (toastEl.textContent = ""), 2500);
     }
 
     /** No size yet: bring the sizes into view and say so. */
@@ -189,9 +179,10 @@ const data = JSON.stringify({ slug, name, price, currency, variants });
         color: variant.color,
         unitPrice: p.price,
         currency: p.currency,
+        image: p.image,
       });
       if (btn.dataset.act === "buy") location.href = "/checkout";
-      else toast("Added to bag");
+      else openCart();
     });
 
     // Mobile bar: only once the main buttons have scrolled up out of view.

@@ -7,11 +7,15 @@ import {
   type PaymentStatus,
 } from "../constants.ts";
 import type { CheckoutInput, UpdateOrderStatusInput, VerifyPaymentInput } from "../schema/order.ts";
+import { deliveryZoneFor } from "../data/districts.ts";
+import { checkoutPaymentMethods } from "../schema/settings.ts";
 import { calcDeliveryCharge, calcSubtotal, calcTotal } from "../utils/money.ts";
 import { generateOrderNo, normalizeOrderNo } from "../utils/orderNo.ts";
-import { normalizeBdPhone } from "../utils/phone.ts";
+import { maskPhone, normalizeBdPhone } from "../utils/phone.ts";
 import { logStatement } from "./activityLogs.ts";
-import { type Actor, type Database, isConstraintError, nowIso, parseJson, placeholders } from "./client.ts";
+import { loadCartVariants, mergeCartItems } from "./cart.ts";
+import { type Actor, type Database, isConstraintError, nowIso, parseJson } from "./client.ts";
+import { type CouponCheck, validateCoupon } from "./coupons.ts";
 import { getSettings } from "./settings.ts";
 
 // ---------------------------------------------------------------------------
@@ -53,11 +57,12 @@ export interface AdminOrder {
   orderNo: string;
   status: OrderStatus;
   customer: { name: string; phone: string; altPhone: string | null; email: string | null };
-  address: { zone: DeliveryZone; district: string; area: string; full: string; note: string | null };
+  address: { zone: DeliveryZone; district: string; area: string | null; full: string; postalCode: string | null; note: string | null };
   items: OrderItem[];
   subtotal: number;
   deliveryCharge: number;
   discount: number;
+  couponCode: string | null;
   total: number;
   currency: string;
   payment: {
@@ -105,12 +110,14 @@ interface OrderRow {
   customer_email: string | null;
   address_zone: DeliveryZone;
   address_district: string;
-  address_area: string;
+  address_area: string | null;
   address_full: string;
+  address_postal_code: string | null;
   address_note: string | null;
   subtotal: number;
   delivery_charge: number;
   discount: number;
+  coupon_code: string | null;
   total: number;
   currency: string;
   payment_method: PaymentMethod;
@@ -184,138 +191,211 @@ async function historyOf(db: Database, orderId: number) {
 export type CreateOrderError =
   | "store_closed"
   | "blocked" // route should show a generic "please call us" message
-  | "unavailable" // product/variant missing or not active
+  | "unavailable" // product/variant missing, not active, or sold out
   | "insufficient_stock"
   | "payment_method_unavailable"
-  | "amount_exceeds_total"
-  | "duplicate_trx";
+  | "coupon_invalid"
+  | "zone_required";
+
+/** A line that stops the order, for "X (Size M) is sold out" messages. */
+export interface OrderProblemLine {
+  sku: string;
+  name: string | null;
+  size: string | null;
+  /** What is left (0 = sold out / gone). */
+  available: number;
+}
 
 export type CreateOrderResult =
-  | { ok: true; orderNo: string; total: number; codAmount: number; currency: string }
-  | { ok: false; error: CreateOrderError; skus?: string[] };
+  | {
+      ok: true;
+      orderNo: string;
+      total: number;
+      codAmount: number;
+      currency: string;
+      /** true when this idempotency key already had an order and that order is returned. */
+      existing: boolean;
+    }
+  | { ok: false; error: CreateOrderError; lines?: OrderProblemLine[]; coupon?: CouponCheck };
 
-interface VariantForOrder {
-  variant_id: number;
-  sku: string;
-  size: string;
-  color: string;
-  stock: number;
-  product_id: number;
-  name: string;
-  price: number;
-  currency: string;
-  images: string;
+/**
+ * The order already placed with this idempotency key (same phone), or null.
+ * The route calls this before spending the Turnstile token, so a retried
+ * submit gets its order back instead of an error.
+ */
+export async function findOrderByIdempotencyKey(
+  db: Database,
+  key: string,
+  phone: string,
+): Promise<Extract<CreateOrderResult, { ok: true }> | null> {
+  const row = await db
+    .prepare("SELECT order_no, total, payment_cod_amount, currency, customer_phone FROM orders WHERE idempotency_key = ?")
+    .bind(key)
+    .first<{ order_no: string; total: number; payment_cod_amount: number; currency: string; customer_phone: string }>();
+  if (!row || row.customer_phone !== phone) return null;
+  return { ok: true, orderNo: row.order_no, total: row.total, codAmount: row.payment_cod_amount, currency: row.currency, existing: true };
 }
 
 /**
- * Place an order from a validated checkout. Prices, delivery charge and totals
- * come from the database, never from the client. Stock is checked here but
- * only reduced when an admin confirms the order.
+ * Place an order from a validated checkout. Prices, delivery zone and charge,
+ * coupon discount and totals all come from the database, never from the client.
+ * Stock is checked here but only reduced when an admin confirms the order.
+ * A coupon's used_count goes up in the same batch as the order insert.
  */
 export async function createOrder(db: Database, input: CheckoutInput): Promise<CreateOrderResult> {
+  const existing = await findOrderByIdempotencyKey(db, input.idempotencyKey, input.customer.phone);
+  if (existing) return existing;
+
   const settings = await getSettings(db);
   if (!settings.storeOpen) return { ok: false, error: "store_closed" };
-
-  const phones = [input.customer.phone, input.customer.altPhone].filter(Boolean);
-  if (phones.some((p) => settings.blockedPhones.includes(p!))) return { ok: false, error: "blocked" };
-
-  if (input.payment.method !== "cod" && !settings.paymentNumbers[input.payment.method]) {
+  if (settings.blockedPhones.includes(input.customer.phone)) return { ok: false, error: "blocked" };
+  if (!checkoutPaymentMethods(settings).includes(input.payment.method)) {
     return { ok: false, error: "payment_method_unavailable" };
   }
 
-  // Merge duplicate SKUs.
-  const qtyBySku = new Map<string, number>();
-  for (const item of input.items) qtyBySku.set(item.sku, (qtyBySku.get(item.sku) ?? 0) + item.qty);
-  const skus = [...qtyBySku.keys()];
+  // The server picks the zone. The browser's zone only counts for Dhaka (city or outside the city).
+  const zone = deliveryZoneFor(input.address.district, input.address.zone);
+  if (!zone) return { ok: false, error: "zone_required" };
 
-  const { results: variants } = await db
-    .prepare(
-      `SELECT v.id AS variant_id, v.sku, v.size, v.color, v.stock,
-              p.id AS product_id, p.name, p.price, p.currency, p.images
-       FROM product_variants v
-       JOIN products p ON p.id = v.product_id
-       JOIN categories c ON c.id = p.category_id
-       WHERE v.sku IN (${placeholders(skus.length)}) AND p.status = 'active' AND c.active = 1`,
-    )
-    .bind(...skus)
-    .all<VariantForOrder>();
+  const wanted = mergeCartItems(input.items);
+  const variants = await loadCartVariants(db, wanted.map((i) => i.sku));
 
-  const bySku = new Map(variants.map((v) => [v.sku, v]));
-  const missing = skus.filter((s) => !bySku.has(s) || bySku.get(s)!.currency !== settings.currency);
-  if (missing.length) return { ok: false, error: "unavailable", skus: missing };
+  const problems: OrderProblemLine[] = [];
+  for (const item of wanted) {
+    const v = variants.get(item.sku);
+    if (!v || v.currency !== settings.currency || v.stock < item.qty) {
+      problems.push({
+        sku: item.sku,
+        name: v?.name ?? null,
+        size: v?.size ?? null,
+        available: v && v.currency === settings.currency ? Math.max(v.stock, 0) : 0,
+      });
+    }
+  }
+  if (problems.length) {
+    const soldOut = problems.some((p) => p.available === 0);
+    return { ok: false, error: soldOut ? "unavailable" : "insufficient_stock", lines: problems };
+  }
 
-  const short = skus.filter((s) => bySku.get(s)!.stock < qtyBySku.get(s)!);
-  if (short.length) return { ok: false, error: "insufficient_stock", skus: short };
-
-  const items: OrderItem[] = skus.map((sku) => {
-    const v = bySku.get(sku)!;
+  const items: OrderItem[] = wanted.map(({ sku, qty }) => {
+    const v = variants.get(sku)!;
     return {
-      productId: v.product_id,
-      variantId: v.variant_id,
+      productId: v.productId,
+      variantId: v.variantId,
       sku,
       name: v.name,
       size: v.size,
       color: v.color,
-      image: parseJson<{ key: string }[]>(v.images, [])[0]?.key ?? null,
+      image: v.image,
       unitPrice: v.price,
-      qty: qtyBySku.get(sku)!,
+      qty,
     };
   });
 
   const subtotal = calcSubtotal(items);
-  const deliveryCharge = calcDeliveryCharge(input.address.zone, settings.deliveryCharge);
-  const discount = 0; // discounts/coupons are not in v1
+  const deliveryCharge = calcDeliveryCharge(zone, settings.deliveryZones);
+
+  let discount = 0;
+  let couponCode: string | null = null;
+  if (input.couponCode) {
+    const coupon = await validateCoupon(db, input.couponCode, subtotal);
+    if (!coupon.ok) return { ok: false, error: "coupon_invalid", coupon };
+    discount = coupon.discount;
+    couponCode = coupon.code;
+  }
   const total = calcTotal({ subtotal, deliveryCharge, discount });
 
-  const p = input.payment;
-  const isManual = p.method !== "cod";
-  const amountPaid = isManual ? p.amountPaid : 0;
-  if (amountPaid > total) return { ok: false, error: "amount_exceeds_total" };
-  const paymentStatus: PaymentStatus = isManual ? "pending_verification" : "unpaid";
+  // No money is collected at checkout: the team calls about bKash/Nagad.
+  const paymentStatus: PaymentStatus = input.payment.method === "cod" ? "unpaid" : "pending_verification";
 
   // Order numbers are random; retry the rare clash.
   for (let attempt = 0; attempt < 5; attempt++) {
     const orderNo = generateOrderNo();
     const at = nowIso();
     const orderId = "(SELECT id FROM orders WHERE order_no = ?)";
-    try {
-      await db.batch([
+    const statements: D1PreparedStatement[] = [];
+    if (couponCode) {
+      // Over usage_limit, the coupon_usage_limit CHECK fails the whole batch.
+      statements.push(db.prepare("UPDATE coupons SET used_count = used_count + 1 WHERE code = ?").bind(couponCode));
+    }
+    statements.push(
+      db
+        .prepare(
+          `INSERT INTO orders (order_no, idempotency_key, customer_name, customer_phone, customer_email,
+             address_zone, address_district, address_full, address_postal_code, address_note,
+             subtotal, delivery_charge, discount, coupon_code, total, currency,
+             payment_method, payment_status, payment_amount_paid, status, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'placed', ?, ?)`,
+        )
+        .bind(
+          orderNo, input.idempotencyKey, input.customer.name, input.customer.phone, input.customer.email ?? null,
+          zone, input.address.district, input.address.full, input.address.postalCode ?? null, input.address.note ?? null,
+          subtotal, deliveryCharge, discount, couponCode, total, settings.currency,
+          input.payment.method, paymentStatus, at, at,
+        ),
+      ...items.map((i) =>
         db
           .prepare(
-            `INSERT INTO orders (order_no, customer_name, customer_phone, customer_alt_phone, customer_email,
-               address_zone, address_district, address_area, address_full, address_note,
-               subtotal, delivery_charge, discount, total, currency,
-               payment_method, payment_status, payment_sender_number, payment_trx_id, payment_amount_paid,
-               status, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'placed', ?, ?)`,
+            `INSERT INTO order_items (order_id, product_id, variant_id, sku, name, size, color, image, unit_price, qty)
+             VALUES (${orderId}, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           )
-          .bind(
-            orderNo, input.customer.name, input.customer.phone, input.customer.altPhone ?? null, input.customer.email ?? null,
-            input.address.zone, input.address.district, input.address.area, input.address.full, input.address.note ?? null,
-            subtotal, deliveryCharge, discount, total, settings.currency,
-            p.method, paymentStatus, isManual ? p.senderNumber : null, isManual ? p.trxId : null, amountPaid,
-            at, at,
-          ),
-        ...items.map((i) =>
-          db
-            .prepare(
-              `INSERT INTO order_items (order_id, product_id, variant_id, sku, name, size, color, image, unit_price, qty)
-               VALUES (${orderId}, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-            )
-            .bind(orderNo, i.productId, i.variantId, i.sku, i.name, i.size, i.color, i.image, i.unitPrice, i.qty),
-        ),
-        db
-          .prepare(`INSERT INTO order_status_history (order_id, status, at, by) VALUES (${orderId}, 'placed', ?, NULL)`)
-          .bind(orderNo, at),
-      ]);
-      return { ok: true, orderNo, total, codAmount: total - amountPaid, currency: settings.currency };
+          .bind(orderNo, i.productId, i.variantId, i.sku, i.name, i.size, i.color, i.image, i.unitPrice, i.qty),
+      ),
+      db
+        .prepare(`INSERT INTO order_status_history (order_id, status, at, by) VALUES (${orderId}, 'placed', ?, NULL)`)
+        .bind(orderNo, at),
+    );
+    try {
+      await db.batch(statements);
+      return { ok: true, orderNo, total, codAmount: total, currency: settings.currency, existing: false };
     } catch (err) {
       if (isConstraintError(err, "UNIQUE", "orders.order_no")) continue;
-      if (isConstraintError(err, "UNIQUE", "orders.payment_trx_id")) return { ok: false, error: "duplicate_trx" };
+      if (isConstraintError(err, "UNIQUE", "orders.idempotency_key")) {
+        // The same checkout was submitted twice at once: return the one that won.
+        const won = await findOrderByIdempotencyKey(db, input.idempotencyKey, input.customer.phone);
+        if (won) return won;
+        throw err;
+      }
+      if (isConstraintError(err, "CHECK", "coupon_usage_limit")) {
+        return { ok: false, error: "coupon_invalid", coupon: { ok: false, reason: "used_up" } };
+      }
       throw err;
     }
   }
   throw new Error("createOrder: could not generate a unique order number");
+}
+
+/** What the order-placed page may show: no address, no full phone, first name only. */
+export interface PlacedOrder {
+  orderNo: string;
+  firstName: string;
+  /** "017•••••234" */
+  phoneMasked: string;
+  phoneLast3: string;
+  paymentMethod: PaymentMethod;
+  status: OrderStatus;
+}
+
+/**
+ * For /order/placed?no=…: only the order number is known, so only non-identifying
+ * bits are returned. Orders older than a day aren't shown (the link is for right after checkout).
+ */
+export async function getPlacedOrder(db: Database, orderNoInput: string | null | undefined, now = new Date()): Promise<PlacedOrder | null> {
+  const orderNo = normalizeOrderNo(orderNoInput ?? "");
+  if (!orderNo) return null;
+  const r = await db
+    .prepare("SELECT order_no, customer_name, customer_phone, payment_method, status, created_at FROM orders WHERE order_no = ?")
+    .bind(orderNo)
+    .first<Pick<OrderRow, "order_no" | "customer_name" | "customer_phone" | "payment_method" | "status" | "created_at">>();
+  if (!r || now.getTime() - Date.parse(r.created_at) > 24 * 60 * 60 * 1000) return null;
+  return {
+    orderNo: r.order_no,
+    firstName: r.customer_name.trim().split(/\s+/)[0] ?? "",
+    phoneMasked: maskPhone(r.customer_phone, "•"),
+    phoneLast3: r.customer_phone.slice(-3),
+    paymentMethod: r.payment_method,
+    status: r.status,
+  };
 }
 
 /** Customer tracking: order number AND phone must both match, else null. */
@@ -448,11 +528,19 @@ export async function getOrder(db: Database, orderNoInput: string): Promise<Admi
     orderNo: r.order_no,
     status: r.status,
     customer: { name: r.customer_name, phone: r.customer_phone, altPhone: r.customer_alt_phone, email: r.customer_email },
-    address: { zone: r.address_zone, district: r.address_district, area: r.address_area, full: r.address_full, note: r.address_note },
+    address: {
+      zone: r.address_zone,
+      district: r.address_district,
+      area: r.address_area,
+      full: r.address_full,
+      postalCode: r.address_postal_code,
+      note: r.address_note,
+    },
     items,
     subtotal: r.subtotal,
     deliveryCharge: r.delivery_charge,
     discount: r.discount,
+    couponCode: r.coupon_code,
     total: r.total,
     currency: r.currency,
     payment: {
@@ -503,9 +591,9 @@ export async function updateOrderStatus(
   const orderNo = normalizeOrderNo(orderNoInput);
   if (!orderNo) return { ok: false, error: "not_found" };
   const order = await db
-    .prepare("SELECT id, status, courier_name, courier_tracking_id FROM orders WHERE order_no = ?")
+    .prepare("SELECT id, status, coupon_code FROM orders WHERE order_no = ?")
     .bind(orderNo)
-    .first<{ id: number; status: OrderStatus; courier_name: string | null; courier_tracking_id: string | null }>();
+    .first<{ id: number; status: OrderStatus; coupon_code: string | null }>();
   if (!order) return { ok: false, error: "not_found" };
 
   const from = order.status;
@@ -548,6 +636,15 @@ export async function updateOrderStatus(
           .bind(qty, productId, order.id, from),
       );
     }
+  }
+
+  // A cancelled order gives its coupon use back (used_count went up when it was placed).
+  if (to === "cancelled" && order.coupon_code) {
+    statements.push(
+      db
+        .prepare(`UPDATE coupons SET used_count = used_count - 1 WHERE code = ? AND used_count > 0 AND ${guard}`)
+        .bind(order.coupon_code, order.id, from),
+    );
   }
 
   const courier = input.courier ?? null;

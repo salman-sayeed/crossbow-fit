@@ -1,11 +1,14 @@
 ---
 // Works without JavaScript: the form posts back to this page.
+// /track?no=CBF-XXXX fills in the order number (link from the order-placed page).
+// "Recent orders" chips (orders placed in this browser) fill it in with one tap.
 import { formatMoney } from "@crossbow/core/utils/money";
+import { normalizeOrderNo } from "@crossbow/core/utils/orderNo";
 import Layout from "../layouts/Layout.astro";
 import { type TrackResult, trackOrder } from "../lib/track.ts";
 
 let result: TrackResult | null = null;
-let orderNo = "";
+let orderNo = normalizeOrderNo(Astro.url.searchParams.get("no")) ?? "";
 let phone = "";
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
@@ -23,9 +26,13 @@ const messages = {
 <Layout title="Track order" noindex>
   <h1 class="text-xl font-bold">Track your order</h1>
   <p>Tracking placeholder. Design comes later.</p>
-  <form method="post">
+  <div class="mt-4" data-recent hidden>
+    <p class="caps text-[11px] text-muted" id="recent-label">Recent orders</p>
+    <ul class="mt-2 flex flex-wrap gap-2" aria-labelledby="recent-label" data-recent-list></ul>
+  </div>
+  <form method="post" data-track-form>
     <p><label>Order number <input name="orderNo" value={orderNo} required placeholder="CBF-XXXX" autocapitalize="characters" /></label></p>
-    <p><label>Phone number <input name="phone" value={phone} required inputmode="tel" placeholder="01XXXXXXXXX" /></label></p>
+    <p><label>Phone number <input name="phone" value={phone} required inputmode="tel" placeholder="01XXXXXXXXX" autofocus={!!orderNo && !phone} /></label></p>
     <button type="submit">Track</button>
   </form>
   {result && !result.ok && <p role="alert">{messages[result.error]}</p>}
@@ -45,3 +52,36 @@ const messages = {
     </section>
   )}
 </Layout>
+
+<script>
+  import { readRecentOrders } from "../components/order/recent-orders.ts";
+
+  const box = document.querySelector<HTMLElement>("[data-recent]");
+  const form = document.querySelector<HTMLFormElement>("[data-track-form]");
+  const recent = readRecentOrders();
+  if (box && form && recent.length) {
+    const orderInput = form.elements.namedItem("orderNo") as HTMLInputElement;
+    const phoneInput = form.elements.namedItem("phone") as HTMLInputElement;
+    const list = box.querySelector("[data-recent-list]")!;
+    for (const o of recent) {
+      const li = document.createElement("li");
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "flex h-9 items-center gap-1.5 rounded-sm border px-3 text-sm tabular-nums hover:border-ink";
+      b.textContent = o.orderNo;
+      const hint = document.createElement("span");
+      hint.className = "text-xs text-muted";
+      hint.textContent = `· phone …${o.phoneLast3}`;
+      b.appendChild(hint);
+      b.setAttribute("aria-label", `Use order ${o.orderNo}, phone ending in ${o.phoneLast3}`);
+      b.addEventListener("click", () => {
+        orderInput.value = o.orderNo;
+        phoneInput.placeholder = `Phone ending in ${o.phoneLast3}`;
+        phoneInput.focus();
+      });
+      li.appendChild(b);
+      list.appendChild(li);
+    }
+    box.hidden = false;
+  }
+</script>

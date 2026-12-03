@@ -1,54 +1,113 @@
 import { z } from "zod";
-import { DELIVERY_ZONES, MAX_LINE_QTY, MAX_ORDER_LINES, ORDER_STATUSES } from "../constants.ts";
+import { COUPON_TYPES, DELIVERY_ZONES, MAX_LINE_QTY, MAX_ORDER_LINES, ORDER_STATUSES, PAYMENT_METHODS } from "../constants.ts";
+import { DISTRICTS, deliveryZoneFor } from "../data/districts.ts";
 import { amount, bdPhone, optionalText } from "./common.ts";
 import { variantInput } from "./product.ts";
 
-const checkoutItem = z.object({
+export const cartItem = z.object({
   sku: variantInput.shape.sku,
   qty: z.number().int().min(1).max(MAX_LINE_QTY),
 });
 
-const trxId = z
+const cartItems = z.array(cartItem).min(1).max(MAX_ORDER_LINES);
+
+/** POST /api/cart/validate. `price` is what the browser last showed, only used to flag a price change. */
+export const cartValidateInput = z.object({
+  items: z.array(cartItem.extend({ price: amount.optional() })).min(1).max(MAX_ORDER_LINES),
+});
+export type CartValidateInput = z.infer<typeof cartValidateInput>;
+
+export const couponCode = z
   .string()
   .trim()
   .toUpperCase()
-  .min(6)
+  .min(3)
   .max(30)
-  .regex(/^[A-Z0-9]+$/, "TrxID: letters and numbers only");
+  .regex(/^[A-Z0-9_-]+$/, "Coupon codes use letters and numbers only");
 
-const payment = z.discriminatedUnion("method", [
-  z.object({ method: z.literal("cod") }),
-  z.object({
-    method: z.enum(["bkash", "nagad"]),
-    senderNumber: bdPhone,
-    trxId,
-    /** What the customer says they sent (full or partial advance). Checked against the total on the server. */
-    amountPaid: amount.min(1),
-  }),
-]);
+/** POST /api/coupon */
+export const couponCheckInput = z.object({ code: couponCode, items: cartItems });
+export type CouponCheckInput = z.infer<typeof couponCheckInput>;
+
+const emptyToUndefined = (v: unknown) => (typeof v === "string" && v.trim() === "" ? undefined : v);
 
 /**
- * Checkout form. Contains NO prices: the server looks up prices,
- * delivery charge and totals from the database.
+ * Checkout form. Contains NO prices and no trusted zone: the server looks up
+ * prices, picks the zone from the district, and calculates delivery, discount
+ * and totals from the database. No TrxID here: the team calls about bKash/Nagad.
  */
-export const checkoutInput = z.object({
-  customer: z.object({
-    name: z.string().trim().min(2).max(80),
-    phone: bdPhone,
-    altPhone: bdPhone.optional(),
-    email: z.email().max(120).optional(),
-  }),
-  address: z.object({
-    zone: z.enum(DELIVERY_ZONES),
-    district: z.string().trim().min(2).max(40),
-    area: z.string().trim().min(2).max(60),
-    full: z.string().trim().min(5).max(300),
-    note: optionalText(300),
-  }),
-  items: z.array(checkoutItem).min(1).max(MAX_ORDER_LINES),
-  payment,
-});
+export const checkoutInput = z
+  .object({
+    /** Random per checkout page load. The same key returns the same order instead of a duplicate. */
+    idempotencyKey: z.string().regex(/^[A-Za-z0-9-]{16,64}$/, "Reload the page and try again"),
+    customer: z.object({
+      name: z.string().trim().min(2, "Enter your full name").max(80),
+      phone: bdPhone,
+      email: z.preprocess(emptyToUndefined, z.email("Enter a valid email or leave it empty").max(120).optional()),
+    }),
+    address: z.object({
+      district: z.enum(DISTRICTS, "Choose your district"),
+      /** Only used for Dhaka district: inside_dhaka (city) or dhaka_suburb (outside the city). Ignored otherwise. */
+      zone: z.preprocess(emptyToUndefined, z.enum(DELIVERY_ZONES).optional()),
+      full: z.string().trim().min(10, "Add house, road and area (at least 10 characters)").max(300),
+      postalCode: z.preprocess(emptyToUndefined, z.string().trim().regex(/^\d{4}$/, "Postal codes have 4 digits").optional()),
+      note: optionalText(300),
+    }),
+    items: cartItems,
+    payment: z.object({ method: z.enum(PAYMENT_METHODS) }),
+    couponCode: z.preprocess(emptyToUndefined, couponCode.optional()),
+  })
+  .superRefine((input, ctx) => {
+    if (input.address.district === "Dhaka" && !deliveryZoneFor("Dhaka", input.address.zone)) {
+      ctx.addIssue({ code: "custom", path: ["address", "zone"], message: "Choose Dhaka city or outside the city" });
+    }
+  });
 export type CheckoutInput = z.infer<typeof checkoutInput>;
+
+// ---- coupons (admin) ----
+
+const couponFields = {
+  code: couponCode,
+  type: z.enum(COUPON_TYPES),
+  value: z.number().int().min(1).max(10_000_000),
+  minSubtotal: amount.default(0),
+  /** Percent coupons only: the most taka one order can save. */
+  maxDiscount: amount.min(1).nullable().default(null),
+  startsAt: z.iso.datetime().nullable().default(null),
+  endsAt: z.iso.datetime().nullable().default(null),
+  usageLimit: z.number().int().min(1).nullable().default(null),
+  active: z.boolean().default(true),
+};
+
+const checkCoupon = (c: { type?: string; value?: number; maxDiscount?: number | null; startsAt?: string | null; endsAt?: string | null }, ctx: z.RefinementCtx) => {
+  if (c.type === "percent" && c.value !== undefined && c.value > 100) {
+    ctx.addIssue({ code: "custom", path: ["value"], message: "A percent coupon is at most 100" });
+  }
+  if (c.type === "fixed" && c.maxDiscount != null) {
+    ctx.addIssue({ code: "custom", path: ["maxDiscount"], message: "Only percent coupons have a maximum discount" });
+  }
+  if (c.startsAt && c.endsAt && c.startsAt >= c.endsAt) {
+    ctx.addIssue({ code: "custom", path: ["endsAt"], message: "End must be after start" });
+  }
+};
+
+export const couponInput = z.object(couponFields).superRefine(checkCoupon);
+export type CouponInput = z.infer<typeof couponInput>;
+
+/** Update: any subset of fields. The full result is checked again in the db function. */
+export const couponPatch = z
+  .object({
+    type: couponFields.type,
+    value: couponFields.value,
+    minSubtotal: amount,
+    maxDiscount: amount.min(1).nullable(),
+    startsAt: z.iso.datetime().nullable(),
+    endsAt: z.iso.datetime().nullable(),
+    usageLimit: z.number().int().min(1).nullable(),
+    active: z.boolean(),
+  })
+  .partial();
+export type CouponPatch = z.infer<typeof couponPatch>;
 
 export const trackOrderInput = z.object({
   orderNo: z.string().trim().min(4).max(20),

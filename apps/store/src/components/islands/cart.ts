@@ -13,9 +13,11 @@ export interface CartLine {
   color: string;
   unitPrice: number;
   currency: string;
+  /** 400w image URL for the cart thumbnail (refreshed from the server when the cart opens). */
+  image?: string | null;
 }
 
-import { CART_EVENT as EVENT, CART_KEY as KEY } from "./cart-storage.ts";
+import { CART_EVENT as EVENT, CART_KEY as KEY, CART_OPEN_EVENT } from "./cart-storage.ts";
 
 export function readCart(): CartLine[] {
   try {
@@ -49,6 +51,16 @@ export function setQty(sku: string, qty: number): void {
 
 export function clearCart(): void {
   write([]);
+}
+
+/** Replace the whole cart (after the server corrected prices or quantities). */
+export function replaceCart(lines: CartLine[]): void {
+  write(lines.filter((l) => l.qty > 0).slice(0, MAX_ORDER_LINES));
+}
+
+/** Open the side cart (components/cart/SideCart.astro listens). */
+export function openCart(): void {
+  window.dispatchEvent(new Event(CART_OPEN_EVENT));
 }
 
 /** Re-render when the cart changes (this tab or another tab). */

@@ -3,6 +3,7 @@
   "configurations": [
     { "name": "store", "runtimeExecutable": "pnpm", "runtimeArgs": ["dev:store"], "port": 4321 },
     { "name": "admin", "runtimeExecutable": "pnpm", "runtimeArgs": ["dev:admin"], "port": 4322 },
-    { "name": "store-prod", "runtimeExecutable": "pnpm", "runtimeArgs": ["--filter", "@crossbow/store", "preview"], "port": 4321 }
+    { "name": "store-prod", "runtimeExecutable": "pnpm", "runtimeArgs": ["--filter", "@crossbow/store", "preview"], "port": 4321 },
+    { "name": "store-alt", "runtimeExecutable": "pnpm", "runtimeArgs": ["--filter", "@crossbow/store", "exec", "wrangler", "dev", "--port", "4331", "--persist-to", "../../.wrangler/state"], "port": 4331 }
   ]
 }
