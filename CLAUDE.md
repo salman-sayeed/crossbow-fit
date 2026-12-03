@@ -9,17 +9,20 @@ If something is not listed here, ask before adding it.
 - Every order is confirmed by phone by our team before it is processed.
 - Payment methods: **COD**, **bKash**, **Nagad** (manual: customer sends money to our number and enters sender number + TrxID; an admin verifies it). Partial advance + rest COD is allowed. **Card is not in v1** (needs a gateway later).
 - Currency is BDT. Store all money as **integers (whole taka)** with a `currency` column. Never hardcode ৳ in logic (use `formatMoney`).
-- Delivery charge depends on zone (inside Dhaka / outside Dhaka) and comes from the `settings` row.
+- Delivery charge depends on the zone and comes from `settings.deliveryZones` (`inside_dhaka`, `dhaka_suburb`, `outside_dhaka`). The **server picks the zone** from the district (`deliveryZoneFor` in `core/src/data/districts.ts`): Dhaka → customer picks city (`inside_dhaka`) or outside the city (`dhaka_suburb`); Gazipur/Narayanganj → `dhaka_suburb`; every other district → `outside_dhaka`.
+- Coupons (`coupons` table): discount on the **subtotal only**, never delivery. `used_count` +1 in the same batch as the order insert (a CHECK enforces `usage_limit`), −1 when the order is `cancelled`.
+- Checkout collects no money and no TrxID: every order starts `placed`, payment `unpaid` (COD) or `pending_verification` with `amountPaid` 0 (bKash/Nagad); the team calls with instructions.
+- Order create is idempotent: the checkout page sends a random `idempotencyKey` (unique column); the same key + phone returns the same order.
 - Prices, delivery charge and totals are always calculated on the server from the database. Never trust client prices.
 - Stock is checked when an order is placed but only **reduced when it becomes `confirmed`**, in one atomic batch. `CHECK (stock >= 0)` makes the whole batch fail if any line would go negative.
 - Stock is **put back** when an order that holds it (`confirmed`, `packed`, `shipped`) becomes `cancelled` or `returned`, in the same atomic batch, logged in `activity_logs`. `delivered → returned` does not restock automatically. The rule is `stockChangeFor()` in constants.ts.
 - `codAmount` is always `total − amountPaid`. It is a generated column (`payment_cod_amount`) and can't be written by hand.
-- bKash/Nagad: `amountPaid` is what the customer says they sent, with payment status `pending_verification`. On verify an admin can correct it; on reject it goes back to 0.
+- bKash/Nagad: `amountPaid` starts at 0 with payment status `pending_verification`. On verify an admin sets the amount received; on reject it goes back to 0.
 
 ## Stack (all free tier)
 - Monorepo with **pnpm workspaces**
 - **Astro** for both apps, `@astrojs/cloudflare` adapter, deployed to **Cloudflare Workers** (two Workers: `crossbow-fit-store`, `crossbow-fit-admin`)
-- Small interactive parts as **Preact islands** only where needed (cart, checkout, admin forms)
+- **No UI framework**: small vanilla `<script>`s where needed (side cart, checkout, product page). Preact was removed; ask before adding a framework back.
 - **Tailwind CSS**
 - **Cloudflare D1** (SQLite): one database `crossbow-fit`, shared by both apps through the `DB` binding. Raw D1 API (`prepare().bind()`, `batch()`), no ORM.
 - **Cloudflare rate limiting binding** for per-IP limits (no in-memory counters: they aren't shared between Worker instances)
@@ -56,7 +59,7 @@ crossbow-fit/
 - The store app imports only `@crossbow/core/db/store`. Importing `@crossbow/core/db/admin` from the store fails the build.
 - Writes that belong together (the change + its history row + its activity log) go in **one `db.batch()`**, which is a transaction.
 - Validate every input on the server with zod, even if the frontend validated it.
-- Keep JavaScript on store pages minimal. Store pages should work on slow mobile data. Never import zod or db code into an island.
+- Keep JavaScript on store pages minimal. Store pages should work on slow mobile data. Never import zod or db code into a browser script (`components/islands/cart.ts`, `components/cart/`, `components/checkout/` run in the browser).
 - Mobile first.
 - No new dependencies without a clear reason. Prefer small libraries.
 - Do not invent page designs. Pages are placeholders until we design them together.
@@ -85,6 +88,9 @@ Tokens live in `apps/store/src/styles/global.css` (`@theme`) as CSS variables an
 - **Store layout** (`apps/store/src/layouts/Layout.astro` + `components/layout/`): announcement bar (scrolls away), sticky header, `<main>`, dark footer. Every page uses `Layout` (props: title, description, image, noindex). Settings are read once per request (`lib/settings.ts → requestSettings`) and passed down; nothing in the header/footer is hardcoded. Desktop nav shows from `lg` (1024px); below that the menu drawer. Layout JS is vanilla `<script>`s, keep it under ~5 KB gzipped (now ~1.5 KB).
 - **Category pages** (`/men`, `/women`, `/unisex`, `/accessories`, `/[audience]/[category]`): `lib/listing.ts` → `components/CategoryPage.astro`. Filters, sort and page live in the URL query and the page is server-rendered from it (works without JS; JS only enhances). Filtered/re-sorted views are `noindex`.
 - **Product page** (`/product/[slug]`, `components/product/`): Gallery (scroll-snap slider + thumbnails, fullscreen `<dialog>` viewer), BuyBox (sizes, qty, buy/add, mobile bottom bar), RelatedProducts. Vanilla scripts, no island. Badge logic is shared with ProductCard (`lib/badges.ts`). Product images come in 400/800/1200w (`lib/images.ts`).
+- **Side cart** (`components/cart/`): `SideCart.astro` (modal `<dialog>` from the right, in `Layout`) and the `/cart` page both render `CartPanel.astro`, drawn by `cart-panel.ts` (vanilla, loaded on first open). Opens on the bag icon, `openCart()` (every "Add to bag") and `/#bag`. Each open calls `/api/cart/validate` once and writes the server's prices/quantities back to the cart; a sold-out line blocks CHECKOUT until removed.
+- **Checkout** (`/checkout`, `components/checkout/checkout.ts`): `Layout checkout` = minimal header (logo + back to bag), no announcement bar or side cart. Empty bag → `/#bag`. The bag is re-checked with `/api/cart/validate`; the delivery charge uses `deliveryZoneFor` + `settings.deliveryZones`; coupons via `/api/coupon`. All of that is display only — `/api/orders` recalculates. One `idempotencyKey` (UUID) per page load (new one after back/forward cache). Turnstile (explicit render, `interaction-only`) loads on the first focus/tap in the form. Form values are saved in localStorage `cbf_checkout_v1` and cleared when the order is placed; success goes to `/order/placed?no=`.
+- **Order placed** (`/order/placed?no=`): shows only first name, masked phone (`017•••••234`) and payment method, for orders under 24h (`getPlacedOrder`); lookups share `TRACK_LIMITER`. The script empties the bag (first view of that order only) and keeps the last 5 `{orderNo, phoneLast3}` in localStorage `cbf_recent_orders_v1` (`components/order/recent-orders.ts`) for the "Recent orders" chips on `/track`. `/track?no=` pre-fills the order number.
 - **Breadcrumbs** (`components/Breadcrumbs.astro`, with BreadcrumbList JSON-LD) go on every page except the home page.
 - Payment logos for the footer go in `apps/store/public/payments/` (`bkash`, `nagad`, `bank`, `visa`, `mastercard` as .svg or .png). The build lists them with their size (`astro.config.mjs`); a missing one shows a text badge.
 
@@ -106,18 +112,19 @@ Tokens live in `apps/store/src/styles/global.css` (`@theme`) as CSS variables an
   - Listings (`listProducts`): `/men` and `/women` include unisex. Two statements in one `db.batch()` (items with variants as a correlated subquery, then total + price range). Sold-out products sort last. Indexes: `(status, audience, category_id, price)`, `(status, in_stock, created_at)`, `(status, in_stock, sold_count)`.
 - `size_charts` — name, image_key, note, rows_json (`{columns, rows}`), timestamps. One chart, many products. Store reads with `getSizeChart`; admin create/update/delete/attach (attach takes many product ids).
 - `product_variants` — product_id, sku (unique), size, color, stock (`CHECK stock >= 0`). A variant that appears in an order can't be deleted (set stock to 0).
-- `orders` — order_no (unique, random like `CBF-7K2Q`), customer_* (name, phone, alt_phone, email), address_* (zone, district, area, full, note), subtotal, delivery_charge, discount, total, currency, payment_* (method, status, sender_number, trx_id (unique, NULLs allowed), amount_paid, verified_by, verified_at, cod_amount (generated), cod_collected, cod_collected_at, cod_collected_by, courier_charge), status, courier_name, courier_tracking_id, flags (JSON), timestamps.
+- `orders` — order_no (unique, random like `CBF-7K2Q`), idempotency_key (unique, nullable), customer_* (name, phone, alt_phone (staff only), email), address_* (zone, district, area (old orders only), full, postal_code, note), subtotal, delivery_charge, discount, coupon_code, total, currency, payment_* (method, status, sender_number, trx_id (unique, NULLs allowed), amount_paid, verified_by, verified_at, cod_amount (generated), cod_collected, cod_collected_at, cod_collected_by, courier_charge), status, courier_name, courier_tracking_id, flags (JSON), timestamps.
   - order status: `placed | confirmed | packed | shipped | delivered | cancelled | unreachable | returned`. Allowed moves are in `ORDER_STATUS_TRANSITIONS` (constants.ts).
   - payment method: `cod | bkash | nagad` (`card` reserved for later)
   - payment status: `unpaid | pending_verification | verified | rejected | refunded`
   - indexes: order_no, payment_trx_id, customer_phone, (status, created_at), created_at
+- `coupons` — code (unique, uppercase), type (`percent|fixed`), value, min_subtotal, max_discount (percent only), starts_at/ends_at (nullable), usage_limit (nullable), used_count, active, created_at. Store: `validateCoupon`, `validateCouponForCart`; admin: `createCoupon`/`updateCoupon`/`deactivateCoupon` (no UI yet). Inactive = "not found" to customers.
 - `order_items` — snapshot per line: order_id, product_id, variant_id, sku, name, size, color, image, unit_price, qty.
 - `order_status_history` — order_id, status, at, by (admin id or NULL).
 - `order_call_notes` — order_id, text, at, by.
 - `admins` — name, email (unique, case-insensitive), password_hash, role (`sysadmin|admin|mod`), permissions (JSON, mods only), active, last_login_at, created_at.
 - `sessions` — id (HMAC-SHA256 of the cookie token with `SESSION_SECRET`), admin_id, expires_at, created_at. Expired rows deleted by the cleanup job.
 - `activity_logs` — admin_id, action, target, before (JSON), after (JSON), at. Rows older than ~1 year deleted by the cleanup job.
-- `settings` — one row (`id = 1`), `data` is a JSON document validated by zod: currency, deliveryCharge{insideDhaka, outsideDhaka}, paymentNumbers{bkash, nagad} (checkout), storeOpen, announcements[], contact{phone, whatsapp, email, address, mapUrl, messenger}, socials{facebook, instagram, tiktok}, paymentMethods{cod, bkash, nagad, bank, card} (footer badges), deliveryNote (product page), blockedPhones[]. No row = defaults with the store closed. Never send blockedPhones to a browser (`getPublicSettings`).
+- `settings` — one row (`id = 1`), `data` is a JSON document validated by zod: currency, deliveryZones[{id, label, charge}] (each zone once), paymentNumbers{bkash, nagad}, storeOpen, announcements[], contact{phone, whatsapp, email, address, mapUrl, messenger}, socials{facebook, instagram, tiktok}, paymentMethods{cod, bkash, nagad, bank, card} (footer badges; checkout offers a method when it's on here and, for bKash/Nagad, has a number: `checkoutPaymentMethods`), deliveryNote (product page), blockedPhones[]. No row = defaults with the store closed. Never send blockedPhones to a browser (`getPublicSettings`).
 - `product_search_terms` — term, product_id (PK term+product_id, WITHOUT ROWID): lowercase words of each product name, written in the same batch as product create/rename. Store search looks up the longest query word as an index range. Not FTS5 because `wrangler d1 export` (backups) can't export virtual tables.
 - `phone_checks` — phone, results (JSON per courier), combined (JSON), checked_at. Table exists; the courier check that fills it is built later. Rows older than 72h deleted by the cleanup job.
 
@@ -138,13 +145,14 @@ Tokens live in `apps/store/src/styles/global.css` (`@theme`) as CSS variables an
 - **Session cookie** `cbf_admin_session`: httpOnly, secure (relaxed only on http://localhost), sameSite=lax, 7 days. Logout is POST only.
 - **CSRF**: admin rejects any non-GET request whose `Origin` isn't the admin site. APIs accept only `application/json`.
 - **Rate limits** (Cloudflare rate limiting binding, per key per 60s):
-  - store: `ORDER_LIMITER` 5 orders/IP, `TRACK_LIMITER` 10 lookups/IP (API and `/track` form share it), `SEARCH_LIMITER` 40 searches/IP (`/api/search` and `/search` share it)
+  - store: `ORDER_LIMITER` 5 orders/IP, `TRACK_LIMITER` 10 lookups/IP (API and `/track` form share it), `SEARCH_LIMITER` 40 searches/IP (`/api/search` and `/search` share it), `CART_LIMITER` 30/IP (`/api/cart/validate` and `/api/coupon` share it)
+- **Bots on checkout**: `/api/orders` needs a Cloudflare Turnstile token (`lib/turnstile.ts`) and an empty honeypot field `website`.
   - admin: `LOGIN_LIMITER` 5 attempts per IP and per email (brute-force limit)
 - Login gives one message for every failure (unknown email, wrong password, disabled account) and takes the same time either way.
 - Order tracking gives the same "not found" for a missing order and a wrong phone, so order numbers can't be probed.
 
 ## Environment and bindings
 - Both apps: D1 binding `DB` in `wrangler.jsonc` (not a secret). D1 has no database users, so the store/admin split is enforced in code (separate db entry points + the store build guard).
-- Store: rate limit bindings `ORDER_LIMITER`, `TRACK_LIMITER`, `SEARCH_LIMITER`.
+- Store: rate limit bindings `ORDER_LIMITER`, `TRACK_LIMITER`, `SEARCH_LIMITER`, `CART_LIMITER`; `TURNSTILE_SITE_KEY` + secret `TURNSTILE_SECRET_KEY` (empty in `astro dev` = Cloudflare's always-pass test keys; missing in production = every order rejected).
 - Admin: rate limit binding `LOGIN_LIMITER`; secret `SESSION_SECRET` (32+ random characters, `openssl rand -base64 32`). Changing it logs everyone out.
 - Never commit `.env`. Keep `.env.example` up to date.

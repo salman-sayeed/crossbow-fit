@@ -3,9 +3,11 @@
 
 import type { DeliveryZone } from "../constants.ts";
 
-export interface DeliveryChargeTable {
-  insideDhaka: number;
-  outsideDhaka: number;
+/** settings.deliveryZones: one entry per zone. */
+export interface DeliveryZoneCharge {
+  id: DeliveryZone;
+  label: string;
+  charge: number;
 }
 
 export interface LineItem {
@@ -33,9 +35,24 @@ export function calcSubtotal(items: readonly LineItem[]): number {
   return assertAmount(sum, "subtotal");
 }
 
-export function calcDeliveryCharge(zone: DeliveryZone, table: DeliveryChargeTable): number {
-  const charge = zone === "inside_dhaka" ? table.insideDhaka : table.outsideDhaka;
-  return assertAmount(charge, "deliveryCharge");
+export function calcDeliveryCharge(zone: DeliveryZone, zones: readonly Pick<DeliveryZoneCharge, "id" | "charge">[]): number {
+  const entry = zones.find((z) => z.id === zone);
+  if (!entry) throw new RangeError(`no delivery charge for zone ${zone}`);
+  return assertAmount(entry.charge, "deliveryCharge");
+}
+
+/**
+ * Coupon discount on the SUBTOTAL only (never on delivery), whole taka, rounded down.
+ * percent: value% of subtotal, capped at maxDiscount. fixed: value. Never more than the subtotal.
+ */
+export function calcCouponDiscount(
+  coupon: { type: "percent" | "fixed"; value: number; maxDiscount: number | null },
+  subtotal: number,
+): number {
+  assertAmount(subtotal, "subtotal");
+  let discount = coupon.type === "percent" ? Math.floor((subtotal * coupon.value) / 100) : coupon.value;
+  if (coupon.maxDiscount != null) discount = Math.min(discount, coupon.maxDiscount);
+  return assertAmount(Math.min(discount, subtotal), "discount");
 }
 
 /** total = subtotal + delivery − discount. Discount can't make the total negative. */

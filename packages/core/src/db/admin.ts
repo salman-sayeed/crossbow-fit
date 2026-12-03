@@ -37,5 +37,13 @@ export {
   type AdminWithHash,
 } from "./admins.ts";
 export { updateSettings } from "./settings.ts";
+export {
+  getCouponByCode,
+  createCoupon,
+  updateCoupon,
+  deactivateCoupon,
+  type Coupon,
+  type CouponWriteResult,
+} from "./coupons.ts";
 export { logActivity, type ActivityEntry } from "./activityLogs.ts";
 export { cleanupExpired, type CleanupResult } from "./maintenance.ts";

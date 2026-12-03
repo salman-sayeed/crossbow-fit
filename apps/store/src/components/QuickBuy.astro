@@ -3,7 +3,7 @@
 // links a[data-quick-buy="add" | "buy"] (components/ProductCard.astro). The
 // product comes from the card's data-qb attribute, so opening it needs no
 // request. Products with exactly one variant skip the modal.
-// "add": add to the localStorage cart, toast "Added to bag", close.
+// "add": add to the localStorage cart, close, open the side cart.
 // "buy": add to the cart and go to /checkout.
 // Without JS those links simply open the product page.
 // Needs <SizeChartModal /> on the same page for the "Size chart" link.
@@ -56,14 +56,8 @@ import Icon from "./layout/Icon.astro";
   </form>
 </dialog>
 
-<p
-  class="pointer-events-none fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-sm bg-ink px-4 py-2.5 text-sm whitespace-nowrap text-bg empty:hidden"
-  role="status"
-  data-toast
-></p>
-
 <script>
-  import { addToCart } from "./islands/cart.ts";
+  import { addToCart, openCart } from "./islands/cart.ts";
 
   type Variant = { sku: string; size: string; color: string; maxQty: number };
   type Product = {
@@ -90,7 +84,6 @@ import Icon from "./layout/Icon.astro";
   const inc = $<HTMLButtonElement>("[data-qb-inc]");
   const hint = $("[data-qb-hint]");
   const confirmBtn = $<HTMLButtonElement>("[data-qb-confirm]");
-  const toastEl = document.querySelector<HTMLElement>("[data-toast]")!;
 
   let product: Product;
   let mode: Mode = "add";
@@ -112,17 +105,10 @@ import Icon from "./layout/Icon.astro";
     return product.variants.find((v) => matches(v, color, sizes.length ? size : null)) ?? null;
   }
 
-  let toastTimer = 0;
-  function toast(text: string) {
-    toastEl.textContent = text;
-    clearTimeout(toastTimer);
-    toastTimer = window.setTimeout(() => (toastEl.textContent = ""), 2500);
-  }
-
   function add(p: Product, v: Variant, n: number, m: Mode) {
-    addToCart({ sku: v.sku, qty: n, name: p.name, slug: p.slug, size: v.size, color: v.color, unitPrice: p.price, currency: p.currency });
+    addToCart({ sku: v.sku, qty: n, name: p.name, slug: p.slug, size: v.size, color: v.color, unitPrice: p.price, currency: p.currency, image: p.image });
     if (m === "buy") location.href = "/checkout";
-    else toast("Added to bag");
+    else openCart();
   }
 
   /** Radio buttons styled as boxes; sold-out options are crossed out and disabled. */

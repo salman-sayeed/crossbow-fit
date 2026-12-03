@@ -1,9 +1,13 @@
 ---
+// The bag as a page: where the header bag icon goes without JS or in a new tab.
+// Same content as the side cart (components/cart/CartPanel.astro).
+import Breadcrumbs from "../components/Breadcrumbs.astro";
+import CartPanel from "../components/cart/CartPanel.astro";
 import Layout from "../layouts/Layout.astro";
-import CartView from "../components/islands/CartView.tsx";
 ---
-<Layout title="Cart" noindex>
-  <h1 class="text-xl font-bold">Cart</h1>
-  <p>Cart placeholder. Design comes later.</p>
-  <CartView client:load />
+<Layout title="Your bag" noindex>
+  <Breadcrumbs items={[{ label: "Bag" }]} />
+  <div class="mx-auto mt-4 max-w-xl rounded-sm border">
+    <CartPanel variant="page" id="cart-page" />
+  </div>
 </Layout>

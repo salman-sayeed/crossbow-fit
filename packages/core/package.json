@@ -7,6 +7,7 @@
     "./constants": "./src/constants.ts",
     "./permissions": "./src/permissions.ts",
     "./schema": "./src/schema/index.ts",
+    "./data/districts": "./src/data/districts.ts",
     "./utils/phone": "./src/utils/phone.ts",
     "./utils/money": "./src/utils/money.ts",
     "./utils/orderNo": "./src/utils/orderNo.ts",

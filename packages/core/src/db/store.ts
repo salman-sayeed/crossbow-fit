@@ -29,9 +29,15 @@ export { getSizeChart, type SizeChart } from "./sizeCharts.ts";
 export { listCategories, type Category } from "./categories.ts";
 export {
   createOrder,
+  findOrderByIdempotencyKey,
   getOrderForTracking,
+  getPlacedOrder,
   type CreateOrderResult,
   type CreateOrderError,
+  type OrderProblemLine,
+  type PlacedOrder,
   type TrackedOrder,
 } from "./orders.ts";
+export { validateCart, type ValidatedCartLine } from "./cart.ts";
+export { validateCoupon, validateCouponForCart, type CouponCheck, type CouponRejection } from "./coupons.ts";
 export { getSettings, getPublicSettings, type PublicSettings } from "./settings.ts";

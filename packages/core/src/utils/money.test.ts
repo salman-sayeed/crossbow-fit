@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { calcCodAmount, calcDeliveryCharge, calcSubtotal, calcTotal, discountPercent, formatMoney } from "./money.ts";
+import { calcCodAmount, calcCouponDiscount, calcDeliveryCharge, calcSubtotal, calcTotal, discountPercent, formatMoney } from "./money.ts";
 
-const table = { insideDhaka: 70, outsideDhaka: 130 };
+const table = [
+  { id: "inside_dhaka", charge: 70 },
+  { id: "dhaka_suburb", charge: 100 },
+  { id: "outside_dhaka", charge: 130 },
+] as const;
 
 describe("calcSubtotal", () => {
   it("sums unitPrice × qty", () => {
@@ -21,10 +25,24 @@ describe("calcSubtotal", () => {
 describe("calcDeliveryCharge", () => {
   it("picks the zone", () => {
     expect(calcDeliveryCharge("inside_dhaka", table)).toBe(70);
+    expect(calcDeliveryCharge("dhaka_suburb", table)).toBe(100);
     expect(calcDeliveryCharge("outside_dhaka", table)).toBe(130);
   });
-  it("rejects a bad table value", () => {
-    expect(() => calcDeliveryCharge("inside_dhaka", { insideDhaka: -5, outsideDhaka: 0 })).toThrow(RangeError);
+  it("rejects a bad table value or a missing zone", () => {
+    expect(() => calcDeliveryCharge("inside_dhaka", [{ id: "inside_dhaka", charge: -5 }])).toThrow(RangeError);
+    expect(() => calcDeliveryCharge("dhaka_suburb", [{ id: "inside_dhaka", charge: 70 }])).toThrow(RangeError);
+  });
+});
+
+describe("calcCouponDiscount", () => {
+  it("percent rounds down and respects the cap", () => {
+    expect(calcCouponDiscount({ type: "percent", value: 10, maxDiscount: 200 }, 1505)).toBe(150);
+    expect(calcCouponDiscount({ type: "percent", value: 10, maxDiscount: 200 }, 5000)).toBe(200);
+    expect(calcCouponDiscount({ type: "percent", value: 10, maxDiscount: null }, 5000)).toBe(500);
+  });
+  it("fixed never exceeds the subtotal", () => {
+    expect(calcCouponDiscount({ type: "fixed", value: 100, maxDiscount: null }, 1200)).toBe(100);
+    expect(calcCouponDiscount({ type: "fixed", value: 100, maxDiscount: null }, 60)).toBe(60);
   });
 });
 

@@ -14,7 +14,7 @@ import { join } from "node:path";
 import opentype from "opentype.js";
 import sharp from "sharp";
 import { searchTerms } from "../packages/core/src/utils/search.ts";
-import { categoryInput, productInput, settingsSchema, sizeChartInput } from "../packages/core/src/schema/index.ts";
+import { categoryInput, couponInput, productInput, settingsSchema, sizeChartInput } from "../packages/core/src/schema/index.ts";
 import { ROOT, describe, exec, lit, targetFromArgs } from "./lib/d1.ts";
 
 if (process.argv.includes("--remote")) {
@@ -240,7 +240,6 @@ for (const { product: p, tile } of products) {
 // Placeholder business values for dev: change them in admin → settings later.
 const settings = settingsSchema.parse({
   currency: "BDT",
-  deliveryCharge: { insideDhaka: 70, outsideDhaka: 130 },
   paymentNumbers: { bkash: "01700000000", nagad: "01800000000" },
   storeOpen: true,
   announcements: ["Cash on delivery all over Bangladesh"],
@@ -305,8 +304,23 @@ statements.push(
    ON CONFLICT (id) DO NOTHING`,
 );
 
+// Dev coupons: WELCOME10 = 10% off (at most 200), FLAT100 = 100 off from a 1,000 subtotal.
+const coupons = [
+  couponInput.parse({ code: "WELCOME10", type: "percent", value: 10, maxDiscount: 200 }),
+  couponInput.parse({ code: "FLAT100", type: "fixed", value: 100, minSubtotal: 1000 }),
+];
+for (const c of coupons) {
+  statements.push(
+    `INSERT INTO coupons (code, type, value, min_subtotal, max_discount, starts_at, ends_at, usage_limit, active, created_at)
+     VALUES (${lit(c.code)}, ${lit(c.type)}, ${lit(c.value)}, ${lit(c.minSubtotal)}, ${lit(c.maxDiscount)},
+       ${lit(c.startsAt)}, ${lit(c.endsAt)}, ${lit(c.usageLimit)}, ${lit(c.active)}, ${lit(now)})
+     ON CONFLICT (code) DO NOTHING`,
+  );
+}
+
 exec(target, statements);
 console.log(
-  `Seeded ${categories.length} categories, ${sizeCharts.length} size charts, ${products.length} products and default settings ` +
+  `Seeded ${categories.length} categories, ${sizeCharts.length} size charts, ${products.length} products, ` +
+    `${coupons.length} coupons and default settings ` +
     `(existing rows were left alone). Wrote ${written} placeholder images.`,
 );

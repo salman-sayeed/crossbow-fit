@@ -35,6 +35,13 @@
       "namespace_id": "1003",
       "simple": { "limit": 40, "period": 60 },
     },
+    {
+      // Side cart / checkout: /api/cart/validate and /api/coupon share it
+      // (also stops coupon-code guessing).
+      "name": "CART_LIMITER",
+      "namespace_id": "1004",
+      "simple": { "limit": 30, "period": 60 },
+    },
   ],
   "assets": {
     "binding": "ASSETS",

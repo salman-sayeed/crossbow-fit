@@ -34,8 +34,8 @@ export function isValidBdPhone(input: string | null | undefined): boolean {
   return normalizeBdPhone(input) !== null;
 }
 
-/** "01712345678" -> "017*****678", for staff without orders.view_contact. */
-export function maskPhone(phone: string): string {
-  if (phone.length < 7) return "*".repeat(phone.length);
-  return phone.slice(0, 3) + "*".repeat(phone.length - 6) + phone.slice(-3);
+/** "01712345678" -> "017*****678", for staff without orders.view_contact. The order-placed page uses "•". */
+export function maskPhone(phone: string, char = "*"): string {
+  if (phone.length < 7) return char.repeat(phone.length);
+  return phone.slice(0, 3) + char.repeat(phone.length - 6) + phone.slice(-3);
 }

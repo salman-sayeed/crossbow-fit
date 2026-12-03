@@ -1,0 +1,139 @@
+---
+// /order/placed?no=CBF-XXXX — where checkout lands after the order is saved.
+// Only the order number is in the URL, so the page shows nothing that identifies
+// the customer: first name, masked phone and the payment method. Orders older
+// than a day aren't shown (getPlacedOrder), and lookups share the tracking rate
+// limit, so guessing order numbers gets nowhere.
+// The script empties the bag and remembers the order for /track's "Recent orders".
+import { env } from "cloudflare:workers";
+import { getPlacedOrder } from "@crossbow/core/db/store";
+import Breadcrumbs from "../../components/Breadcrumbs.astro";
+import BrandIcon from "../../components/layout/BrandIcon.astro";
+import Icon from "../../components/layout/Icon.astro";
+import Layout from "../../layouts/Layout.astro";
+import { whatsappHref } from "../../lib/contact.ts";
+import { clientIp, underLimit } from "../../lib/http.ts";
+import { requestSettings } from "../../lib/settings.ts";
+
+const settings = await requestSettings(Astro.request);
+const limited = !(await underLimit(env.TRACK_LIMITER, `track:${clientIp(Astro.request)}`));
+const order = limited ? null : await getPlacedOrder(env.DB, Astro.url.searchParams.get("no"));
+if (!order) Astro.response.status = limited ? 429 : 404;
+
+const methodName = { cod: "Cash on delivery", bkash: "bKash", nagad: "Nagad", card: "Card" } as const;
+const wa = order && whatsappHref(settings.contact.whatsapp);
+const waLink = wa && `${wa}?text=${encodeURIComponent(`Hi Crossbow Fit, my order number is ${order!.orderNo}.`)}`;
+const trackHref = order ? `/track?no=${encodeURIComponent(order.orderNo)}` : "/track";
+---
+<Layout title="Order placed" noindex>
+  <Breadcrumbs items={[{ label: "Order placed" }]} />
+
+  {order ? (
+    <div class="mx-auto mt-6 max-w-xl" data-placed={JSON.stringify({ orderNo: order.orderNo, phoneLast3: order.phoneLast3 })}>
+      <div class="text-center">
+        <span class="mx-auto flex size-14 items-center justify-center rounded-full bg-ink text-bg">
+          <Icon name="check" size={30} />
+        </span>
+        <h1 class="caps mt-5 text-xl font-bold">Order placed</h1>
+        <p class="mt-2 text-base">Thanks, {order.firstName}! Your order is awaiting confirmation.</p>
+      </div>
+
+      <div class="mt-8 rounded-sm border p-5 text-center">
+        <p class="caps text-[11px] text-muted" id="order-no-label">Order number</p>
+        <p class="mt-1 font-heading text-3xl font-bold tracking-[0.08em] tabular-nums select-all" data-order-no>{order.orderNo}</p>
+        <button type="button" class="mt-3 inline-flex h-10 items-center gap-2 rounded-sm border px-4 text-sm hover:border-ink" data-copy hidden>
+          <Icon name="copy" size={16} />
+          <span data-copy-text>Copy number</span>
+        </button>
+        <p class="sr-only" role="status" data-copy-status></p>
+        <p class="mt-3 text-xs text-muted">Take a screenshot or note this number. You'll need it with your phone number to track your order.</p>
+      </div>
+
+      <h2 class="caps mt-10 text-sm font-semibold">What happens next</h2>
+      <ol class="mt-4 space-y-5">
+        <li class="flex gap-3">
+          <span class="caps flex size-7 shrink-0 items-center justify-center rounded-full border text-xs" aria-hidden="true">1</span>
+          <div>
+            <p class="text-sm font-medium">We'll call you to confirm</p>
+            <p class="mt-0.5 text-sm text-muted">Our team will call <span class="whitespace-nowrap tabular-nums text-ink">{order.phoneMasked}</span> to confirm your order and delivery address. Please keep your phone close.</p>
+          </div>
+        </li>
+        <li class="flex gap-3">
+          <span class="caps flex size-7 shrink-0 items-center justify-center rounded-full border text-xs" aria-hidden="true">2</span>
+          <div>
+            <p class="text-sm font-medium">{methodName[order.paymentMethod]}</p>
+            {order.paymentMethod === "cod" ? (
+              <p class="mt-0.5 text-sm text-muted">Pay in cash when your order arrives.</p>
+            ) : (
+              <p class="mt-0.5 text-sm text-muted">We'll tell you how to pay with {methodName[order.paymentMethod]} on that call. Please don't send money before we call you.</p>
+            )}
+          </div>
+        </li>
+        <li class="flex gap-3">
+          <span class="caps flex size-7 shrink-0 items-center justify-center rounded-full border text-xs" aria-hidden="true">3</span>
+          <div>
+            <p class="text-sm font-medium">We pack it and hand it to the courier</p>
+            <p class="mt-0.5 text-sm text-muted">Track it any time with your order number and phone number.</p>
+          </div>
+        </li>
+      </ol>
+
+      <div class="mt-10 grid gap-2">
+        <a href={trackHref} class="caps flex h-12 items-center justify-center rounded-sm bg-ink text-xs text-bg">Track your order</a>
+        <a href="/" class="caps flex h-12 items-center justify-center rounded-sm border border-ink text-xs">Continue shopping</a>
+        {waLink && (
+          <a href={waLink} target="_blank" rel="noopener" class="mt-2 flex h-11 items-center justify-center gap-2 text-sm underline underline-offset-2">
+            <BrandIcon name="whatsapp" /> Questions? Message us on WhatsApp
+          </a>
+        )}
+      </div>
+    </div>
+  ) : (
+    <div class="mx-auto mt-6 max-w-xl">
+      <h1 class="caps text-xl font-bold">{limited ? "Too many requests" : "Order not found"}</h1>
+      <p class="mt-3 text-sm">
+        {limited
+          ? "Please wait a minute and try again."
+          : "We couldn't show this order here. If you placed it, you can still look it up with your order number and phone number."}
+      </p>
+      <div class="mt-6 flex flex-wrap gap-2">
+        <a href="/track" class="caps flex h-12 items-center rounded-sm bg-ink px-6 text-xs text-bg">Track your order</a>
+        <a href="/" class="caps flex h-12 items-center rounded-sm border border-ink px-6 text-xs">Continue shopping</a>
+      </div>
+    </div>
+  )}
+</Layout>
+
+<script>
+  import { clearCart } from "../../components/islands/cart.ts";
+  import { readRecentOrders, rememberOrder } from "../../components/order/recent-orders.ts";
+
+  const root = document.querySelector<HTMLElement>("[data-placed]");
+  if (root) {
+    // The order is saved: empty the bag and remember the order for /track.
+    // Only the first time: coming back to this page later mustn't empty a new bag.
+    const placed = JSON.parse(root.dataset.placed!) as { orderNo: string; phoneLast3: string };
+    if (!readRecentOrders().some((o) => o.orderNo === placed.orderNo)) clearCart();
+    rememberOrder(placed);
+
+    const btn = root.querySelector<HTMLButtonElement>("[data-copy]")!;
+    const label = root.querySelector<HTMLElement>("[data-copy-text]")!;
+    const status = root.querySelector<HTMLElement>("[data-copy-status]")!;
+    const orderNo = root.querySelector<HTMLElement>("[data-order-no]")!.textContent!.trim();
+    if (navigator.clipboard) {
+      btn.hidden = false;
+      let timer = 0;
+      btn.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(orderNo);
+          label.textContent = "Copied";
+          status.textContent = `Order number ${orderNo} copied`;
+        } catch {
+          label.textContent = "Couldn't copy: select the number instead";
+        }
+        clearTimeout(timer);
+        timer = window.setTimeout(() => (label.textContent = "Copy number"), 2500);
+      });
+    }
+  }
+</script>

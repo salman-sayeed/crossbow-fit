@@ -1,15 +1,336 @@
 ---
-import { requestSettings } from "../lib/settings.ts";
+// Checkout. Server-rendered form (districts, zones, payment methods from settings);
+// the bag lives in localStorage, so the summary is drawn by
+// components/checkout/checkout.ts (vanilla). All money shown here is cosmetic:
+// POST /api/orders recalculates prices, delivery, discount and total.
+// An empty bag goes back to /#bag (home with the side cart open).
+import { checkoutPaymentMethods } from "@crossbow/core/schema";
+import { DISTRICT_OPTIONS } from "@crossbow/core/data/districts";
+import { formatMoney } from "@crossbow/core/utils/money";
+import Breadcrumbs from "../components/Breadcrumbs.astro";
+import Icon from "../components/layout/Icon.astro";
 import Layout from "../layouts/Layout.astro";
-import CheckoutForm from "../components/islands/CheckoutForm.tsx";
+import { requestSettings } from "../lib/settings.ts";
+import { turnstileSiteKey } from "../lib/turnstile.ts";
+
 const settings = await requestSettings(Astro.request);
+const methods = checkoutPaymentMethods(settings);
+const open = settings.storeOpen && methods.length > 0;
+const charge = (id: string) => settings.deliveryZones.find((z) => z.id === id)?.charge ?? 0;
+const money = (n: number) => formatMoney(n, settings.currency);
+
+const METHOD_TEXT = {
+  cod: { label: "Cash on delivery", note: "Pay when you receive your order" },
+  bkash: { label: "bKash", note: "Our team will call you with payment instructions" },
+  nagad: { label: "Nagad", note: "Our team will call you with payment instructions" },
+  card: { label: "Card", note: "" },
+} as const;
+const LOGOS: Record<string, string> = { bkash: "/payments/bkash.png", nagad: "/payments/nagad.png" };
+
+const config = JSON.stringify({
+  currency: settings.currency,
+  zones: settings.deliveryZones,
+  siteKey: turnstileSiteKey(),
+});
+
+const input = "block h-12 w-full rounded-sm border bg-bg px-3 text-base aria-invalid:border-ink aria-invalid:border-2";
+const label = "mb-1.5 block text-sm font-medium";
+const fieldError = "field-error mt-1.5 flex items-start gap-1 text-xs font-medium";
 ---
-<Layout title="Checkout" noindex>
-  <h1 class="text-xl font-bold">Checkout</h1>
-  <p>Checkout placeholder. Design comes later. Our team calls every customer to confirm the order.</p>
-  {settings.storeOpen ? (
-    <CheckoutForm client:load currency={settings.currency} deliveryCharge={settings.deliveryCharge} paymentNumbers={settings.paymentNumbers} />
+<Layout title="Checkout" noindex checkout>
+  <Breadcrumbs items={[{ label: "Bag", href: "/cart" }, { label: "Checkout" }]} />
+  <h1 class="caps mt-4 text-lg font-bold md:text-xl">Checkout</h1>
+
+  {!open ? (
+    <div class="mt-6 max-w-xl rounded-sm border p-6">
+      <p>We are not taking orders right now. Please check back soon, or contact us.</p>
+      <a href="/" class="caps mt-4 inline-flex h-11 items-center rounded-sm bg-ink px-6 text-xs text-bg">Continue shopping</a>
+    </div>
   ) : (
-    <p>We are not taking orders right now.</p>
+    <form class="checkout mt-6 grid gap-x-12 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]" data-checkout={config} novalidate>
+      <noscript>
+        <p class="mb-6 rounded-sm border p-4 text-sm">Checkout needs JavaScript. Please turn it on, or call us to order.</p>
+      </noscript>
+
+      {/* Mobile: collapsible summary bar */}
+      <button
+        type="button"
+        class="mb-6 flex h-12 items-center justify-between border-y px-1 text-sm lg:hidden"
+        aria-expanded="false"
+        aria-controls="co-summary"
+        data-summary-toggle
+      >
+        <span class="flex items-center gap-1.5">
+          <Icon name="bag" size={18} />
+          <span data-summary-toggle-text>Show order summary</span>
+          <Icon name="chevron" size={16} class="transition-transform" />
+        </span>
+        <span class="font-semibold tabular-nums" data-total-text></span>
+      </button>
+
+      {/* Summary: sticky right column on desktop, collapsed panel on mobile */}
+      <aside
+        id="co-summary"
+        class="summary mb-8 hidden lg:col-start-2 lg:row-span-3 lg:row-start-1 lg:mb-0 lg:block"
+        aria-labelledby="co-summary-title"
+        data-summary
+      >
+        <div class="rounded-sm border p-4 lg:sticky lg:top-6 md:p-5">
+          <h2 id="co-summary-title" class="caps text-xs font-semibold">Order summary</h2>
+          <p class="mt-3 text-sm text-muted" data-items-loading>Loading your bag…</p>
+          <ul class="mt-3 divide-y" data-items></ul>
+          <p class="mt-3 border-l-2 border-ink pl-2 text-xs font-medium" data-bag-notice hidden></p>
+          <div class="mt-4 hidden border-t pt-4 lg:block" data-coupon-slot="desktop"></div>
+          <dl class="mt-4 space-y-2 border-t pt-4 text-sm" data-totals></dl>
+        </div>
+      </aside>
+
+      <div class="space-y-10 lg:col-start-1 lg:row-start-1">
+        {/* CONTACT */}
+        <fieldset>
+          <legend class="caps mb-4 text-sm font-semibold">Contact</legend>
+          <div class="space-y-4">
+            <div>
+              <label for="co-name" class={label}>Full name</label>
+              <input id="co-name" name="name" class={input} autocomplete="name" required minlength="2" maxlength="80" data-field="customer.name" aria-describedby="co-name-err" />
+              <p id="co-name-err" class={fieldError} data-error-for="customer.name" hidden></p>
+            </div>
+            <div>
+              <label for="co-phone" class={label}>Mobile number</label>
+              <input
+                id="co-phone"
+                name="phone"
+                type="tel"
+                inputmode="numeric"
+                autocomplete="tel"
+                placeholder="01XXXXXXXXX"
+                maxlength="17"
+                required
+                class={input}
+                data-field="customer.phone"
+                aria-describedby="co-phone-help co-phone-err"
+              />
+              <p id="co-phone-help" class="mt-1.5 text-xs text-muted">We'll call this number to confirm your order</p>
+              <p id="co-phone-err" class={fieldError} data-error-for="customer.phone" hidden></p>
+            </div>
+            <div>
+              <label for="co-email" class={label}>Email <span class="font-normal text-muted">(optional)</span></label>
+              <input id="co-email" name="email" type="email" autocomplete="email" maxlength="120" class={input} data-field="customer.email" aria-describedby="co-email-err" />
+              <p id="co-email-err" class={fieldError} data-error-for="customer.email" hidden></p>
+            </div>
+          </div>
+        </fieldset>
+
+        {/* DELIVERY */}
+        <fieldset>
+          <legend class="caps mb-4 text-sm font-semibold">Delivery</legend>
+          <div class="space-y-4">
+            <div>
+              <label for="co-district" class={label}>District</label>
+              <div class="relative">
+                <select id="co-district" name="district" required class={`${input} appearance-none pr-10`} autocomplete="address-level1" data-field="address.district" aria-describedby="co-district-err">
+                  <option value="">Select your district</option>
+                  {DISTRICT_OPTIONS.map((d, i) => (
+                    <>
+                      <option value={d}>{d}</option>
+                      {i === 0 && <option disabled>──────────</option>}
+                    </>
+                  ))}
+                </select>
+                <Icon name="chevron" size={18} class="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2" />
+              </div>
+              <p id="co-district-err" class={fieldError} data-error-for="address.district" hidden></p>
+            </div>
+
+            <fieldset data-dhaka hidden aria-describedby="co-zone-err">
+              <legend class={label}>Where in Dhaka?</legend>
+              <div class="grid gap-2 sm:grid-cols-2">
+                <label class="choice">
+                  <input type="radio" name="zone" value="inside_dhaka" class="peer sr-only" data-field="address.zone" />
+                  <span class="choice-box">
+                    <span class="text-sm font-medium">Dhaka city</span>
+                    <span class="text-xs text-muted tabular-nums">Delivery {money(charge("inside_dhaka"))}</span>
+                  </span>
+                </label>
+                <label class="choice">
+                  <input type="radio" name="zone" value="dhaka_suburb" class="peer sr-only" />
+                  <span class="choice-box">
+                    <span class="text-sm font-medium">Outside the city</span>
+                    <span class="text-xs text-muted">Savar, Keraniganj, Dhamrai… · <span class="tabular-nums">{money(charge("dhaka_suburb"))}</span></span>
+                  </span>
+                </label>
+              </div>
+              <p id="co-zone-err" class={fieldError} data-error-for="address.zone" hidden></p>
+            </fieldset>
+
+            <p class="text-sm" aria-live="polite" data-delivery-line hidden></p>
+
+            <div>
+              <label for="co-full" class={label}>Full address</label>
+              <textarea
+                id="co-full"
+                name="full"
+                rows="3"
+                required
+                minlength="10"
+                maxlength="300"
+                autocomplete="street-address"
+                placeholder="House, road, area, nearby landmark"
+                class={`${input} h-auto py-2.5`}
+                data-field="address.full"
+                aria-describedby="co-full-err"
+              ></textarea>
+              <p id="co-full-err" class={fieldError} data-error-for="address.full" hidden></p>
+            </div>
+            <div class="max-w-48">
+              <label for="co-postal" class={label}>Postal code <span class="font-normal text-muted">(optional)</span></label>
+              <input id="co-postal" name="postalCode" inputmode="numeric" autocomplete="postal-code" maxlength="4" class={input} data-field="address.postalCode" aria-describedby="co-postal-err" />
+              <p id="co-postal-err" class={fieldError} data-error-for="address.postalCode" hidden></p>
+            </div>
+            <div>
+              <label for="co-note" class={label}>Note for delivery <span class="font-normal text-muted">(optional)</span></label>
+              <textarea id="co-note" name="note" rows="2" maxlength="300" class={`${input} h-auto py-2.5`} data-field="address.note" aria-describedby="co-note-err"></textarea>
+              <p id="co-note-err" class={fieldError} data-error-for="address.note" hidden></p>
+            </div>
+          </div>
+        </fieldset>
+
+        {/* PAYMENT */}
+        <fieldset aria-describedby="co-method-err">
+          <legend class="caps mb-4 text-sm font-semibold">Payment</legend>
+          <div class="grid gap-2">
+            {methods.map((m, i) => (
+              <label class="choice">
+                <input type="radio" name="method" value={m} class="peer sr-only" checked={i === 0} data-field={i === 0 ? "payment.method" : undefined} />
+                <span class="choice-box flex-row items-center justify-between gap-3">
+                  <span class="flex flex-col">
+                    <span class="text-sm font-medium">{METHOD_TEXT[m].label}</span>
+                    <span class="text-xs text-muted">{METHOD_TEXT[m].note}</span>
+                  </span>
+                  {LOGOS[m] ? <img src={LOGOS[m]} alt="" class="h-6 w-auto" loading="lazy" /> : <Icon name="truck" size={22} />}
+                </span>
+              </label>
+            ))}
+          </div>
+          <p id="co-method-err" class={fieldError} data-error-for="payment.method" hidden></p>
+        </fieldset>
+      </div>
+
+      {/* Mobile: coupon + compact totals above the button */}
+      <div class="mt-10 lg:hidden">
+        <div class="border-t pt-4" data-coupon-slot="mobile"></div>
+        <dl class="mt-4 space-y-2 border-t pt-4 text-sm" data-totals></dl>
+      </div>
+
+      <div class="mt-8 lg:col-start-1 lg:row-start-2 lg:mt-10">
+        {/* Honeypot: hidden from people and screen readers; bots fill it in. */}
+        <div class="absolute -left-[9999px] h-px w-px overflow-hidden" aria-hidden="true">
+          <label for="co-website">Website</label>
+          <input id="co-website" name="website" tabindex="-1" autocomplete="off" />
+        </div>
+        <div class="mb-4 min-h-0" data-turnstile></div>
+        <div class="mb-4 rounded-sm border-2 border-ink p-3 text-sm" role="alert" data-form-error hidden></div>
+        <button
+          type="submit"
+          class="caps flex h-13 w-full items-center justify-center gap-2 rounded-sm bg-ink text-xs text-bg disabled:cursor-not-allowed disabled:bg-line disabled:text-muted aria-busy:cursor-wait"
+          data-submit
+        >
+          <span class="spinner" aria-hidden="true" hidden data-spinner></span>
+          <span data-submit-text>Place order</span>
+        </button>
+        <p class="mt-3 text-center text-xs text-muted">
+          By placing your order you agree to our <a href="/terms" class="underline underline-offset-2">Terms &amp; conditions</a>.
+          Our team will call you to confirm before we send it.
+        </p>
+      </div>
+
+      {/* Coupon block: moved between the desktop and mobile slots by the script. */}
+      <template data-coupon-template>
+        <div data-coupon>
+          <button type="button" class="flex w-full items-center justify-between text-sm" aria-expanded="false" aria-controls="co-coupon-form" data-coupon-toggle>
+            <span>Have a coupon code?</span>
+            <Icon name="chevron" size={16} class="transition-transform" />
+          </button>
+          <div id="co-coupon-form" class="mt-3" data-coupon-form hidden>
+            <label for="co-coupon" class="sr-only">Coupon code</label>
+            <div class="flex gap-2">
+              <input id="co-coupon" class={`${input} h-11 uppercase`} autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="30" placeholder="Coupon code" aria-describedby="co-coupon-err" data-coupon-input />
+              <button type="button" class="caps h-11 shrink-0 rounded-sm border border-ink px-4 text-xs disabled:opacity-50" data-coupon-apply>Apply</button>
+            </div>
+            <p id="co-coupon-err" class={fieldError} data-error-for="couponCode" hidden></p>
+          </div>
+          <p class="flex items-center justify-between gap-2 text-sm" data-coupon-applied hidden>
+            <span data-coupon-applied-text></span>
+            <button type="button" class="shrink-0 text-xs underline underline-offset-2" data-coupon-remove>Remove</button>
+          </p>
+        </div>
+      </template>
+    </form>
   )}
 </Layout>
+
+<style>
+  @reference "../styles/global.css";
+  /* Radio cards (Dhaka zone, payment method). In a layer so utilities on them still win. */
+  @layer components {
+    .checkout :global(.choice) {
+      display: block;
+      cursor: pointer;
+    }
+    .checkout :global(.choice-box) {
+      display: flex;
+      flex-direction: column;
+      gap: 0.125rem;
+      min-height: 3.5rem;
+      padding: 0.75rem 0.875rem;
+      border: 1px solid var(--color-line);
+      border-radius: var(--radius-sm);
+    }
+    /* Selected: 2px ink border (padding shrinks by 1px so nothing moves). */
+    .checkout :global(.choice input:checked + .choice-box) {
+      border: 2px solid var(--color-ink);
+      padding: calc(0.75rem - 1px) calc(0.875rem - 1px);
+    }
+    .checkout :global(.choice input:focus-visible + .choice-box) {
+      outline: 2px solid var(--color-accent);
+      outline-offset: 2px;
+    }
+    .checkout :global(.field-error)::before {
+      content: "!";
+      display: inline-flex;
+      flex-shrink: 0;
+      align-items: center;
+      justify-content: center;
+      width: 1rem;
+      height: 1rem;
+      border-radius: 9999px;
+      background: var(--color-ink);
+      color: var(--color-bg);
+      font-size: 10px;
+    }
+  }
+  .summary[data-open] {
+    display: block;
+  }
+  [aria-expanded="true"] > span > :global(svg:last-child),
+  [data-coupon-toggle][aria-expanded="true"] > :global(svg) {
+    transform: rotate(180deg);
+  }
+  .spinner {
+    width: 1rem;
+    height: 1rem;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    border-radius: 9999px;
+    animation: spin 0.7s linear infinite;
+  }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+</style>
+
+<script>
+  import "../components/checkout/checkout.ts";
+</script>

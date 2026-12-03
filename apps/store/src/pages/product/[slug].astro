@@ -175,6 +175,7 @@ const sections = product
           currency={product.currency}
           variants={product.variants}
           sizeChartId={product.sizeChart?.id ?? null}
+          image={firstImage ? productImageUrl(firstImage.key, 400) : null}
         />
 
         <ul class="mt-6 space-y-2 text-xs text-muted">

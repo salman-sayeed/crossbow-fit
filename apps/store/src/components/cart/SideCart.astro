@@ -1,0 +1,104 @@
+---
+// Side cart: a modal <dialog> sliding in from the right (full width on phones,
+// 420px from sm). The browser traps focus, closes it on Esc, makes the page
+// behind inert and gives focus back on close; global.css locks page scroll.
+// Opens on: the header bag icon, every "Add to bag" (event "cart:open" via
+// openCart()), and "#bag" in the URL (checkout sends an empty cart to /#bag).
+// Each open re-checks the cart with the server once.
+import CartPanel from "./CartPanel.astro";
+---
+<dialog id="side-cart" class="side-cart" aria-labelledby="side-cart-title">
+  <CartPanel variant="drawer" id="side-cart" />
+</dialog>
+
+<style>
+  .side-cart {
+    margin: 0 0 0 auto;
+    width: 100%;
+    max-width: 100%;
+    height: 100dvh;
+    max-height: none;
+    padding: 0;
+    background: var(--color-bg);
+    color: var(--color-ink);
+    overscroll-behavior: contain;
+  }
+  @media (min-width: 640px) {
+    .side-cart {
+      width: 420px;
+      border-left: 1px solid var(--color-line);
+    }
+  }
+  .side-cart::backdrop {
+    background: color-mix(in srgb, var(--color-ink) 45%, transparent);
+  }
+  .side-cart[open] {
+    animation: side-cart-in 0.25s ease-out;
+  }
+  .side-cart[open]::backdrop {
+    animation: side-cart-fade 0.25s ease-out;
+  }
+  .side-cart :global(.cart-foot) {
+    padding-bottom: max(1rem, env(safe-area-inset-bottom));
+  }
+  @keyframes side-cart-in {
+    from {
+      transform: translateX(100%);
+    }
+  }
+  @keyframes side-cart-fade {
+    from {
+      opacity: 0;
+    }
+  }
+</style>
+
+<script>
+  import { CART_OPEN_EVENT } from "../islands/cart-storage.ts";
+  import type { CartPanel } from "./cart-panel.ts";
+
+  const dialog = document.getElementById("side-cart") as HTMLDialogElement;
+  // The panel code (~2 KB gz) loads on the first open, not on every page view.
+  // Pointing at or focusing the bag icon starts the download early.
+  let panel: Promise<CartPanel> | undefined;
+  const loadPanel = () =>
+    (panel ??= import("./cart-panel.ts").then((m) => m.mountCartPanel(dialog.querySelector<HTMLElement>("[data-cart-panel]")!)));
+  const links = document.querySelectorAll<HTMLAnchorElement>("[data-cart-link]");
+  // On /cart the page itself is the bag: the icon just stays a link.
+  const onCartPage = !!document.querySelector('[data-cart-panel][data-variant="page"]');
+  const sync = () => links.forEach((a) => a.setAttribute("aria-expanded", String(dialog.open)));
+
+  async function open() {
+    if (onCartPage) return;
+    const p = await loadPanel();
+    p.render();
+    if (!dialog.open) dialog.showModal();
+    sync();
+    p.validate();
+  }
+
+  window.addEventListener(CART_OPEN_EVENT, open);
+  if (!onCartPage) {
+    links.forEach((a) => {
+      a.setAttribute("aria-haspopup", "dialog");
+      a.setAttribute("aria-controls", "side-cart");
+      a.setAttribute("aria-expanded", "false");
+      a.addEventListener("pointerenter", loadPanel, { once: true });
+      a.addEventListener("focus", loadPanel, { once: true });
+      a.addEventListener("click", (e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; // new tab: the /cart page
+        e.preventDefault();
+        open();
+      });
+    });
+  }
+  dialog.querySelectorAll("[data-cart-close]").forEach((b) => b.addEventListener("click", () => dialog.close()));
+  // Clicks on the backdrop land on the <dialog> itself.
+  dialog.addEventListener("click", (e) => e.target === dialog && dialog.close());
+  dialog.addEventListener("close", sync);
+
+  if (location.hash === "#bag") {
+    history.replaceState(history.state, "", location.pathname + location.search);
+    open();
+  }
+</script>

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { DEFAULT_CURRENCY } from "../constants.ts";
+import { DEFAULT_CURRENCY, DELIVERY_ZONES, type PaymentMethod } from "../constants.ts";
 import { amount, bdPhone, currency } from "./common.ts";
 
 const optionalPhone = z.union([z.literal(""), bdPhone]).default("");
@@ -12,13 +12,30 @@ const displayPhone = z
   .regex(/^(\+?[0-9][0-9 ()-]{5,28})?$/, "Enter a phone number")
   .default("");
 
+/** Default zones: every zone must be in settings.deliveryZones exactly once. */
+export const DEFAULT_DELIVERY_ZONES = [
+  { id: "inside_dhaka", label: "Inside Dhaka city", charge: 70 },
+  { id: "dhaka_suburb", label: "Dhaka sub-area (Savar, Keraniganj, Gazipur, Narayanganj…)", charge: 100 },
+  { id: "outside_dhaka", label: "Outside Dhaka", charge: 130 },
+] as const;
+
+const deliveryZones = z
+  .array(
+    z.object({
+      id: z.enum(DELIVERY_ZONES),
+      label: z.string().trim().min(1).max(80),
+      charge: amount,
+    }),
+  )
+  .refine((zones) => DELIVERY_ZONES.every((id) => zones.filter((z) => z.id === id).length === 1), {
+    message: `List each delivery zone once: ${DELIVERY_ZONES.join(", ")}`,
+  });
+
 /** The single settings document. */
 export const settingsSchema = z.object({
   currency: currency.default(DEFAULT_CURRENCY),
-  deliveryCharge: z.object({
-    insideDhaka: amount,
-    outsideDhaka: amount,
-  }),
+  /** Delivery charge per zone. The server picks the zone from the district. */
+  deliveryZones: deliveryZones.default(DEFAULT_DELIVERY_ZONES.map((z) => ({ ...z }))),
   /** Our numbers customers send bKash/Nagad money to. Empty = method not offered. */
   paymentNumbers: z
     .object({
@@ -75,7 +92,16 @@ export type SettingsPatch = z.infer<typeof settingsPatch>;
  * Used when no settings row exists yet. The store stays closed until an
  * admin saves real settings.
  */
-export const DEFAULT_SETTINGS: Settings = settingsSchema.parse({
-  deliveryCharge: { insideDhaka: 0, outsideDhaka: 0 },
-  storeOpen: false,
-});
+export const DEFAULT_SETTINGS: Settings = settingsSchema.parse({ storeOpen: false });
+
+/**
+ * Payment methods checkout offers: switched on in paymentMethods, and for
+ * bKash/Nagad only when we have a number to receive money on.
+ */
+export function checkoutPaymentMethods(s: Pick<Settings, "paymentMethods" | "paymentNumbers">): PaymentMethod[] {
+  const out: PaymentMethod[] = [];
+  if (s.paymentMethods.cod) out.push("cod");
+  if (s.paymentMethods.bkash && s.paymentNumbers.bkash) out.push("bkash");
+  if (s.paymentMethods.nagad && s.paymentNumbers.nagad) out.push("nagad");
+  return out;
+}
