@@ -44,7 +44,7 @@ const path = Astro.url.pathname;
     <a href="/" class="flex min-w-0 items-center gap-2 md:gap-2.5">
       <picture class="shrink-0">
         <source type="image/webp" srcset="/brand/badge-48.webp 48w, /brand/badge-96.webp 96w" sizes="(min-width: 1280px) 52px, (min-width: 768px) 48px, 38px" />
-        <img src="/brand/badge-96.png" alt="" width="48" height="45" class="badge" decoding="async" />
+        <img src="/brand/badge-96.png" alt="" width="48" height="48" class="badge" decoding="async" />
       </picture>
       <span class="wordmark font-heading font-bold whitespace-nowrap uppercase">Crossbow Fit</span>
     </a>
@@ -77,10 +77,12 @@ const path = Astro.url.pathname;
   }
   /* Badge + wordmark. Fits 360px phones on one line next to the icons; the
      larger sizes start at xl so the 4 nav links still fit at lg (1024px).
-     Badge is 2053×1945, so height = width × 0.947. */
+     The badge files are square (scripts/brand-assets.ts), so the box is always
+     square: set the size once, aspect-ratio keeps height = width. */
   .badge {
     width: 36px;
-    height: 34px;
+    height: auto;
+    aspect-ratio: 1;
   }
   .wordmark {
     font-size: 13px;
@@ -89,7 +91,6 @@ const path = Astro.url.pathname;
   @media (min-width: 375px) {
     .badge {
       width: 38px;
-      height: 36px;
     }
     .wordmark {
       font-size: 14px;
@@ -104,7 +105,6 @@ const path = Astro.url.pathname;
   @media (min-width: 768px) {
     .badge {
       width: 48px;
-      height: 45px;
     }
     .wordmark {
       font-size: 18px;
@@ -114,7 +114,6 @@ const path = Astro.url.pathname;
   @media (min-width: 1024px) {
     .badge {
       width: 46px;
-      height: 44px;
     }
     .wordmark {
       font-size: 17px;
@@ -123,7 +122,6 @@ const path = Astro.url.pathname;
   @media (min-width: 1280px) {
     .badge {
       width: 52px;
-      height: 49px;
     }
     .wordmark {
       font-size: 19px;

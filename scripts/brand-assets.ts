@@ -4,7 +4,7 @@
 //
 // Reads  assets/brand/badge.png (3000×3000, transparent background).
 // Writes into apps/store/public/brand/:
-//   badge-{48,96,240,480}.webp, badge-96.png      trimmed badge (header, general use)
+//   badge-{48,96,240,480}.webp, badge-96.png      trimmed badge on a square canvas (header)
 //   badge-light-{120,240}.webp, badge-light-240.png  black recoloured to footer-text,
 //                                                 red kept, for the dark footer
 //   og-image.png                                  1200×630, badge on white
@@ -49,15 +49,25 @@ function note(path: string) {
 const trimmed = await sharp(SOURCE).trim({ background: clear, threshold: 1 }).png().toBuffer();
 const tmeta = await sharp(trimmed).metadata();
 
-// 2. Badge in web sizes.
+// 2. Badge in web sizes, on a SQUARE transparent canvas (the badge itself is
+// 2053×1945): the header shows it in a square box, so width = height and the
+// browser never has to stretch it. Centred, nothing cropped.
+const square = await (async () => {
+  const w = tmeta.width!, h = tmeta.height!, side = Math.max(w, h);
+  const top = Math.floor((side - h) / 2), left = Math.floor((side - w) / 2);
+  return sharp(trimmed)
+    .extend({ top, bottom: side - h - top, left, right: side - w - left, background: clear })
+    .png()
+    .toBuffer();
+})();
 for (const w of [48, 96, 240, 480]) {
   const file = join(BRAND, `badge-${w}.webp`);
-  await sharp(trimmed).resize({ width: w }).webp({ quality: 85, alphaQuality: 90, effort: 6 }).toFile(file);
+  await sharp(square).resize({ width: w, height: w }).webp({ quality: 85, alphaQuality: 90, effort: 6 }).toFile(file);
   note(file);
 }
 {
   const file = join(BRAND, "badge-96.png");
-  await sharp(trimmed).resize({ width: 96 }).png({ compressionLevel: 9, palette: true }).toFile(file);
+  await sharp(square).resize({ width: 96, height: 96 }).png({ compressionLevel: 9, palette: true }).toFile(file);
   note(file);
 }
 
