@@ -4,7 +4,9 @@
 //
 // Reads  assets/brand/badge.png (3000×3000, transparent background).
 // Writes into apps/store/public/brand/:
-//   badge-{48,96,240,480}.webp, badge-96.png      trimmed badge on a square canvas (header)
+//   badge-square-{48,96,240,480}.webp, badge-square-96.png  trimmed badge on a square
+//                                                 canvas (header). New names, not badge-*: the old
+//                                                 non-square files may still be cached in browsers.
 //   badge-light-{120,240}.webp, badge-light-240.png  black recoloured to footer-text,
 //                                                 red kept, for the dark footer
 //   og-image.png                                  1200×630, badge on white
@@ -61,12 +63,12 @@ const square = await (async () => {
     .toBuffer();
 })();
 for (const w of [48, 96, 240, 480]) {
-  const file = join(BRAND, `badge-${w}.webp`);
+  const file = join(BRAND, `badge-square-${w}.webp`);
   await sharp(square).resize({ width: w, height: w }).webp({ quality: 85, alphaQuality: 90, effort: 6 }).toFile(file);
   note(file);
 }
 {
-  const file = join(BRAND, "badge-96.png");
+  const file = join(BRAND, "badge-square-96.png");
   await sharp(square).resize({ width: 96, height: 96 }).png({ compressionLevel: 9, palette: true }).toFile(file);
   note(file);
 }

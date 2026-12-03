@@ -43,8 +43,8 @@ const path = Astro.url.pathname;
 
     <a href="/" class="flex min-w-0 items-center gap-2 md:gap-2.5">
       <picture class="shrink-0">
-        <source type="image/webp" srcset="/brand/badge-48.webp 48w, /brand/badge-96.webp 96w" sizes="(min-width: 1280px) 52px, (min-width: 768px) 48px, 38px" />
-        <img src="/brand/badge-96.png" alt="" width="48" height="48" class="badge" decoding="async" />
+        <source type="image/webp" srcset="/brand/badge-square-48.webp 48w, /brand/badge-square-96.webp 96w" sizes="(min-width: 1280px) 52px, (min-width: 768px) 48px, 38px" />
+        <img src="/brand/badge-square-96.png" alt="" width="48" height="48" class="badge" decoding="async" />
       </picture>
       <span class="wordmark font-heading font-bold whitespace-nowrap uppercase">Crossbow Fit</span>
     </a>
@@ -83,6 +83,8 @@ const path = Astro.url.pathname;
     width: 36px;
     height: auto;
     aspect-ratio: 1;
+    /* Never stretch: if a non-square file is ever served here, fit it inside. */
+    object-fit: contain;
   }
   .wordmark {
     font-size: 13px;
