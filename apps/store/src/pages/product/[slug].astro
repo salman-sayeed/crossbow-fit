@@ -2,14 +2,14 @@
 import { env } from "cloudflare:workers";
 import { getProductBySlug } from "@crossbow/core/db/store";
 import { formatMoney } from "@crossbow/core/utils/money";
-import Base from "../../layouts/Base.astro";
+import Layout from "../../layouts/Layout.astro";
 import AddToCart from "../../components/islands/AddToCart.tsx";
 
 const product = await getProductBySlug(env.DB, Astro.params.slug ?? "");
 if (!product) Astro.response.status = 404;
 ---
 {product ? (
-  <Base title={`${product.name} · Crossbow Fit`}>
+  <Layout title={product.name} description={product.description.slice(0, 160) || undefined}>
     <h1 class="text-xl font-bold">{product.name}</h1>
     <p>Product page placeholder. Design comes later.</p>
     <p>
@@ -18,10 +18,10 @@ if (!product) Astro.response.status = 404;
     </p>
     {product.description && <p>{product.description}</p>}
     <AddToCart client:visible slug={product.slug} name={product.name} price={product.price} currency={product.currency} variants={product.variants} />
-  </Base>
+  </Layout>
 ) : (
-  <Base title="Not found · Crossbow Fit">
+  <Layout title="Not found" noindex>
     <h1 class="text-xl font-bold">Product not found</h1>
     <p><a href="/">Back to the shop</a></p>
-  </Base>
+  </Layout>
 )}

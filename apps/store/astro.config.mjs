@@ -3,6 +3,7 @@ import { defineConfig } from "astro/config";
 import cloudflare from "@astrojs/cloudflare";
 import tailwindcss from "@tailwindcss/vite";
 import preact from "@astrojs/preact";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 
 /** The store must never import admin-only db functions (see CLAUDE.md). Fails dev and build. */
 const blockAdminDb = {
@@ -16,6 +17,27 @@ const blockAdminDb = {
     return null;
   },
 };
+
+/**
+ * Payment logo files in public/payments/ (footer "We accept"), read at build
+ * time with their aspect ratio so the <img> gets width/height (no layout shift).
+ * @param {string} file
+ */
+function logoSize(file) {
+  const buf = readFileSync(new URL(file, paymentsDir));
+  if (file.endsWith(".png")) return { w: buf.readUInt32BE(16), h: buf.readUInt32BE(20) };
+  const svg = buf.toString("utf8");
+  const vb = /viewBox="\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)/.exec(svg);
+  if (vb) return { w: Number(vb[1]), h: Number(vb[2]) };
+  const w = /\swidth="([\d.]+)/.exec(svg), h = /\sheight="([\d.]+)/.exec(svg);
+  return w && h ? { w: Number(w[1]), h: Number(h[1]) } : { w: 1, h: 1 };
+}
+const paymentsDir = new URL("./public/payments/", import.meta.url);
+const paymentLogos = Object.fromEntries(
+  (existsSync(paymentsDir) ? readdirSync(paymentsDir) : [])
+    .filter((f) => /\.(svg|png)$/.test(f))
+    .map((f) => [f, logoSize(f)]),
+);
 
 export default defineConfig({
   output: "server",
@@ -32,5 +54,6 @@ export default defineConfig({
   }),
   vite: {
     plugins: [blockAdminDb, tailwindcss()],
+    define: { __PAYMENT_LOGOS__: JSON.stringify(paymentLogos) },
   },
 });

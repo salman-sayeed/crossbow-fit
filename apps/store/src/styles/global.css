@@ -8,11 +8,14 @@
 
 /* Design tokens (CLAUDE.md → Design). */
 @theme {
-  --color-bg: #faf8f5;
+  --color-bg: #ffffff;
   --color-ink: #1a1a1a;
   --color-muted: #6b6b6b;
-  --color-line: #e4e0da;
+  --color-line: #e8e8e8;
   --color-accent: #d0002f;
+  --color-footer-bg: #141414;
+  --color-footer-text: #ededed;
+  --color-footer-muted: #9a9a9a;
 
   --font-heading: "Montserrat", ui-sans-serif, system-ui, sans-serif;
   --font-body: "Inter", ui-sans-serif, system-ui, sans-serif;
@@ -37,6 +40,27 @@
   ::after {
     border-color: var(--color-line);
   }
+  /* Keyboard focus: accent ring on everything. */
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+  /* Lock page scroll while the mobile menu is open. */
+  html:has(dialog[open]) {
+    overflow: hidden;
+  }
+}
+
+/* Respect reduced motion everywhere: no animations or transitions. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 /* Headings, nav, labels, wordmark: uppercase Montserrat with wide tracking. */
@@ -45,4 +69,15 @@
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.14em;
+}
+
+/* 40×40 icon button/link (header, search, menu). */
+@utility icon-btn {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: var(--radius-sm);
 }

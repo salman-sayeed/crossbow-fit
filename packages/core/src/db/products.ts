@@ -1,5 +1,6 @@
 import type { Audience, ProductStatus } from "../constants.ts";
 import type { ProductInput } from "../schema/product.ts";
+import { searchTerms } from "../utils/search.ts";
 import { logStatement } from "./activityLogs.ts";
 import { type Actor, type Database, isConstraintError, nowIso, parseJson, placeholders } from "./client.ts";
 
@@ -145,6 +146,56 @@ export async function getProductBySlug(db: Database, slug: string): Promise<Stor
   return toStoreProduct(row, variants.get(row.id) ?? []);
 }
 
+// ---- search ----
+
+export { searchTerms };
+
+/** One search hit: enough for a result row (thumbnail, name, price). */
+export interface SearchResult {
+  slug: string;
+  name: string;
+  price: number;
+  compareAtPrice: number | null;
+  currency: string;
+  image: ProductImage | null;
+}
+
+/**
+ * Active products whose name has a word starting with the longest query word
+ * and contains the other words.
+ * The longest query word is looked up in the product_search_terms index (range
+ * scan); the other words filter that small set. Featured first, then by name.
+ */
+export async function searchActiveProducts(db: Database, query: string, limit = 8): Promise<SearchResult[]> {
+  const words = searchTerms(query).slice(0, 5);
+  if (words.length === 0) return [];
+  const [key, ...rest] = [...words].sort((a, b) => b.length - a.length) as [string, ...string[]];
+  // Other words: anywhere in the name (only checked on the rows the index found).
+  const extra = rest.map(() => "AND lower(p.name) LIKE ? ESCAPE '\\'").join(" ");
+  const like = (w: string) => `%${w.replace(/[\\%_]/g, (c) => "\\" + c)}%`;
+  const { results } = await db
+    .prepare(
+      `SELECT p.slug, p.name, p.price, p.compare_at_price, p.currency, p.images, p.featured
+       FROM product_search_terms t
+       JOIN products p ON p.id = t.product_id
+       JOIN categories c ON c.id = p.category_id
+       WHERE t.term >= ? AND t.term < ? AND p.status = 'active' AND c.active = 1 ${extra}
+       GROUP BY p.id
+       ORDER BY p.featured DESC, p.name
+       LIMIT ?`,
+    )
+    .bind(key, key + "\uffff", ...rest.map(like), Math.min(Math.max(limit, 1), 24))
+    .all<{ slug: string; name: string; price: number; compare_at_price: number | null; currency: string; images: string }>();
+  return results.map((r) => ({
+    slug: r.slug,
+    name: r.name,
+    price: r.price,
+    compareAtPrice: r.compare_at_price,
+    currency: r.currency,
+    image: parseJson<ProductImage[]>(r.images, [])[0] ?? null,
+  }));
+}
+
 // ---- admin ----
 
 export type ProductWriteError = "not_found" | "slug_taken" | "sku_taken" | "category_not_found";
@@ -182,6 +233,12 @@ export async function createProduct(db: Database, input: ProductInput, actor: Ac
           .prepare(`INSERT INTO product_variants (product_id, sku, size, color, stock) VALUES (${productId}, ?, ?, ?, ?)`)
           .bind(input.slug, v.sku, v.size, v.color, v.stock),
       ),
+      db
+        .prepare(
+          `INSERT OR IGNORE INTO product_search_terms (term, product_id)
+           SELECT value, ${productId} FROM json_each(?)`,
+        )
+        .bind(input.slug, JSON.stringify(searchTerms(input.name))),
       logStatement(db, actor, { action: "product.create", target: `product:${input.slug}`, after: input }, at),
     ]);
   } catch (err) {
@@ -213,6 +270,16 @@ export async function updateProduct(db: Database, id: number, input: ProductInpu
 
   const beforeVariants = (await variantsFor(db, [id])).get(id) ?? [];
   const at = nowIso();
+  // Search words only change with the name; skip the writes otherwise.
+  const termStatements =
+    (before as { name?: string }).name === input.name
+      ? []
+      : [
+          db.prepare("DELETE FROM product_search_terms WHERE product_id = ?").bind(id),
+          db
+            .prepare("INSERT OR IGNORE INTO product_search_terms (term, product_id) SELECT value, ? FROM json_each(?)")
+            .bind(id, JSON.stringify(searchTerms(input.name))),
+        ];
   try {
     await db.batch([
       db
@@ -234,6 +301,7 @@ export async function updateProduct(db: Database, id: number, input: ProductInpu
           )
           .bind(id, v.sku, v.size, v.color, v.stock),
       ),
+      ...termStatements,
       logStatement(
         db,
         actor,

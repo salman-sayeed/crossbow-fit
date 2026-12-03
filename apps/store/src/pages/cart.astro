@@ -1,9 +1,9 @@
 ---
-import Base from "../layouts/Base.astro";
+import Layout from "../layouts/Layout.astro";
 import CartView from "../components/islands/CartView.tsx";
 ---
-<Base title="Cart · Crossbow Fit">
+<Layout title="Cart" noindex>
   <h1 class="text-xl font-bold">Cart</h1>
   <p>Cart placeholder. Design comes later.</p>
   <CartView client:load />
-</Base>
+</Layout>

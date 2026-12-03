@@ -5,6 +5,7 @@
 //
 // Refuses --remote on purpose: this must never touch the real store.
 
+import { searchTerms } from "../packages/core/src/utils/search.ts";
 import { categoryInput, productInput, settingsSchema } from "../packages/core/src/schema/index.ts";
 import { describe, exec, lit, targetFromArgs } from "./lib/d1.ts";
 
@@ -94,8 +95,14 @@ const settings = settingsSchema.parse({
   deliveryCharge: { insideDhaka: 70, outsideDhaka: 130 },
   paymentNumbers: { bkash: "01700000000", nagad: "01800000000" },
   storeOpen: true,
-  announcement: "Dev store: sample data",
-  contact: { phone: "01700000000" },
+  announcements: ["Cash on delivery all over Bangladesh"],
+  contact: {
+    phone: "+880 1895 681526",
+    email: "getcrossbow@gmail.com",
+    address: "West Kafrul, Agargaon, Dhaka 1207",
+    mapUrl: "https://maps.app.goo.gl/9oka1ZL5PWhXBoD9A",
+  },
+  paymentMethods: { cod: true, bkash: true, nagad: true, bank: false, card: false },
   blockedPhones: [],
 });
 
@@ -127,6 +134,10 @@ for (const { categorySlug, product: p } of products) {
        ON CONFLICT (sku) DO NOTHING`,
     );
   }
+  statements.push(
+    `INSERT OR IGNORE INTO product_search_terms (term, product_id)
+     SELECT value, (SELECT id FROM products WHERE slug = ${lit(p.slug)}) FROM json_each(${lit(JSON.stringify(searchTerms(p.name)))})`,
+  );
 }
 
 statements.push(

@@ -15,8 +15,7 @@ export interface CartLine {
   currency: string;
 }
 
-const KEY = "cbf_cart_v1";
-const EVENT = "cbf:cart";
+import { CART_EVENT as EVENT, CART_KEY as KEY } from "./cart-storage.ts";
 
 export function readCart(): CartLine[] {
   try {

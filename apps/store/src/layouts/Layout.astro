@@ -1,0 +1,78 @@
+---
+// Shared store layout: <head> meta, announcement bar, header, <main>, footer.
+// Settings are read once per request (lib/settings.ts) and only the parts each
+// component needs are passed down.
+import "../styles/global.css";
+// The two font files almost every page uses. Same files the CSS imports, so
+// Vite gives them the same hashed URL and the preload is reused.
+import interRegular from "@fontsource/inter/files/inter-latin-400-normal.woff2?url";
+import montserratBold from "@fontsource/montserrat/files/montserrat-latin-700-normal.woff2?url";
+import AnnouncementBar from "../components/layout/AnnouncementBar.astro";
+import Footer from "../components/layout/Footer.astro";
+import Header from "../components/layout/Header.astro";
+import { requestSettings } from "../lib/settings.ts";
+
+interface Props {
+  /** Page title without the brand; " · Crossbow Fit" is added. Omit on the home page. */
+  title?: string;
+  description?: string;
+  /** Open Graph image path or URL, e.g. a product photo. Defaults to the badge. */
+  image?: string;
+  /** Keep this page out of search engines (search results, cart, checkout…). */
+  noindex?: boolean;
+}
+
+const SITE_NAME = "Crossbow Fit";
+const DEFAULT_IMAGE = "/brand/og-image.png";
+const {
+  title,
+  description = "Retro-inspired clothing, made in Bangladesh. Cash on delivery all over Bangladesh.",
+  image = DEFAULT_IMAGE,
+  noindex = false,
+} = Astro.props;
+
+const settings = await requestSettings(Astro.request);
+const fullTitle = title ? `${title} · ${SITE_NAME}` : SITE_NAME;
+const canonical = new URL(Astro.url.pathname, Astro.url).href;
+const imageUrl = new URL(image, Astro.url).href; // Open Graph needs absolute URLs
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{fullTitle}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={canonical} />
+    {noindex && <meta name="robots" content="noindex" />}
+    <meta name="theme-color" content="#ffffff" />
+    <link rel="preload" href={interRegular} as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href={montserratBold} as="font" type="font/woff2" crossorigin />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32" />
+    <link rel="icon" href="/icon-512.png" type="image/png" sizes="512x512" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content={SITE_NAME} />
+    <meta property="og:title" content={fullTitle} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:image" content={imageUrl} />
+    {image === DEFAULT_IMAGE && <meta property="og:image:width" content="1200" />}
+    {image === DEFAULT_IMAGE && <meta property="og:image:height" content="630" />}
+    {image === DEFAULT_IMAGE && <meta property="og:image:alt" content="Crossbow Fit badge" />}
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={fullTitle} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={imageUrl} />
+  </head>
+  <body class="flex min-h-dvh flex-col">
+    <a href="#main" class="sr-only z-50 bg-ink px-4 py-2 text-bg focus:not-sr-only focus:fixed focus:top-2 focus:left-2">Skip to content</a>
+    <AnnouncementBar messages={settings.announcements} />
+    <Header contact={settings.contact} />
+    <main id="main" class="mx-auto w-full max-w-7xl flex-1 px-4 py-8 md:px-6">
+      <slot />
+    </main>
+    <Footer settings={settings} />
+  </body>
+</html>

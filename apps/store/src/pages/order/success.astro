@@ -1,13 +1,13 @@
 ---
 import { normalizeOrderNo } from "@crossbow/core/utils/orderNo";
-import Base from "../../layouts/Base.astro";
+import Layout from "../../layouts/Layout.astro";
 // Only echoes a valid-looking order number back; no order data without the phone number.
 const orderNo = normalizeOrderNo(Astro.url.searchParams.get("no"));
 ---
-<Base title="Order placed · Crossbow Fit">
+<Layout title="Order placed" noindex>
   <h1 class="text-xl font-bold">Thank you!</h1>
   <p>Order success placeholder. Design comes later.</p>
   {orderNo && <p>Your order number is <strong>{orderNo}</strong>. Please save it.</p>}
   <p>We will call you soon to confirm your order.</p>
   <p><a href="/track">Track your order</a> with this number and your phone number.</p>
-</Base>
+</Layout>

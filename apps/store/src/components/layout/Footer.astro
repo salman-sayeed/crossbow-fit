@@ -1,0 +1,219 @@
+---
+// Dark footer. Every contact/social/payment value comes from settings; empty
+// ones are hidden. Mobile: column 1 stays open, the link columns become
+// <details> accordions (no JS); from md they are plain columns.
+import type { PublicSettings } from "@crossbow/core/db/store";
+import { telHref, whatsappHref } from "../../lib/contact.ts";
+import BrandIcon, { type BrandName } from "./BrandIcon.astro";
+import Icon from "./Icon.astro";
+import { SHOP_LINKS } from "./nav.ts";
+interface Props {
+  settings: Pick<PublicSettings, "contact" | "socials" | "paymentMethods">;
+}
+const { contact, socials, paymentMethods } = Astro.props.settings;
+
+const social: { name: BrandName; label: string; href: string }[] = [
+  { name: "facebook" as const, label: "Crossbow Fit on Facebook", href: socials.facebook },
+  { name: "instagram" as const, label: "Crossbow Fit on Instagram", href: socials.instagram },
+  { name: "whatsapp" as const, label: "Chat with us on WhatsApp", href: whatsappHref(contact.whatsapp) },
+  { name: "tiktok" as const, label: "Crossbow Fit on TikTok", href: socials.tiktok },
+].filter((s) => s.href);
+
+const columns = [
+  { title: "Shop by", links: SHOP_LINKS },
+  {
+    title: "The brand",
+    links: [
+      { href: "/about", label: "About us" },
+      { href: "/contact", label: "Contact us" },
+      { href: "/faq", label: "FAQ" },
+      { href: "/track", label: "Order tracking" },
+      { href: "/shipping-delivery", label: "Shipping & delivery" },
+      { href: "/returns-exchange", label: "Returns & exchange" },
+      { href: "/terms", label: "Terms & conditions" },
+      { href: "/privacy", label: "Privacy policy" },
+    ],
+  },
+];
+
+// Logo files in public/payments/ (listed at build time); text badge if missing.
+const LOGO_HEIGHT = 16;
+const logo = (name: string) => {
+  const file = ["svg", "png"].map((ext) => `${name}.${ext}`).find((f) => f in __PAYMENT_LOGOS__);
+  if (!file) return null;
+  const { w, h } = __PAYMENT_LOGOS__[file]!;
+  return { src: `/payments/${file}`, width: Math.round((w / h) * LOGO_HEIGHT) };
+};
+type Logo = NonNullable<ReturnType<typeof logo>>;
+type Badge = { kind: "cod" } | ({ kind: "logo"; alt: string } & Logo) | { kind: "text"; text: string };
+const badges: Badge[] = [];
+if (paymentMethods.cod) badges.push({ kind: "cod" });
+for (const [key, label] of [["bkash", "bKash"], ["nagad", "Nagad"]] as const) {
+  if (!paymentMethods[key]) continue;
+  const l = logo(key);
+  badges.push(l ? { kind: "logo", alt: label, ...l } : { kind: "text", text: label });
+}
+if (paymentMethods.bank) {
+  const l = logo("bank");
+  badges.push(l ? { kind: "logo", alt: "Bank transfer", ...l } : { kind: "text", text: "Bank transfer" });
+}
+if (paymentMethods.card) {
+  const cards = [["visa", "Visa"], ["mastercard", "Mastercard"]].flatMap(([key, alt]) => {
+    const l = logo(key!);
+    return l ? [{ kind: "logo" as const, alt: alt!, ...l }] : [];
+  });
+  badges.push(...(cards.length ? cards : [{ kind: "text" as const, text: "Card" }]));
+}
+const year = new Date().getFullYear();
+const linkClass = "text-footer-text/85 hover:text-footer-text hover:underline underline-offset-4";
+---
+<footer class="bg-footer-bg text-footer-text">
+  <div class="mx-auto grid max-w-7xl gap-8 px-5 pt-12 pb-8 md:grid-cols-[1.5fr_1fr_1fr] md:gap-12 md:px-6 md:pt-16">
+    <!-- Column 1: always open -->
+    <div class="flex flex-col items-start gap-5">
+      <a href="/" aria-label="Crossbow Fit home">
+        <picture>
+          <source type="image/webp" srcset="/brand/badge-light-120.webp 120w, /brand/badge-light-240.webp 240w" sizes="120px" />
+          <img src="/brand/badge-light-240.png" alt="Crossbow Fit, established 2026" width="120" height="114" loading="lazy" decoding="async" />
+        </picture>
+      </a>
+      <p class="max-w-xs text-sm text-footer-muted">Retro-inspired clothing, made in Bangladesh.</p>
+
+      {social.length > 0 && (
+        <ul class="flex gap-3" aria-label="Social media">
+          {social.map((s) => (
+            <li>
+              <a href={s.href} target="_blank" rel="noopener" aria-label={s.label} class={`social social-${s.name}`}>
+                <BrandIcon name={s.name} size={16} />
+              </a>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <ul class="grid gap-3 text-sm">
+        {contact.address && (
+          <li>
+            {contact.mapUrl ? (
+              <a href={contact.mapUrl} target="_blank" rel="noopener" class={`flex gap-3 ${linkClass}`}>
+                <Icon name="pin" size={18} class="mt-0.5 shrink-0 text-footer-muted" />
+                <span>{contact.address}</span>
+              </a>
+            ) : (
+              <span class="flex gap-3"><Icon name="pin" size={18} class="mt-0.5 shrink-0 text-footer-muted" /><span>{contact.address}</span></span>
+            )}
+          </li>
+        )}
+        {contact.email && (
+          <li>
+            <a href={`mailto:${contact.email}`} class={`flex gap-3 ${linkClass}`}>
+              <Icon name="mail" size={18} class="mt-0.5 shrink-0 text-footer-muted" />
+              <span class="break-all">{contact.email}</span>
+            </a>
+          </li>
+        )}
+        {telHref(contact.phone) && (
+          <li>
+            <a href={telHref(contact.phone)} class={`flex gap-3 ${linkClass}`}>
+              <Icon name="phone" size={18} class="mt-0.5 shrink-0 text-footer-muted" />
+              <span class="tabular-nums">{contact.phone}</span>
+            </a>
+          </li>
+        )}
+      </ul>
+    </div>
+
+    <!-- Columns 2 and 3: accordions on mobile, plain columns from md -->
+    {columns.map((col) => (
+      <div>
+        <details class="group border-b border-footer-text/15 md:hidden">
+          <summary class="caps flex min-h-12 cursor-pointer list-none items-center justify-between text-xs font-semibold [&::-webkit-details-marker]:hidden">
+            {col.title}
+            <Icon name="chevron" size={18} class="text-footer-muted transition-transform group-open:rotate-180" />
+          </summary>
+          <ul class="grid gap-3 pb-5 text-sm">
+            {col.links.map((l) => <li><a href={l.href} class={linkClass}>{l.label}</a></li>)}
+          </ul>
+        </details>
+        <div class="hidden md:block">
+          <h2 class="caps mb-5 text-xs font-semibold">{col.title}</h2>
+          <ul class="grid gap-3 text-sm">
+            {col.links.map((l) => <li><a href={l.href} class={linkClass}>{l.label}</a></li>)}
+          </ul>
+        </div>
+      </div>
+    ))}
+  </div>
+
+  <div class="border-t border-footer-text/15">
+    <div class="mx-auto flex max-w-7xl flex-col items-center gap-5 px-5 py-6 text-xs text-footer-muted md:px-6">
+      {badges.length > 0 && (
+        <div class="flex flex-col items-center gap-3 md:flex-row md:self-start">
+          <span class="caps text-[11px] font-semibold">We accept</span>
+          <ul class="flex flex-wrap items-center justify-center gap-2" aria-label="Payment methods">
+            {badges.map((b) => (
+              <li class="flex h-6 items-center gap-1 rounded-sm bg-bg px-1.5 text-ink">
+                {b.kind === "cod" && (
+                  <>
+                    <Icon name="truck" size={16} />
+                    <span class="font-heading text-[10px] font-bold tracking-wider">COD</span>
+                    <span class="sr-only">(Cash on delivery)</span>
+                  </>
+                )}
+                {b.kind === "logo" && <img src={b.src} alt={b.alt} width={b.width} height={LOGO_HEIGHT} class="h-4 w-auto" loading="lazy" decoding="async" />}
+                {b.kind === "text" && <span class="font-heading text-[10px] font-bold tracking-wider whitespace-nowrap uppercase">{b.text}</span>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <div class="flex w-full flex-col items-center gap-2 text-center md:flex-row md:justify-between md:text-left">
+        <p>© {year} Crossbow Fit. All rights reserved.</p>
+        <p>
+          Handcrafted by{" "}
+          <a href="https://github.com/salman-sayeed" target="_blank" rel="noopener" class="font-heading font-bold tracking-wide text-footer-muted transition-colors hover:text-footer-text">&lt;/ SALMAN&gt;</a>
+        </p>
+      </div>
+    </div>
+  </div>
+</footer>
+
+<style>
+  .social {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: 9999px;
+    border: 1px solid var(--color-footer-muted);
+    color: var(--color-footer-text);
+    transition:
+      background-color 0.2s ease,
+      border-color 0.2s ease,
+      color 0.2s ease;
+  }
+  .social:hover,
+  .social:focus-visible {
+    background: var(--brand);
+    border-color: var(--brand);
+    color: #fff;
+  }
+  /* Brand colours (only used here, on hover). */
+  .social-facebook {
+    --brand: #1877f2;
+  }
+  .social-instagram {
+    --brand: #e4405f;
+  }
+  .social-whatsapp {
+    --brand: #25d366;
+  }
+  .social-tiktok {
+    --brand: #000;
+  }
+  .social-tiktok:hover,
+  .social-tiktok:focus-visible {
+    border-color: #fff;
+  }
+</style>

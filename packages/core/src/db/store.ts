@@ -5,7 +5,14 @@
  * The store app's astro.config blocks imports of "@crossbow/core/db/admin".
  */
 export { type Database, getDb, pingDb } from "./client.ts";
-export { listActiveProducts, getProductBySlug, type StoreProduct, type ListProductsOptions } from "./products.ts";
+export {
+  listActiveProducts,
+  getProductBySlug,
+  searchActiveProducts,
+  type StoreProduct,
+  type ListProductsOptions,
+  type SearchResult,
+} from "./products.ts";
 export { listCategories, type Category } from "./categories.ts";
 export {
   createOrder,

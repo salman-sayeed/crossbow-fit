@@ -1,0 +1,142 @@
+---
+// Search bar that slides down under the header. Opened by [data-search-open]
+// (the header search link, which goes to /search without JavaScript).
+import Icon from "./Icon.astro";
+---
+<div id="search-panel" class="search-panel absolute inset-x-0 top-full border-b bg-bg" hidden>
+  <form action="/search" method="get" role="search" class="mx-auto flex max-w-3xl items-center gap-2 px-4 py-3">
+    <Icon name="search" size={20} class="shrink-0 text-muted" />
+    <label for="search-input" class="sr-only">Search products</label>
+    <input
+      id="search-input"
+      name="q"
+      type="search"
+      required
+      minlength="2"
+      maxlength="80"
+      autocomplete="off"
+      enterkeyhint="search"
+      placeholder="Search products"
+      class="min-w-0 flex-1 bg-transparent py-2 text-base outline-none placeholder:text-muted"
+    />
+    <button type="button" class="icon-btn shrink-0" data-search-close aria-label="Close search">
+      <Icon name="close" size={20} />
+    </button>
+  </form>
+  <div class="mx-auto max-w-3xl px-4">
+    <p id="search-status" class="pb-3 text-sm text-muted empty:hidden" aria-live="polite"></p>
+    <ul id="search-results" class="-mt-1 pb-3 empty:hidden"></ul>
+  </div>
+</div>
+
+<style>
+  .search-panel:not([hidden]) {
+    animation: search-down 0.2s ease-out;
+  }
+  @keyframes search-down {
+    from {
+      opacity: 0;
+      transform: translateY(-8px);
+    }
+  }
+  /* We have our own close button; hide the browser's clear "×". */
+  .search-panel input::-webkit-search-cancel-button {
+    appearance: none;
+  }
+  /* Search input draws its own focus line instead of a ring. */
+  .search-panel form:has(input:focus-visible) {
+    box-shadow: inset 0 -1px 0 var(--color-ink);
+  }
+</style>
+
+<script>
+  const panel = document.getElementById("search-panel")!;
+  const input = document.getElementById("search-input") as HTMLInputElement;
+  const list = document.getElementById("search-results")!;
+  const status = document.getElementById("search-status")!;
+  const openers = document.querySelectorAll<HTMLElement>("[data-search-open]");
+  let opener: HTMLElement | null = null;
+  let timer = 0;
+  let pending: AbortController | null = null;
+
+  type Result = { url: string; name: string; price: string; image: string | null };
+
+  function setOpen(open: boolean, from?: HTMLElement) {
+    panel.hidden = !open;
+    for (const o of openers) o.setAttribute("aria-expanded", String(open));
+    if (open) {
+      opener = from ?? null;
+      input.focus();
+    } else {
+      pending?.abort();
+      opener?.focus();
+    }
+  }
+
+  function show(results: Result[], query: string) {
+    list.replaceChildren(
+      ...results.map((r) => {
+        const li = document.createElement("li");
+        const a = document.createElement("a");
+        a.href = r.url;
+        a.className = "flex items-center gap-3 py-2 hover:underline";
+        const thumb = document.createElement(r.image ? "img" : "span");
+        thumb.className = "size-12 shrink-0 rounded-sm border bg-line/40 object-cover";
+        if (r.image) Object.assign(thumb, { src: r.image, alt: "", width: 48, height: 48, loading: "lazy" });
+        const name = document.createElement("span");
+        name.className = "min-w-0 flex-1 truncate text-sm";
+        name.textContent = r.name;
+        const price = document.createElement("span");
+        price.className = "text-sm tabular-nums";
+        price.textContent = r.price;
+        a.appendChild(thumb);
+        a.appendChild(name);
+        a.appendChild(price);
+        li.appendChild(a);
+        return li;
+      }),
+    );
+    status.textContent = results.length
+      ? `${results.length} result${results.length === 1 ? "" : "s"}. Press Enter to see all.`
+      : `No products found for "${query}".`;
+  }
+
+  async function search(query: string) {
+    pending?.abort();
+    pending = new AbortController();
+    try {
+      const res = await fetch(`/api/search?q=${encodeURIComponent(query)}`, { signal: pending.signal });
+      if (res.status === 429) {
+        status.textContent = "Too many searches. Please wait a moment.";
+        return;
+      }
+      const body = (await res.json()) as { results?: Result[] };
+      show(body.results ?? [], query);
+    } catch (err) {
+      if ((err as Error).name !== "AbortError") status.textContent = "Search isn't working right now. Press Enter to try again.";
+    }
+  }
+
+  input.addEventListener("input", () => {
+    clearTimeout(timer);
+    const query = input.value.trim();
+    if (query.length < 2) {
+      pending?.abort();
+      list.replaceChildren();
+      status.textContent = "";
+      return;
+    }
+    timer = window.setTimeout(() => search(query), 250);
+  });
+
+  for (const o of openers) {
+    o.addEventListener("click", (e) => {
+      e.preventDefault();
+      setOpen(panel.hasAttribute("hidden"), o);
+    });
+  }
+  panel.querySelector("[data-search-close]")!.addEventListener("click", () => setOpen(false));
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !panel.hasAttribute("hidden")) setOpen(false);
+  });
+</script>
