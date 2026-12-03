@@ -3,7 +3,8 @@
 // product page; the two action links open the QuickBuy modal once its script
 // is on the page (step 3) and fall back to the product page without JS.
 import type { ListedProduct } from "@crossbow/core/db/store";
-import { discountPercent, formatMoney } from "@crossbow/core/utils/money";
+import { formatMoney } from "@crossbow/core/utils/money";
+import { productBadges } from "../lib/badges";
 import { productImageSrcset, productImageUrl } from "../lib/images";
 import Icon from "./layout/Icon.astro";
 
@@ -15,8 +16,7 @@ interface Props {
 const { product: p, index = 99 } = Astro.props;
 
 const href = `/product/${p.slug}`;
-const off = p.soldOut ? 0 : discountPercent(p.price, p.compareAtPrice);
-const status = p.soldOut ? "sold-out" : p.isHot ? "hot" : p.isNew ? "new" : null;
+const { off, status } = productBadges(p);
 // What the QuickBuy modal needs (components/QuickBuy.astro reads it). Prices
 // are formatted here so the browser script doesn't need a formatter.
 const quickBuy = p.soldOut
@@ -137,10 +137,3 @@ const sizes = "(min-width: 1024px) 25vw, (min-width: 768px) 33vw, 50vw";
     </div>
   </div>
 </article>
-
-<style>
-  @reference "../styles/global.css";
-  .badge {
-    @apply caps rounded-sm px-1.5 py-0.5 text-[10px] leading-4 tracking-[0.08em];
-  }
-</style>

@@ -15,9 +15,13 @@ import { requestSettings } from "../lib/settings.ts";
 interface Props {
   /** Page title without the brand; " · Crossbow Fit" is added. Omit on the home page. */
   title?: string;
+  /** The whole <title>, used as written (e.g. product pages: "Retro Polo | Crossbow Fit"). Wins over title. */
+  fullTitle?: string;
   description?: string;
   /** Open Graph image path or URL, e.g. a product photo. Defaults to the badge. */
   image?: string;
+  /** Alt text for a custom Open Graph image. */
+  imageAlt?: string;
   /** Keep this page out of search engines (search results, cart, checkout…). */
   noindex?: boolean;
   /** Canonical path + query, e.g. "/men?page=2". Defaults to the path without a query. */
@@ -28,14 +32,16 @@ const SITE_NAME = "Crossbow Fit";
 const DEFAULT_IMAGE = "/brand/og-image.png";
 const {
   title,
+  fullTitle: exactTitle,
   description = "Retro-inspired clothing, made in Bangladesh. Cash on delivery all over Bangladesh.",
   image = DEFAULT_IMAGE,
+  imageAlt,
   noindex = false,
   canonical: canonicalPath,
 } = Astro.props;
 
 const settings = await requestSettings(Astro.request);
-const fullTitle = title ? `${title} · ${SITE_NAME}` : SITE_NAME;
+const fullTitle = exactTitle ?? (title ? `${title} · ${SITE_NAME}` : SITE_NAME);
 const canonical = new URL(canonicalPath ?? Astro.url.pathname, Astro.url).href;
 const imageUrl = new URL(image, Astro.url).href; // Open Graph needs absolute URLs
 ---
@@ -64,6 +70,7 @@ const imageUrl = new URL(image, Astro.url).href; // Open Graph needs absolute UR
     {image === DEFAULT_IMAGE && <meta property="og:image:width" content="1200" />}
     {image === DEFAULT_IMAGE && <meta property="og:image:height" content="630" />}
     {image === DEFAULT_IMAGE && <meta property="og:image:alt" content="Crossbow Fit badge" />}
+    {image !== DEFAULT_IMAGE && imageAlt && <meta property="og:image:alt" content={imageAlt} />}
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content={fullTitle} />
     <meta name="twitter:description" content={description} />

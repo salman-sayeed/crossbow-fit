@@ -25,6 +25,17 @@ export const productInput = z
     slug,
     name: z.string().trim().min(1).max(120),
     description: z.string().trim().max(5_000).default(""),
+    fabricCare: z.string().trim().max(2_000).default(""),
+    /** Products with the same groupKey are colour siblings (each colour is its own product). */
+    groupKey: slug.max(60).nullable().default(null),
+    colorName: z.string().trim().min(1).max(30).nullable().default(null),
+    colorHex: z
+      .string()
+      .trim()
+      .toUpperCase()
+      .regex(/^#[0-9A-F]{6}$/, "Colour: #RRGGBB")
+      .nullable()
+      .default(null),
     audience: z.enum(AUDIENCES),
     categoryId: id,
     price: amount.min(1),

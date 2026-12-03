@@ -1,0 +1,210 @@
+---
+// Product page: sizes, quantity, BUY NOW / ADD TO BAG, and the mobile bottom
+// bar. Vanilla script, no island. Cart lines go to localStorage through
+// islands/cart.ts (which fires "cart:updated"); the server re-prices at checkout.
+// Needs <SizeChartModal /> (size chart link) and <QuickBuy /> (its toast) on the page.
+import type { ListedVariant } from "@crossbow/core/db/store";
+import { formatMoney } from "@crossbow/core/utils/money";
+import Icon from "../layout/Icon.astro";
+
+interface Props {
+  slug: string;
+  name: string;
+  price: number;
+  currency: string;
+  variants: ListedVariant[];
+  sizeChartId: number | null;
+}
+const { slug, name, price, currency, variants, sizeChartId } = Astro.props;
+
+const inStock = variants.some((v) => v.maxQty > 0);
+// Colours are separate products, so a product's variants are normally sizes of one
+// colour. Older products may still mix colours: then each option says both.
+const mixedColors = new Set(variants.map((v) => v.color)).size > 1;
+const label = (v: ListedVariant) => (mixedColors ? [v.color, v.size].filter(Boolean).join(" ") : v.size) || v.sku;
+// One variant (or none with a size): no size row, buttons work straight away.
+const choose = variants.length > 1;
+const only = !choose && inStock ? variants[0] : undefined;
+const priceText = formatMoney(price, currency);
+const data = JSON.stringify({ slug, name, price, currency, variants });
+---
+<div data-buy={data}>
+  {choose && (
+    <div class="mt-6 scroll-mt-24" data-sizes>
+      <div class="mb-2 flex items-baseline justify-between gap-4">
+        <span class="caps text-[11px] leading-5" id="pp-size-label">Size<span class="font-normal normal-case tracking-normal text-muted" data-size-name></span></span>
+        {sizeChartId && (
+          <button type="button" class="text-xs leading-5 underline underline-offset-2 hover:text-muted" data-size-chart={sizeChartId}>Size chart</button>
+        )}
+      </div>
+      <div class="flex flex-wrap gap-2" role="radiogroup" aria-labelledby="pp-size-label">
+        {variants.map((v) => (
+          <label>
+            <input type="radio" name="size" value={v.sku} class="peer sr-only" disabled={v.maxQty < 1} data-max={v.maxQty} data-label={label(v)} />
+            <span class="flex h-10 min-w-12 cursor-pointer items-center justify-center rounded-sm border px-3 text-sm hover:border-ink peer-checked:border-ink peer-checked:bg-ink peer-checked:text-bg peer-disabled:cursor-not-allowed peer-disabled:bg-line/40 peer-disabled:text-muted peer-disabled:line-through peer-disabled:hover:border-line peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent">
+              {label(v)}{v.maxQty < 1 && <span class="sr-only"> (sold out)</span>}
+            </span>
+          </label>
+        ))}
+      </div>
+      <p class="mt-2 min-h-5 text-sm text-accent" aria-live="polite" data-size-msg></p>
+    </div>
+  )}
+
+  {inStock && (
+    <div class:list={[choose ? "mt-2" : "mt-6"]}>
+      <span class="caps mb-2 block text-[11px]" id="pp-qty-label">Quantity</span>
+      <div class="inline-flex items-center rounded-sm border" role="group" aria-labelledby="pp-qty-label">
+        <button type="button" class="flex size-10 items-center justify-center text-lg disabled:text-line" data-dec aria-label="Decrease quantity" disabled>−</button>
+        <output class="w-10 text-center tabular-nums" data-qty aria-live="polite">1</output>
+        <button type="button" class="flex size-10 items-center justify-center text-lg disabled:text-line" data-inc aria-label="Increase quantity" disabled={!only || only.maxQty < 2}>+</button>
+      </div>
+    </div>
+  )}
+
+  <div class="mt-6 space-y-2" data-actions>
+    {inStock ? (
+      <>
+        <button
+          type="button"
+          class="caps flex h-12 w-full items-center justify-center gap-2 rounded-sm bg-ink text-xs text-bg aria-disabled:bg-ink/40"
+          data-act="buy"
+          aria-disabled={choose ? "true" : undefined}
+        >
+          <Icon name="bolt" size={18} />Buy now
+        </button>
+        <button
+          type="button"
+          class="caps flex h-12 w-full items-center justify-center gap-2 rounded-sm border border-ink text-xs text-ink aria-disabled:border-ink/40 aria-disabled:text-ink/50"
+          data-act="add"
+          aria-disabled={choose ? "true" : undefined}
+        >
+          <Icon name="bag-plus" size={18} />Add to bag
+        </button>
+      </>
+    ) : (
+      <button type="button" disabled class="caps h-12 w-full cursor-not-allowed rounded-sm bg-line text-xs text-muted">Sold out</button>
+    )}
+  </div>
+
+  {inStock && (
+    <div
+      class="pp-bar fixed inset-x-0 bottom-0 z-30 flex items-center justify-between gap-4 border-t bg-bg px-4 pt-3 md:hidden"
+      data-bar
+      hidden
+    >
+      <p class="text-lg font-bold tabular-nums">{priceText}</p>
+      <button type="button" class="caps flex h-11 items-center justify-center gap-2 rounded-sm bg-ink px-6 text-xs text-bg" data-act="buy">
+        <Icon name="bolt" size={16} />Buy now
+      </button>
+    </div>
+  )}
+</div>
+
+<style>
+  @reference "../../styles/global.css";
+  .pp-bar {
+    padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+  }
+  /* While the bar shows: keep the footer and the toast clear of it. */
+  @media (max-width: 767px) {
+    :global(body:has([data-bar]:not([hidden])) > footer) {
+      padding-bottom: calc(4.5rem + env(safe-area-inset-bottom));
+    }
+    :global(body:has([data-bar]:not([hidden])) [data-toast]) {
+      bottom: calc(5rem + env(safe-area-inset-bottom));
+    }
+  }
+</style>
+
+<script>
+  import { addToCart } from "../islands/cart.ts";
+
+  type Variant = { sku: string; size: string; color: string; maxQty: number };
+  type Product = { slug: string; name: string; price: number; currency: string; variants: Variant[] };
+
+  const root = document.querySelector<HTMLElement>("[data-buy]");
+  if (root) {
+    const p = JSON.parse(root.dataset.buy!) as Product;
+    const $ = <T extends Element = HTMLElement>(s: string) => root.querySelector<T>(s);
+    const sizes = $("[data-sizes]");
+    const msg = $("[data-size-msg]");
+    const sizeName = $("[data-size-name]");
+    const qtyOut = $<HTMLOutputElement>("[data-qty]");
+    const dec = $<HTMLButtonElement>("[data-dec]");
+    const inc = $<HTMLButtonElement>("[data-inc]");
+    const toastEl = document.querySelector<HTMLElement>("[data-toast]");
+    const reduce = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    // One variant (in stock): chosen from the start. Otherwise the size radios decide.
+    let variant: Variant | null = !sizes && p.variants.length === 1 && p.variants[0]!.maxQty > 0 ? p.variants[0]! : null;
+    let qty = 1;
+
+    function render() {
+      const max = variant?.maxQty ?? 1;
+      qty = Math.min(Math.max(qty, 1), Math.max(max, 1));
+      if (qtyOut) qtyOut.value = String(qty);
+      if (dec) dec.disabled = !variant || qty <= 1;
+      if (inc) inc.disabled = !variant || qty >= max;
+      root!.querySelectorAll("[data-act]").forEach((b) => (variant ? b.removeAttribute("aria-disabled") : b.setAttribute("aria-disabled", "true")));
+    }
+
+    let toastTimer = 0;
+    function toast(text: string) {
+      if (!toastEl) return;
+      toastEl.textContent = text;
+      clearTimeout(toastTimer);
+      toastTimer = window.setTimeout(() => (toastEl.textContent = ""), 2500);
+    }
+
+    /** No size yet: bring the sizes into view and say so. */
+    function askForSize() {
+      if (!sizes || !msg) return;
+      msg.textContent = "Please select a size";
+      sizes.scrollIntoView({ behavior: reduce() ? "instant" : "smooth", block: "center" });
+      sizes.querySelector<HTMLInputElement>("input:not(:disabled)")?.focus({ preventScroll: true });
+    }
+
+    root.addEventListener("change", (e) => {
+      const input = e.target as HTMLInputElement;
+      if (input.name !== "size") return;
+      variant = p.variants.find((v) => v.sku === input.value) ?? null;
+      if (msg) msg.textContent = "";
+      if (sizeName) sizeName.textContent = variant ? `: ${input.dataset.label}` : "";
+      render();
+    });
+    dec?.addEventListener("click", () => (qty--, render()));
+    inc?.addEventListener("click", () => (qty++, render()));
+
+    root.addEventListener("click", (e) => {
+      const btn = (e.target as Element).closest<HTMLElement>("[data-act]");
+      if (!btn) return;
+      if (!variant) return askForSize();
+      addToCart({
+        sku: variant.sku,
+        qty,
+        name: p.name,
+        slug: p.slug,
+        size: variant.size,
+        color: variant.color,
+        unitPrice: p.price,
+        currency: p.currency,
+      });
+      if (btn.dataset.act === "buy") location.href = "/checkout";
+      else toast("Added to bag");
+    });
+
+    // Mobile bar: only once the main buttons have scrolled up out of view.
+    const bar = $("[data-bar]");
+    const actions = $("[data-actions]");
+    if (bar && actions && "IntersectionObserver" in window) {
+      // The root reaches far below the screen, so "not intersecting" means "above
+      // the screen". A fast fling or jump can't skip that edge the way it can
+      // skip the plain viewport (below → above with no change in between).
+      new IntersectionObserver(([entry]) => (bar.hidden = entry!.isIntersecting), {
+        rootMargin: "0px 0px 100000px 0px",
+      }).observe(actions);
+    }
+    render();
+  }
+</script>

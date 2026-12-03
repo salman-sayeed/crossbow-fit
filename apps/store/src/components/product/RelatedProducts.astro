@@ -1,0 +1,31 @@
+---
+// "You may also like": up to 8 ProductCards. lg+: 4-column grid (first 4) and
+// "View all". Below lg: one horizontal scroll-snap row with ~2.2 cards showing
+// (~3.2 on tablets) so it's clear it scrolls. No carousel library, no autoplay.
+// Needs <QuickBuy /> on the page for the cards' buttons.
+import type { ListedProduct } from "@crossbow/core/db/store";
+import ProductCard from "../ProductCard.astro";
+
+interface Props {
+  products: ListedProduct[];
+  viewAllHref: string;
+}
+const { products, viewAllHref } = Astro.props;
+---
+{products.length > 0 && (
+  <section class="mt-16 border-t pt-10" aria-labelledby="related-title">
+    <div class="mb-5 flex items-baseline justify-between gap-4">
+      <h2 id="related-title" class="caps text-sm font-bold">You may also like</h2>
+      <a href={viewAllHref} class="caps text-[11px] underline underline-offset-4 hover:text-muted">View all</a>
+    </div>
+    <ul
+      class="-mx-4 flex snap-x snap-mandatory scroll-px-4 gap-3 overflow-x-auto px-4 pb-2 [scrollbar-width:none] md:-mx-6 md:scroll-px-6 md:px-6 lg:mx-0 lg:grid lg:grid-cols-4 lg:gap-4 lg:overflow-visible lg:px-0 [&::-webkit-scrollbar]:hidden"
+    >
+      {products.map((p, i) => (
+        <li class:list={["w-[42%] shrink-0 snap-start sm:w-[30%] lg:w-auto", i >= 4 && "lg:hidden"]}>
+          <ProductCard product={p} />
+        </li>
+      ))}
+    </ul>
+  </section>
+)}

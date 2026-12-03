@@ -57,6 +57,12 @@ export const settingsSchema = z.object({
       card: z.boolean().default(false),
     })
     .default({ cod: true, bkash: false, nagad: false, bank: false, card: false }),
+  /** Product page trust row and "Delivery & returns". */
+  deliveryNote: z
+    .string()
+    .trim()
+    .max(300)
+    .default("Usually delivered in 1–2 days inside Dhaka and 3–5 days outside Dhaka."),
   blockedPhones: z.array(bdPhone).max(5_000).default([]),
 });
 export type Settings = z.infer<typeof settingsSchema>;
