@@ -1,11 +1,45 @@
 import { z } from "zod";
+import { MAX_SECTION_CARDS, SECTIONS, SECTION_ALL_SLUG } from "../constants.ts";
 import { id, slug } from "./common.ts";
 
 export const categoryInput = z.object({
   id: id.optional(), // present = update
   name: z.string().trim().min(1).max(60),
-  slug,
+  slug: slug.refine((s) => s !== SECTION_ALL_SLUG, `"${SECTION_ALL_SLUG}" is reserved (it's the full listing, /men/all)`),
   sortOrder: z.number().int().min(0).max(10_000).default(0),
   active: z.boolean().default(true),
 });
 export type CategoryInput = z.infer<typeof categoryInput>;
+
+/**
+ * The whole card list of one landing page, in display order. Saving replaces
+ * the list: that's how cards are added, removed and reordered.
+ */
+export const sectionCardsInput = z
+  .object({
+    section: z.enum(SECTIONS),
+    cards: z
+      .array(
+        z.object({
+          categoryId: id,
+          // Image key (R2 later; /images/<key> now). Empty = newest product photo.
+          imageKey: z
+            .string()
+            .trim()
+            .max(300)
+            .regex(/^[A-Za-z0-9][A-Za-z0-9._\/-]*$/, "Letters, numbers, dots, dashes and slashes only")
+            .nullish()
+            .or(z.literal(""))
+            .transform((v) => v || null),
+        }),
+      )
+      .max(MAX_SECTION_CARDS),
+  })
+  .superRefine((v, ctx) => {
+    const seen = new Set<number>();
+    v.cards.forEach((c, i) => {
+      if (seen.has(c.categoryId)) ctx.addIssue({ code: "custom", path: ["cards", i, "categoryId"], message: "This category is already on the page" });
+      seen.add(c.categoryId);
+    });
+  });
+export type SectionCardsInput = z.infer<typeof sectionCardsInput>;

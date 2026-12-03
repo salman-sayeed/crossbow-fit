@@ -27,6 +27,7 @@ export {
 } from "./products.ts";
 export { getSizeChart, type SizeChart } from "./sizeCharts.ts";
 export { listCategories, type Category } from "./categories.ts";
+export { getSectionCards, type SectionCard } from "./sections.ts";
 export {
   createOrder,
   findOrderByIdempotencyKey,

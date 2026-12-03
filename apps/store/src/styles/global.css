@@ -12,6 +12,8 @@
   --color-ink: #1a1a1a;
   --color-muted: #6b6b6b;
   --color-line: #e8e8e8;
+  /* Card surface (product cards, landing category cards). */
+  --color-surface: #f6f6f4;
   --color-accent: #d0002f;
   --color-footer-bg: #141414;
   --color-footer-text: #ededed;
@@ -20,7 +22,7 @@
   --font-heading: "Montserrat", ui-sans-serif, system-ui, sans-serif;
   --font-body: "Inter", ui-sans-serif, system-ui, sans-serif;
 
-  /* No shadows; corners max 2px (payment tiles 4px). */
+  /* Corners max 2px and no shadows, except the named ones below. */
   --shadow-*: initial;
   --inset-shadow-*: initial;
   --drop-shadow-*: initial;
@@ -28,6 +30,11 @@
   --radius-sm: 2px;
   /* Only for the small payment tiles in the footer ("We accept"). */
   --radius-tile: 4px;
+  /* Cards (ProductCard, landing category cards) and the buttons/images inside them. */
+  --radius-card: 12px;
+  --radius-button: 8px;
+  --shadow-card: 0 1px 2px rgb(26 26 26 / 0.06);
+  --shadow-card-hover: 0 10px 24px -8px rgb(26 26 26 / 0.18);
 }
 
 @layer base {
@@ -84,16 +91,35 @@
   border-radius: var(--radius-sm);
 }
 
-/* Image badge (ProductCard, product gallery): "-22%", "Sold out", "Hot", "New". */
+/* Image badge pill (ProductCard, product gallery): "-22%", "Sold out", "Hot", "New". */
 @utility badge {
   font-family: var(--font-heading);
-  font-weight: 600;
+  font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  border-radius: var(--radius-sm);
-  padding: 0.125rem 0.375rem;
-  font-size: 10px;
+  border-radius: 9999px;
+  padding: 0.25rem 0.625rem;
+  font-size: 11px;
   line-height: 1rem;
+}
+
+/* Card shell: soft surface, rounded, subtle shadow; lifts on hover (mouse only).
+   Product cards and landing category cards. */
+@utility card {
+  position: relative;
+  border: 1px solid color-mix(in srgb, var(--color-line) 70%, transparent);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+  transition:
+    translate 0.2s ease,
+    box-shadow 0.2s ease;
+  @media (hover: hover) {
+    &:hover {
+      translate: 0 -3px;
+      box-shadow: var(--shadow-card-hover);
+    }
+  }
 }
 
 /* Modal <dialog> (QuickBuy, SizeChartModal): bottom sheet on phones, centred
@@ -158,5 +184,16 @@
   &:hover,
   &:focus-visible {
     color: var(--color-accent);
+  }
+}
+
+/* Landing page category card: the whole card is one link. */
+@layer components {
+  .landing-card {
+    @apply card block h-full p-2 sm:p-3;
+  }
+  .landing-card:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 3px;
   }
 }

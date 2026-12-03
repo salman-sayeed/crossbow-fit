@@ -1,7 +1,13 @@
 ---
-// Product card for listings. No JS of its own: image and title link to the
-// product page; the two action links open the QuickBuy modal once its script
-// is on the page (step 3) and fall back to the product page without JS.
+// Product card for listings and "You may also like". No JS of its own.
+// One main link: the title link is stretched over the whole card, so the image
+// and the card's padding open the product page too; the card shows the focus
+// ring when that link has keyboard focus. The two buttons sit above it.
+// Buttons: "Buy now" (left) and "Add to bag" (right). They're links to the
+// product page that the QuickBuy script (components/QuickBuy.astro) turns into
+// buttons; without JS they simply open the product page.
+// Narrow cards (content under 12rem, e.g. 2 per row on phones) show the add
+// button as a bag icon only (it keeps its "Add … to bag" accessible name).
 import type { ListedProduct } from "@crossbow/core/db/store";
 import { formatMoney } from "@crossbow/core/utils/money";
 import { productBadges } from "../lib/badges";
@@ -12,11 +18,18 @@ interface Props {
   product: ListedProduct;
   /** Position in the grid. The first row loads eagerly (LCP); the rest lazily. */
   index?: number;
+  /** Image `sizes`. Default fits the listing grid (2 / 3 / 4 per row). */
+  sizes?: string;
 }
-const { product: p, index = 99 } = Astro.props;
+const {
+  product: p,
+  index = 99,
+  sizes = "(min-width: 1536px) 290px, (min-width: 1280px) 20vw, (min-width: 768px) 30vw, 48vw",
+} = Astro.props;
 
 const href = `/product/${p.slug}`;
 const { off, status } = productBadges(p);
+const discounted = p.compareAtPrice !== null && p.compareAtPrice > p.price;
 // What the QuickBuy modal needs (components/QuickBuy.astro reads it). Prices
 // are formatted here so the browser script doesn't need a formatter.
 const quickBuy = p.soldOut
@@ -31,21 +44,16 @@ const quickBuy = p.soldOut
       sizeChartId: p.sizeChartId,
       variants: p.variants,
     });
-// Grid: 2 columns on mobile, 3 from md, 4 from lg (page padding/gaps are small next to this).
-const sizes = "(min-width: 1024px) 25vw, (min-width: 768px) 33vw, 50vw";
+const btn =
+  "caps flex h-10 min-w-0 items-center justify-center gap-1.5 rounded-button px-1.5 text-[11px] tracking-[0.06em] whitespace-nowrap transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
 ---
 <article
-  class="group relative flex flex-col border border-transparent p-1.5 transition-[border-color] duration-200 hover:border-ink sm:p-2"
+  class="card group flex h-full flex-col p-2.5 has-[[data-card-link]:focus-visible]:outline-2 has-[[data-card-link]:focus-visible]:outline-offset-2 has-[[data-card-link]:focus-visible]:outline-accent sm:p-3"
   data-product-card
   data-product-id={p.id}
   data-qb={quickBuy}
 >
-  <a
-    href={href}
-    tabindex="-1"
-    aria-hidden="true"
-    class="relative block aspect-[4/5] overflow-hidden bg-line"
-  >
+  <div class="relative aspect-[4/5] overflow-hidden rounded-button bg-line">
     {p.image && (
       <img
         src={productImageUrl(p.image.key, 400)}
@@ -53,84 +61,81 @@ const sizes = "(min-width: 1024px) 25vw, (min-width: 768px) 33vw, 50vw";
         sizes={sizes}
         width="400"
         height="500"
-        alt={p.name}
+        alt=""
         loading={index < 4 ? "eager" : "lazy"}
         fetchpriority={index < 2 ? "high" : undefined}
         decoding="async"
         class:list={[
-          "h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.03]",
+          "h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]",
           p.soldOut && "opacity-60 grayscale",
         ]}
       />
     )}
 
-    {off > 0 && (
-      <span class="badge absolute top-2 left-2 bg-accent text-bg">-{off}%</span>
-    )}
-    {status === "sold-out" && (
-      <span class="badge absolute top-2 right-2 bg-muted text-bg">Sold out</span>
-    )}
+    {off > 0 && <span class="badge absolute top-2 left-2 bg-accent text-bg">-{off}%</span>}
+    {status === "sold-out" && <span class="badge absolute top-2 right-2 bg-muted text-bg">Sold out</span>}
     {status === "hot" && <span class="badge absolute top-2 right-2 bg-ink text-bg">Hot</span>}
-    {status === "new" && <span class="badge absolute top-2 right-2 border border-ink bg-bg text-ink">New</span>}
+    {status === "new" && <span class="badge absolute top-2 right-2 bg-bg text-ink ring-1 ring-ink">New</span>}
     {p.soldOut && (
-      <span class="absolute inset-0 flex items-center justify-center">
-        <span class="caps bg-bg/90 px-3 py-1.5 text-xs text-ink">Sold out</span>
+      <span class="absolute inset-0 flex items-center justify-center" aria-hidden="true">
+        <span class="badge bg-bg/90 px-4 py-1.5 text-xs text-ink">Sold out</span>
       </span>
     )}
-  </a>
+  </div>
 
-  <div class="flex flex-1 flex-col pt-2.5">
-    <p class="flex flex-wrap items-baseline gap-x-2">
-      <span class="text-base font-bold text-ink tabular-nums">{formatMoney(p.price, p.currency)}</span>
-      {p.compareAtPrice && p.compareAtPrice > p.price && (
-        <span class="text-xs text-muted tabular-nums">
+  <div class="flex flex-1 flex-col pt-3 @container">
+    <h3 class="min-h-10 text-[15px] leading-5 font-bold text-ink">
+      <a
+        href={href}
+        data-card-link
+        class="line-clamp-2 outline-none after:absolute after:inset-0 after:rounded-card after:content-[''] group-hover:underline group-hover:underline-offset-2"
+      >{p.name}{p.soldOut && <span class="sr-only"> (sold out)</span>}</a>
+    </h3>
+
+    <p class="mt-1.5 flex flex-wrap items-baseline gap-x-2">
+      <span class="text-lg font-bold text-ink tabular-nums">{formatMoney(p.price, p.currency)}</span>
+      {discounted && (
+        <span class="text-sm font-semibold text-muted tabular-nums">
           <span class="sr-only">Regular price</span>
-          <s>{formatMoney(p.compareAtPrice, p.currency)}</s>
+          <s>{formatMoney(p.compareAtPrice!, p.currency)}</s>
         </span>
       )}
     </p>
 
-    <h3 class="mt-1 mb-3 min-h-10 text-sm leading-5">
-      <a href={href} class="line-clamp-2 hover:underline">{p.name}</a>
-    </h3>
-
-    <div class="mt-auto flex items-center gap-2">
+    <!-- Above the stretched link (z-10). Narrow card: [Buy now][bag]; from 12rem: two equal buttons. -->
+    <div class="relative z-10 mt-auto grid grid-cols-[1fr_auto] gap-2 pt-3 @min-[12rem]:grid-cols-2">
       {p.soldOut ? (
         <>
+          <button type="button" disabled class={`${btn} cursor-not-allowed bg-line text-muted`}>Sold out</button>
           <button
             type="button"
             disabled
             aria-label={`Add ${p.name} to bag (sold out)`}
-            class="flex size-10 shrink-0 cursor-not-allowed items-center justify-center rounded-full border border-line text-muted"
+            class={`${btn} w-10 cursor-not-allowed border border-line text-muted @min-[12rem]:w-auto`}
           >
-            <Icon name="bag-plus" size={20} />
-          </button>
-          <button
-            type="button"
-            disabled
-            class="caps h-10 min-w-0 flex-1 cursor-not-allowed rounded-sm bg-line text-[11px] text-muted"
-          >
-            Sold out
+            <Icon name="bag-plus" size={18} class="shrink-0 @min-[12rem]:hidden" />
+            <span class="hidden @min-[12rem]:inline">Add to bag</span>
           </button>
         </>
       ) : (
         <>
           <a
             href={href}
-            data-quick-buy="add"
-            aria-label={`Add ${p.name} to bag`}
-            class="flex size-10 shrink-0 items-center justify-center rounded-full border border-ink text-ink transition-colors duration-200 hover:bg-ink hover:text-bg"
+            data-quick-buy="buy"
+            aria-label={`Buy now: ${p.name}`}
+            class={`${btn} bg-ink text-bg hover:bg-ink/80`}
           >
-            <Icon name="bag-plus" size={20} />
+            <Icon name="bolt" size={15} class="hidden shrink-0 @min-[12rem]:block" />
+            Buy now
           </a>
           <a
             href={href}
-            data-quick-buy="buy"
-            aria-label={`Buy now: ${p.name}`}
-            class="caps flex h-10 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-sm bg-ink px-2 text-[11px] whitespace-nowrap text-bg"
+            data-quick-buy="add"
+            aria-label={`Add ${p.name} to bag`}
+            class={`${btn} w-10 border border-ink bg-bg text-ink hover:bg-ink hover:text-bg @min-[12rem]:w-auto`}
           >
-            <Icon name="bolt" size={16} class="shrink-0 max-[360px]:hidden" />
-            Buy now
+            <Icon name="bag-plus" size={18} class="shrink-0 @min-[12rem]:hidden" />
+            <span class="hidden @min-[12rem]:inline">Add to bag</span>
           </a>
         </>
       )}

@@ -3,6 +3,7 @@ import {
   LISTING_PAGE_SIZE,
   MAX_LINE_QTY,
   type ProductSort,
+  type Section,
   type ProductStatus,
   type StockFilter,
   isNewProduct,
@@ -192,8 +193,13 @@ export interface ListProductsInput {
   page?: number; // 1-based
   perPage?: number; // default LISTING_PAGE_SIZE, max 60
   now?: Date; // for "New"; tests pass a fixed date
-  /** Also return the categories that have active products in this audience (category chips). Same round trip. */
+  /** Also return the categories that have active products in this audience (filter sidebar). Same round trip. */
   includeCategories?: boolean;
+  /**
+   * Only categories on this section's landing page (section_categories). Used by
+   * /accessories, which is a set of categories rather than an audience.
+   */
+  onlySection?: Section;
 }
 
 export interface ListingCategory {
@@ -307,6 +313,11 @@ export function listingQueries(input: ListProductsInput = {}): ListingQueries {
     base.push(`p.audience IN (${placeholders(list.length)})`);
     baseParams.push(...list);
   }
+  if (input.onlySection) {
+    // A handful of rows on the section_categories primary key, read once.
+    base.push("p.category_id IN (SELECT category_id FROM section_categories WHERE section = ?)");
+    baseParams.push(input.onlySection);
+  }
 
   // Filters the visitor picked.
   let lo = input.minPrice;
@@ -345,12 +356,14 @@ export function listingQueries(input: ListProductsInput = {}): ListingQueries {
     },
     categories: {
       sql: `SELECT c.name, c.slug FROM categories c
-         WHERE c.active = 1 AND EXISTS (
+         WHERE c.active = 1
+           ${input.onlySection ? "AND c.id IN (SELECT category_id FROM section_categories WHERE section = ?)" : ""}
+           AND EXISTS (
            SELECT 1 FROM products p WHERE p.status = 'active'
              ${audienceList.length ? `AND p.audience IN (${placeholders(audienceList.length)})` : ""}
              AND p.category_id = c.id)
          ORDER BY c.sort_order, c.name`,
-      params: audienceList,
+      params: [...(input.onlySection ? [input.onlySection] : []), ...audienceList],
     },
   };
 }

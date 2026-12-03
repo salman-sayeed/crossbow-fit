@@ -78,6 +78,18 @@ export type Role = (typeof ROLES)[number];
 export const AUDIENCES = ["men", "women", "unisex"] as const;
 export type Audience = (typeof AUDIENCES)[number];
 
+/**
+ * Store sections with a landing page of category cards (/men, /women, …).
+ * "accessories" is not an audience: its cards (and its listing) are just the
+ * categories admins put on it.
+ */
+export const SECTIONS = ["men", "women", "unisex", "accessories"] as const;
+export type Section = (typeof SECTIONS)[number];
+/** /men/all is the full listing of a section, so no category may use this slug. */
+export const SECTION_ALL_SLUG = "all";
+/** Most category cards on one landing page. */
+export const MAX_SECTION_CARDS = 24;
+
 export const PRODUCT_STATUSES = ["draft", "active", "archived"] as const;
 export type ProductStatus = (typeof PRODUCT_STATUSES)[number];
 

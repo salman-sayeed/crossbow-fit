@@ -1,6 +1,7 @@
 ---
-// Category page view: breadcrumb, title, category chips, count + sort, filters
-// (sidebar from lg, bottom sheet below), product grid, pagination.
+// Listing page view (/men/all, /men/t-shirts, …): breadcrumb, title, count +
+// sort, filters (sidebar from lg, bottom sheet below: price, availability,
+// category links), product grid, pagination.
 // Server-rendered from the URL (lib/listing.ts); works without JS. The script
 // only enhances: auto-submit sort, price slider, filter sheet, tidy URLs.
 import { PRODUCT_SORTS } from "@crossbow/core/constants";
@@ -17,14 +18,12 @@ interface Props {
   view: ListingView;
 }
 const { view } = Astro.props;
-const { section, query: q, listing, category, chips, filtersActive } = view;
+const { section, query: q, listing, category, categoryLinks, filtersActive } = view;
 const { items, total, priceRange, page, pageCount } = listing;
 
-const heading = category ? category.name : section.label;
-const title = category ? `${category.name} · ${section.label}` : section.label;
-const crumbs = category
-  ? [{ label: section.label, href: section.basePath }, { label: category.name }]
-  : [{ label: section.label }];
+const heading = category ? category.name : `All ${section.label.toLowerCase()}`;
+const title = category ? `${category.name} · ${section.label}` : `All ${section.label.toLowerCase()}`;
+const crumbs = [{ label: section.label, href: section.basePath }, { label: category ? category.name : "All" }];
 const countText = `${total} product${total === 1 ? "" : "s"}`;
 const clearHref = view.href({ min: undefined, max: undefined, stock: "all", page: 1 });
 // Filtered and re-sorted versions are the same products: keep them out of search engines.
@@ -36,22 +35,6 @@ const description = `Shop ${heading.toLowerCase()} at Crossbow Fit. Cash on deli
 <Layout title={title} description={description} noindex={noindex} canonical={canonical}>
   <Breadcrumbs items={crumbs} />
   <h1 class="caps text-2xl font-bold">{heading}</h1>
-
-  {chips.length > 1 && (
-    <nav aria-label="Categories" class="mt-4">
-      <ul class="flex flex-wrap gap-2">
-        {chips.map((c) => (
-          <li>
-            <a
-              href={c.href}
-              aria-current={c.current ? "page" : undefined}
-              class="caps flex h-9 items-center rounded-sm border px-3 text-[11px] hover:border-ink aria-[current=page]:border-ink aria-[current=page]:bg-ink aria-[current=page]:text-bg"
-            >{c.label}</a>
-          </li>
-        ))}
-      </ul>
-    </nav>
-  )}
 
   <div class="mt-6 lg:grid lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-8">
     <aside aria-label="Filters" class="lg:block">
@@ -110,6 +93,26 @@ const description = `Shop ${heading.toLowerCase()} at Crossbow Fit. Cash on deli
             </noscript>
           </fieldset>
 
+          {categoryLinks.length > 1 && (
+            <nav aria-labelledby="filter-category-title">
+              <p id="filter-category-title" class="caps mb-2 text-[11px]">Category</p>
+              <ul>
+                {categoryLinks.map((c) => (
+                  <li>
+                    <a
+                      href={c.href}
+                      aria-current={c.current ? "page" : undefined}
+                      class="flex min-h-10 items-center text-sm text-muted hover:text-ink hover:underline aria-[current=page]:font-semibold aria-[current=page]:text-ink"
+                    >
+                      <span class="mr-2 h-4 w-0.5 rounded-full bg-transparent" aria-hidden="true" data-current-bar></span>
+                      {c.label}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </nav>
+          )}
+
           {filtersActive && (
             <a href={clearHref} class="inline-block text-sm underline underline-offset-2">Clear filters</a>
           )}
@@ -164,7 +167,7 @@ const description = `Shop ${heading.toLowerCase()} at Crossbow Fit. Cash on deli
           )}
         </div>
       ) : (
-        <ul class="-mx-1.5 grid grid-cols-2 gap-x-2 gap-y-4 sm:-mx-2 md:grid-cols-3 md:gap-4 lg:grid-cols-4" role="list">
+        <ul class="grid grid-cols-2 gap-x-3 gap-y-5 sm:gap-x-4 sm:gap-y-6 md:grid-cols-3 md:gap-x-5 md:gap-y-8 xl:grid-cols-4 xl:gap-x-6 xl:gap-y-10" role="list">
           {items.map((p, i) => <li><ProductCard product={p} index={i} /></li>)}
         </ul>
       )}
@@ -227,6 +230,11 @@ const description = `Shop ${heading.toLowerCase()} at Crossbow Fit. Cash on deli
       max-height: inherit;
       overflow-y: auto;
     }
+  }
+
+  /* Current category in the sidebar: a short accent-free ink bar. */
+  [aria-current="page"] > [data-current-bar] {
+    background: var(--color-ink);
   }
 
   /* Dual-handle price slider: two range inputs on one track. Only the thumbs

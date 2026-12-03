@@ -299,6 +299,21 @@ for (const { categorySlug, sizeChart, daysOld, soldCount, product: p } of produc
   );
 }
 
+// Landing page cards (/men, /women, /unisex, /accessories): every category with
+// products for that section, in category order (same rule as migration 0011,
+// which runs before this seed on a fresh database). Existing cards are kept.
+statements.push(
+  `INSERT OR IGNORE INTO section_categories (section, category_id, sort_order, created_at, updated_at)
+   WITH sections (section) AS (VALUES ('men'), ('women'), ('unisex'))
+   SELECT s.section, c.id, c.sort_order, ${lit(now)}, ${lit(now)}
+   FROM sections s JOIN categories c
+   WHERE c.active = 1 AND c.slug <> 'accessories'
+     AND EXISTS (SELECT 1 FROM products p WHERE p.status = 'active' AND p.category_id = c.id
+       AND (p.audience = s.section OR (s.section <> 'unisex' AND p.audience = 'unisex')))`,
+  `INSERT OR IGNORE INTO section_categories (section, category_id, sort_order, created_at, updated_at)
+   SELECT 'accessories', id, 0, ${lit(now)}, ${lit(now)} FROM categories WHERE slug = 'accessories'`,
+);
+
 statements.push(
   `INSERT INTO settings (id, data, updated_at) VALUES (1, ${lit(JSON.stringify(settings))}, ${lit(now)})
    ON CONFLICT (id) DO NOTHING`,

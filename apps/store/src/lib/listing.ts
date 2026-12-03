@@ -1,30 +1,46 @@
-// Category pages (/men, /men/t-shirts, /accessories, …): read the URL query,
-// load one page of products, and build the links the page needs.
+// Listing pages (/men/all, /men/t-shirts, /accessories/caps, …): read the URL
+// query, load one page of products, and build the links the page needs.
+// /men, /women, … themselves are landing pages of category cards
+// (components/SectionLanding.astro); the full listing is /<section>/all.
 // Called from the page frontmatter so it can answer 404 or redirect before
 // anything is rendered. All filters live in the URL, so every state is a link.
 
-import type { Audience, ProductSort, StockFilter } from "@crossbow/core/constants";
+import { type Audience, type ProductSort, SECTION_ALL_SLUG, type Section, type StockFilter } from "@crossbow/core/constants";
 import { type ListingCategory, type ProductListing, listProducts } from "@crossbow/core/db/store";
 import { type ListingQuery, parseListingQuery } from "@crossbow/core/schema";
 
 export interface ListingSection {
-  /** "/men" */
+  id: Section;
+  /** "/men" (the landing page) */
   basePath: string;
   /** "Men" */
   label: string;
+  /** Unset for accessories: it's a set of categories, not an audience. */
   audience?: Audience;
-  /** /accessories is one category on its own: no chips, no sub-routes. */
-  fixedCategory?: string;
 }
+
+export const SECTION_CONFIG: Record<Section, ListingSection> = {
+  men: { id: "men", basePath: "/men", label: "Men", audience: "men" },
+  women: { id: "women", basePath: "/women", label: "Women", audience: "women" },
+  unisex: { id: "unisex", basePath: "/unisex", label: "Unisex", audience: "unisex" },
+  accessories: { id: "accessories", basePath: "/accessories", label: "Accessories" },
+};
+
+/** /men/all */
+export const allPath = (section: ListingSection) => `${section.basePath}/${SECTION_ALL_SLUG}`;
+
+/** Query keys of the listing. A landing page that gets them is an old /men?… link: send it to /men/all. */
+const LISTING_KEYS = ["min", "max", "stock", "sort", "page"];
+export const hasListingQuery = (url: URL) => LISTING_KEYS.some((k) => url.searchParams.has(k));
 
 export interface ListingView {
   section: ListingSection;
   query: ListingQuery;
   listing: ProductListing;
-  /** The category this page is about (from the route), if any. */
+  /** The category this page is about (from the route); null on /<section>/all. */
   category: ListingCategory | null;
-  /** Chips: "All" + categories with products in this audience. */
-  chips: { label: string; href: string; current: boolean }[];
+  /** Filter sidebar "Category" group: "All men" + categories with products here. */
+  categoryLinks: { label: string; href: string; current: boolean }[];
   /** This page's path, without query. */
   path: string;
   filtersActive: boolean;
@@ -45,31 +61,28 @@ function buildHref(path: string, q: ListingQuery): string {
   return s ? `${path}?${s}` : path;
 }
 
-export async function loadListing(
-  db: D1Database,
-  url: URL,
-  section: ListingSection,
-  categorySlug?: string,
-): Promise<ListingResult> {
+/** @param categorySlug a category slug, or "all" for the whole section. */
+export async function loadListing(db: D1Database, url: URL, section: ListingSection, categorySlug: string): Promise<ListingResult> {
   const query = parseListingQuery(url.searchParams);
-  const slug = section.fixedCategory ?? categorySlug;
+  const wantsAll = categorySlug === SECTION_ALL_SLUG;
   const listing = await listProducts(db, {
     audience: section.audience,
-    categorySlug: slug,
+    onlySection: section.audience ? undefined : section.id,
+    categorySlug: wantsAll ? undefined : categorySlug,
     minPrice: query.min,
     maxPrice: query.max,
     stock: query.stock,
     sort: query.sort,
     page: query.page,
-    includeCategories: !section.fixedCategory,
+    includeCategories: true,
   });
 
   const categories = listing.categories ?? [];
-  // /men/<slug>: only categories that have products for this audience exist here.
-  const category = categorySlug ? (categories.find((c) => c.slug === categorySlug) ?? null) : null;
-  if (categorySlug && !category) return { kind: "not_found" };
+  // Only categories that have products in this section exist here.
+  const category = wantsAll ? null : (categories.find((c) => c.slug === categorySlug) ?? null);
+  if (!wantsAll && !category) return { kind: "not_found" };
 
-  const path = category ? `${section.basePath}/${category.slug}` : section.basePath;
+  const path = category ? `${section.basePath}/${category.slug}` : allPath(section);
   const href = (changes: Partial<ListingQuery>) => buildHref(path, { ...query, ...changes });
 
   // Past the last page (old link, filters changed): go to the last one.
@@ -77,18 +90,16 @@ export async function loadListing(
     return { kind: "redirect", to: href({ page: listing.pageCount }) };
   }
 
-  // Chips keep sort and availability; price and page start over (other range).
-  const chipHref = (p: string) => buildHref(p, { min: undefined, max: undefined, stock: query.stock, sort: query.sort, page: 1 });
-  const chips = section.fixedCategory
-    ? []
-    : [
-        { label: "All", href: chipHref(section.basePath), current: !category },
-        ...categories.map((c) => ({
-          label: c.name,
-          href: chipHref(`${section.basePath}/${c.slug}`),
-          current: c.slug === category?.slug,
-        })),
-      ];
+  // Category links keep sort and availability; price and page start over (other range).
+  const linkTo = (p: string) => buildHref(p, { min: undefined, max: undefined, stock: query.stock, sort: query.sort, page: 1 });
+  const categoryLinks = [
+    { label: `All ${section.label.toLowerCase()}`, href: linkTo(allPath(section)), current: !category },
+    ...categories.map((c) => ({
+      label: c.name,
+      href: linkTo(`${section.basePath}/${c.slug}`),
+      current: c.slug === category?.slug,
+    })),
+  ];
 
   return {
     kind: "ok",
@@ -97,7 +108,7 @@ export async function loadListing(
       query,
       listing,
       category,
-      chips,
+      categoryLinks,
       path,
       filtersActive: query.min !== undefined || query.max !== undefined || query.stock !== "all",
       href,

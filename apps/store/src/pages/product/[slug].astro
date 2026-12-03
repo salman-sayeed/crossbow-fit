@@ -42,7 +42,8 @@ const crumbs = !product
         { label: product.category.name, href: `/${product.audience}/${product.category.slug}` },
         { label: product.name },
       ];
-const categoryHref = crumbs.at(-2)?.href ?? "/";
+// "View all" under related products: the category listing (accessories: the whole section).
+const categoryHref = product?.category.slug === "accessories" ? "/accessories/all" : (crumbs.at(-2)?.href ?? "/");
 
 const soldOut = product ? !product.inStock : false;
 const badges = product ? productBadges({ ...product, soldOut }) : { off: 0, status: null };

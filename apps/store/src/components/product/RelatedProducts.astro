@@ -19,11 +19,11 @@ const { products, viewAllHref } = Astro.props;
       <a href={viewAllHref} class="caps text-[11px] underline underline-offset-4 hover:text-muted">View all</a>
     </div>
     <ul
-      class="-mx-4 flex snap-x snap-mandatory scroll-px-4 gap-3 overflow-x-auto px-4 pb-2 [scrollbar-width:none] md:-mx-6 md:scroll-px-6 md:px-6 lg:mx-0 lg:grid lg:grid-cols-4 lg:gap-4 lg:overflow-visible lg:px-0 [&::-webkit-scrollbar]:hidden"
+      class="-mx-4 flex snap-x snap-mandatory scroll-px-4 gap-3 overflow-x-auto px-4 pt-1 pb-3 [scrollbar-width:none] md:-mx-6 md:scroll-px-6 md:px-6 lg:mx-0 lg:grid lg:grid-cols-4 lg:gap-6 lg:overflow-visible lg:px-0 [&::-webkit-scrollbar]:hidden"
     >
       {products.map((p, i) => (
         <li class:list={["w-[42%] shrink-0 snap-start sm:w-[30%] lg:w-auto", i >= 4 && "lg:hidden"]}>
-          <ProductCard product={p} />
+          <ProductCard product={p} sizes="(min-width: 1536px) 340px, (min-width: 1024px) 23vw, (min-width: 640px) 30vw, 42vw" />
         </li>
       ))}
     </ul>
