@@ -1,0 +1,44 @@
+---
+// Search results page (Enter in the header search, or no-JS fallback).
+import { formatMoney } from "@crossbow/core/utils/money";
+import Layout from "../layouts/Layout.astro";
+import { productImageUrl } from "../lib/images.ts";
+import { runSearch } from "../lib/search.ts";
+
+const raw = Astro.url.searchParams.get("q")?.slice(0, 80) ?? "";
+const outcome = raw.trim() ? await runSearch(Astro.request, raw, 24) : null;
+if (outcome && !outcome.ok && outcome.error === "rate_limited") Astro.response.status = 429;
+---
+<Layout title={raw.trim() ? `Search: ${raw.trim()}` : "Search"} noindex>
+  <h1 class="caps text-xl font-bold">Search</h1>
+  <form action="/search" method="get" role="search" class="mt-4 flex max-w-xl gap-2">
+    <label for="search-page-input" class="sr-only">Search products</label>
+    <input id="search-page-input" name="q" type="search" value={raw} required minlength="2" maxlength="80" placeholder="Search products" class="min-w-0 flex-1 rounded-sm border px-3 py-2" />
+    <button type="submit" class="caps rounded-sm bg-ink px-4 text-xs text-bg">Search</button>
+  </form>
+  <div class="mt-6">
+    {outcome && !outcome.ok && outcome.error === "too_short" && <p class="text-muted">Type at least 2 characters.</p>}
+    {outcome && !outcome.ok && outcome.error === "rate_limited" && <p role="alert">Too many searches. Please wait a minute.</p>}
+    {outcome?.ok && outcome.results.length === 0 && <p class="text-muted">No products found for “{outcome.query}”.</p>}
+    {outcome?.ok && outcome.results.length > 0 && (
+      <ul class="grid max-w-xl divide-y divide-line border-y">
+        {outcome.results.map((r) => (
+          <li>
+            <a href={`/product/${r.slug}`} class="flex items-center gap-3 py-3 hover:underline">
+              {r.image ? (
+                <img src={productImageUrl(r.image.key, 96)} alt="" width="48" height="48" class="size-12 rounded-sm border object-cover" loading="lazy" />
+              ) : (
+                <span class="size-12 shrink-0 rounded-sm border bg-line/40" />
+              )}
+              <span class="min-w-0 flex-1 truncate">{r.name}</span>
+              <span class="tabular-nums">
+                {r.compareAtPrice && <s class="mr-2 text-muted">{formatMoney(r.compareAtPrice, r.currency)}</s>}
+                <span class={r.compareAtPrice ? "text-accent" : undefined}>{formatMoney(r.price, r.currency)}</span>
+              </span>
+            </a>
+          </li>
+        ))}
+      </ul>
+    )}
+  </div>
+</Layout>

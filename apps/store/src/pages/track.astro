@@ -1,7 +1,7 @@
 ---
 // Works without JavaScript: the form posts back to this page.
 import { formatMoney } from "@crossbow/core/utils/money";
-import Base from "../layouts/Base.astro";
+import Layout from "../layouts/Layout.astro";
 import { type TrackResult, trackOrder } from "../lib/track.ts";
 
 let result: TrackResult | null = null;
@@ -20,7 +20,7 @@ const messages = {
   not_found: "No order found with that order number and phone number.",
 };
 ---
-<Base title="Track order · Crossbow Fit">
+<Layout title="Track order" noindex>
   <h1 class="text-xl font-bold">Track your order</h1>
   <p>Tracking placeholder. Design comes later.</p>
   <form method="post">
@@ -44,4 +44,4 @@ const messages = {
       </ol>
     </section>
   )}
-</Base>
+</Layout>

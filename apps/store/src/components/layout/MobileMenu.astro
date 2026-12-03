@@ -1,0 +1,103 @@
+---
+// Drawer from the left (below lg). A modal <dialog>: the browser traps focus,
+// closes it on Esc and makes the page behind inert. The script adds backdrop
+// click, aria-expanded and the open button wiring.
+import type { PublicSettings } from "@crossbow/core/db/store";
+import { telHref, whatsappHref } from "../../lib/contact.ts";
+import BrandIcon from "./BrandIcon.astro";
+import Icon from "./Icon.astro";
+import { SHOP_LINKS, isActive } from "./nav.ts";
+interface Props {
+  contact: PublicSettings["contact"];
+}
+const { contact } = Astro.props;
+const path = Astro.url.pathname;
+const actions = [
+  { href: whatsappHref(contact.whatsapp), label: "WhatsApp", brand: "whatsapp" as const, external: true },
+  { href: contact.messenger, label: "Messenger", brand: "messenger" as const, external: true },
+  { href: telHref(contact.phone), label: "Call", icon: "phone" as const, external: false },
+].filter((a) => a.href);
+---
+<dialog id="mobile-menu" class="drawer m-0 h-dvh border-r max-h-none w-[min(85vw,320px)] max-w-none bg-bg p-0 text-ink" aria-label="Menu">
+  <div class="flex h-full flex-col">
+    <div class="flex h-14 items-center justify-between border-b px-2">
+      <span class="caps px-2 text-xs font-semibold">Menu</span>
+      <button type="button" class="icon-btn" data-menu-close aria-label="Close menu">
+        <Icon name="close" />
+      </button>
+    </div>
+    <nav aria-label="Mobile" class="flex-1 overflow-y-auto px-4 py-4">
+      <ul>
+        {SHOP_LINKS.map((l) => (
+          <li>
+            <a
+              href={l.href}
+              aria-current={isActive(path, l.href) ? "page" : undefined}
+              class="caps block border-b py-4 text-sm font-semibold aria-[current=page]:text-accent"
+            >{l.label}</a>
+          </li>
+        ))}
+        <li>
+          <a href="/track" aria-current={isActive(path, "/track") ? "page" : undefined} class="flex items-center gap-2 py-4 text-sm aria-[current=page]:text-accent">
+            <Icon name="package" size={20} /> Order tracking
+          </a>
+        </li>
+      </ul>
+      {actions.length > 0 && (
+        <div class="mt-6 grid gap-2">
+          {actions.map((a) => (
+            <a
+              href={a.href}
+              class="flex min-h-11 items-center justify-center gap-2 rounded-sm border px-4 text-sm font-medium"
+              {...(a.external ? { target: "_blank", rel: "noopener" } : {})}
+            >
+              {a.brand ? <BrandIcon name={a.brand} /> : <Icon name={a.icon!} size={18} />}
+              {a.label}
+            </a>
+          ))}
+        </div>
+      )}
+    </nav>
+  </div>
+</dialog>
+
+<style>
+  .drawer::backdrop {
+    background: color-mix(in srgb, var(--color-ink) 45%, transparent);
+  }
+  .drawer[open] {
+    animation: drawer-in 0.25s ease-out;
+  }
+  .drawer[open]::backdrop {
+    animation: fade-in 0.25s ease-out;
+  }
+  @keyframes drawer-in {
+    from {
+      transform: translateX(-100%);
+    }
+  }
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+</style>
+
+<script>
+  const menu = document.getElementById("mobile-menu") as HTMLDialogElement;
+  const openers = document.querySelectorAll<HTMLButtonElement>("[data-menu-open]");
+  const sync = () => openers.forEach((b) => b.setAttribute("aria-expanded", String(menu.open)));
+
+  openers.forEach((b) =>
+    b.addEventListener("click", () => {
+      menu.showModal();
+      sync();
+    }),
+  );
+  menu.querySelector("[data-menu-close]")!.addEventListener("click", () => menu.close());
+  // Clicks on the backdrop land on the <dialog> itself; clicks inside land on its children.
+  menu.addEventListener("click", (e) => e.target === menu && menu.close());
+  menu.addEventListener("close", sync);
+  // Leaving the mobile layout (rotate/resize) with the menu open.
+  matchMedia("(min-width: 1024px)").addEventListener("change", (e) => e.matches && menu.open && menu.close());
+</script>

@@ -1,11 +1,10 @@
 ---
-import { env } from "cloudflare:workers";
-import { getPublicSettings } from "@crossbow/core/db/store";
-import Base from "../layouts/Base.astro";
+import { requestSettings } from "../lib/settings.ts";
+import Layout from "../layouts/Layout.astro";
 import CheckoutForm from "../components/islands/CheckoutForm.tsx";
-const settings = await getPublicSettings(env.DB);
+const settings = await requestSettings(Astro.request);
 ---
-<Base title="Checkout · Crossbow Fit">
+<Layout title="Checkout" noindex>
   <h1 class="text-xl font-bold">Checkout</h1>
   <p>Checkout placeholder. Design comes later. Our team calls every customer to confirm the order.</p>
   {settings.storeOpen ? (
@@ -13,4 +12,4 @@ const settings = await getPublicSettings(env.DB);
   ) : (
     <p>We are not taking orders right now.</p>
   )}
-</Base>
+</Layout>

@@ -1,0 +1,45 @@
+---
+// Cart link with a count badge. The badge is absolutely positioned inside a
+// fixed-size icon box, so the header never shifts when it appears.
+import Icon from "./Icon.astro";
+---
+<a href="/cart" class="icon-btn relative" data-cart-link aria-label="Cart">
+  <Icon name="bag" />
+  <span
+    data-cart-count
+    class="absolute top-1 right-0.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-accent px-1 text-[10px] leading-none font-semibold text-bg tabular-nums"
+    aria-hidden="true"
+    hidden
+  ></span>
+</a>
+
+<script>
+  import { CART_EVENT, CART_KEY } from "../islands/cart-storage.ts";
+
+  function count(): number {
+    try {
+      const lines: unknown = JSON.parse(localStorage.getItem(CART_KEY) ?? "[]");
+      if (!Array.isArray(lines)) return 0;
+      return lines.reduce((n: number, l: { qty?: unknown }) => n + (Number.isInteger(l?.qty) && (l.qty as number) > 0 ? (l.qty as number) : 0), 0);
+    } catch {
+      return 0;
+    }
+  }
+
+  function render() {
+    const n = count();
+    for (const badge of document.querySelectorAll<HTMLElement>("[data-cart-count]")) {
+      badge.textContent = n > 99 ? "99+" : String(n);
+      badge.hidden = n === 0;
+    }
+    for (const link of document.querySelectorAll("[data-cart-link]")) {
+      link.setAttribute("aria-label", n === 0 ? "Cart" : `Cart, ${n} item${n === 1 ? "" : "s"}`);
+    }
+  }
+
+  render();
+  window.addEventListener(CART_EVENT, render);
+  window.addEventListener("storage", (e) => e.key === CART_KEY && render());
+  // Coming back with the back button can restore an old page from cache.
+  window.addEventListener("pageshow", render);
+</script>

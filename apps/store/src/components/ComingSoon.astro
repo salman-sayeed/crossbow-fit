@@ -1,0 +1,12 @@
+---
+// Placeholder page body until the page is designed.
+import Layout from "../layouts/Layout.astro";
+interface Props {
+  title: string;
+}
+const { title } = Astro.props;
+---
+<Layout title={title}>
+  <h1 class="caps text-xl font-bold">{title}</h1>
+  <p class="mt-3 text-muted">Coming soon.</p>
+</Layout>

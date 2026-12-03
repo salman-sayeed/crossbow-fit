@@ -1,0 +1,62 @@
+---
+// Above the header, scrolls away with the page (not sticky).
+// 0 messages: nothing. 1: static. 2+: slow CSS marquee that pauses on
+// hover/focus; with reduced motion only the first message is shown, static.
+interface Props {
+  messages: string[];
+}
+const messages = Astro.props.messages.filter((m) => m.trim());
+// ~6s per message keeps it readable however many there are.
+const duration = `${Math.max(messages.length * 6, 12)}s`;
+---
+{messages.length === 1 && (
+  <div class="bg-ink text-bg">
+    <p class="caps truncate px-4 py-2 text-center text-[11px] leading-4 font-medium">{messages[0]}</p>
+  </div>
+)}
+{messages.length > 1 && (
+  <div class="announce bg-ink text-bg">
+    <div class="announce-marquee overflow-hidden" tabindex="0" role="region" aria-label="Announcements">
+      <div class="announce-track flex w-max" style={`--announce-duration: ${duration}`}>
+        {[0, 1].map((copy) => (
+          <ul class="flex shrink-0" aria-hidden={copy === 1 ? "true" : undefined}>
+            {messages.map((m) => (
+              <li class="caps px-10 py-2 text-[11px] leading-4 font-medium whitespace-nowrap">{m}</li>
+            ))}
+          </ul>
+        ))}
+      </div>
+    </div>
+    <p class="announce-static caps truncate px-4 py-2 text-center text-[11px] leading-4 font-medium">{messages[0]}</p>
+  </div>
+)}
+
+<style>
+  .announce-static {
+    display: none;
+  }
+  .announce-track {
+    animation: announce-scroll var(--announce-duration) linear infinite;
+  }
+  .announce-marquee:hover .announce-track,
+  .announce-marquee:focus-within .announce-track {
+    animation-play-state: paused;
+  }
+  .announce-marquee:focus-visible {
+    outline-offset: -2px;
+  }
+  /* Two identical copies: moving by half loops seamlessly. */
+  @keyframes announce-scroll {
+    to {
+      transform: translateX(-50%);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .announce-marquee {
+      display: none;
+    }
+    .announce-static {
+      display: block;
+    }
+  }
+</style>

@@ -72,15 +72,18 @@ The free plan **fails hard** (queries error, nothing is throttled) past **5,000,
 
 ## Design
 Tokens live in `apps/store/src/styles/global.css` (`@theme`) as CSS variables and Tailwind utilities. Use the token names, never raw hex values in markup.
-- **Colors**: `bg` #FAF8F5 (page), `ink` #1A1A1A (text), `muted` #6B6B6B (secondary text), `line` #E4E0DA (borders/dividers), `accent` #D0002F.
-  - Accent sparingly: sale prices, badges, active link, announcement bar. Nothing else.
-  - Primary buttons: `bg-ink text-bg`.
+- **Colors**: `bg` #FFFFFF (page), `ink` #1A1A1A (text), `muted` #6B6B6B (secondary text), `line` #E8E8E8 (borders/dividers), `accent` #D0002F (logo red). Footer: `footer-bg` #141414, `footer-text` #EDEDED, `footer-muted` #9A9A9A.
+  - Accent sparingly: cart badge, sale prices, active link, focus rings. Nothing else.
+  - Primary buttons: `bg-ink text-bg` (ink background, white text).
 - **Fonts** (self-hosted with `@fontsource`, latin subset, woff2, `font-display: swap`):
   - `font-heading` = Montserrat 600/700 for headings, nav, labels and the wordmark: uppercase, letter-spacing ~0.14em (the `caps` utility).
   - `font-body` = Inter 400/500 for body text (default on `<body>`).
-  - Preloaded in `Base.astro`: Inter 400 and Montserrat 700. Don't add other weights without a reason.
+  - Preloaded in `Layout.astro`: Inter 400 and Montserrat 700. Don't add other weights without a reason.
 - Thin 1px borders in `line`, **no shadows**, corners max 2px (`rounded-sm`). The theme removes the shadow utilities and larger radii so they can't creep in.
-- **Logo**: header uses the text wordmark "CROSSBOW FIT", not an image. The badge (footer, Open Graph) and favicons are generated from `assets/brand/badge.png` (source files, not deployed) by `node scripts/brand-assets.ts` (sharp, Node only). Re-run it if the PNG changes.
+- Respect `prefers-reduced-motion` everywhere (global rule in `global.css` turns animations/transitions off; the announcement marquee shows its first message static).
+- **Logo**: header shows the small badge (`badge-48/96.webp`) next to the text wordmark "CROSSBOW FIT". Footer uses `badge-light` (black recoloured to `footer-text`, red kept). Badge sizes, `badge-light`, Open Graph image, crossbow icon and favicons are generated from `assets/brand/badge.png` (source files, not deployed) by `node scripts/brand-assets.ts` (sharp, Node only). Re-run it if the PNG changes.
+- **Store layout** (`apps/store/src/layouts/Layout.astro` + `components/layout/`): announcement bar (scrolls away), sticky header, `<main>`, dark footer. Every page uses `Layout` (props: title, description, image, noindex). Settings are read once per request (`lib/settings.ts → requestSettings`) and passed down; nothing in the header/footer is hardcoded. Desktop nav shows from `lg` (1024px); below that the menu drawer. Layout JS is vanilla `<script>`s, keep it under ~5 KB gzipped (now ~1.5 KB).
+- Payment logos for the footer go in `apps/store/public/payments/` (`bkash`, `nagad`, `bank`, `visa`, `mastercard` as .svg or .png). The build lists them with their size (`astro.config.mjs`); a missing one shows a text badge.
 
 ## Database
 - Schema lives in `packages/core/migrations/` as numbered `.sql` files. Never edit a migration that has been applied; add a new file.
@@ -106,7 +109,8 @@ Tokens live in `apps/store/src/styles/global.css` (`@theme`) as CSS variables an
 - `admins` — name, email (unique, case-insensitive), password_hash, role (`sysadmin|admin|mod`), permissions (JSON, mods only), active, last_login_at, created_at.
 - `sessions` — id (HMAC-SHA256 of the cookie token with `SESSION_SECRET`), admin_id, expires_at, created_at. Expired rows deleted by the cleanup job.
 - `activity_logs` — admin_id, action, target, before (JSON), after (JSON), at. Rows older than ~1 year deleted by the cleanup job.
-- `settings` — one row (`id = 1`), `data` is a JSON document validated by zod: currency, deliveryCharge{insideDhaka, outsideDhaka}, paymentNumbers{bkash, nagad}, storeOpen, announcement, contact links, blockedPhones[]. No row = defaults with the store closed. Never send blockedPhones to a browser (`getPublicSettings`).
+- `settings` — one row (`id = 1`), `data` is a JSON document validated by zod: currency, deliveryCharge{insideDhaka, outsideDhaka}, paymentNumbers{bkash, nagad} (checkout), storeOpen, announcements[], contact{phone, whatsapp, email, address, mapUrl, messenger}, socials{facebook, instagram, tiktok}, paymentMethods{cod, bkash, nagad, bank, card} (footer badges), blockedPhones[]. No row = defaults with the store closed. Never send blockedPhones to a browser (`getPublicSettings`).
+- `product_search_terms` — term, product_id (PK term+product_id, WITHOUT ROWID): lowercase words of each product name, written in the same batch as product create/rename. Store search looks up the longest query word as an index range. Not FTS5 because `wrangler d1 export` (backups) can't export virtual tables.
 - `phone_checks` — phone, results (JSON per courier), combined (JSON), checked_at. Table exists; the courier check that fills it is built later. Rows older than 72h deleted by the cleanup job.
 
 ## Roles and permissions
@@ -126,13 +130,13 @@ Tokens live in `apps/store/src/styles/global.css` (`@theme`) as CSS variables an
 - **Session cookie** `cbf_admin_session`: httpOnly, secure (relaxed only on http://localhost), sameSite=lax, 7 days. Logout is POST only.
 - **CSRF**: admin rejects any non-GET request whose `Origin` isn't the admin site. APIs accept only `application/json`.
 - **Rate limits** (Cloudflare rate limiting binding, per key per 60s):
-  - store: `ORDER_LIMITER` 5 orders/IP, `TRACK_LIMITER` 10 lookups/IP (API and `/track` form share it)
+  - store: `ORDER_LIMITER` 5 orders/IP, `TRACK_LIMITER` 10 lookups/IP (API and `/track` form share it), `SEARCH_LIMITER` 40 searches/IP (`/api/search` and `/search` share it)
   - admin: `LOGIN_LIMITER` 5 attempts per IP and per email (brute-force limit)
 - Login gives one message for every failure (unknown email, wrong password, disabled account) and takes the same time either way.
 - Order tracking gives the same "not found" for a missing order and a wrong phone, so order numbers can't be probed.
 
 ## Environment and bindings
 - Both apps: D1 binding `DB` in `wrangler.jsonc` (not a secret). D1 has no database users, so the store/admin split is enforced in code (separate db entry points + the store build guard).
-- Store: rate limit bindings `ORDER_LIMITER`, `TRACK_LIMITER`.
+- Store: rate limit bindings `ORDER_LIMITER`, `TRACK_LIMITER`, `SEARCH_LIMITER`.
 - Admin: rate limit binding `LOGIN_LIMITER`; secret `SESSION_SECRET` (32+ random characters, `openssl rand -base64 32`). Changing it logs everyone out.
 - Never commit `.env`. Keep `.env.example` up to date.

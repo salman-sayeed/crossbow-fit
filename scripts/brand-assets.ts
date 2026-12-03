@@ -4,11 +4,13 @@
 //
 // Reads  assets/brand/badge.png (3000×3000, transparent background).
 // Writes into apps/store/public/brand/:
-//   badge-{120,240,480,960}.webp, badge-240.png   trimmed badge
-//   og-image.png                                  1200×630, badge on bg colour
-//   crossbow-icon-{64,180,512}.png                red crossbow, transparent
+//   badge-{48,96,240,480}.webp, badge-96.png      trimmed badge (header, general use)
+//   badge-light-{120,240}.webp, badge-light-240.png  black recoloured to footer-text,
+//                                                 red kept, for the dark footer
+//   og-image.png                                  1200×630, badge on white
+//   crossbow-icon-{180,512}.png                   red crossbow, transparent
 // and into apps/store/public/ (browsers look for these at the root):
-//   apple-touch-icon.png (180), icon-512.png      crossbow on bg colour
+//   apple-touch-icon.png (180), icon-512.png      crossbow on white
 //   favicon.svg, favicon-32.png                   "CF" monogram, Montserrat 700
 //
 // sharp and opentype.js are root dev dependencies. They run here in Node only,
@@ -29,11 +31,13 @@ const MONTSERRAT_700 = join(
 );
 
 // Design tokens (CLAUDE.md → Design).
-const BG = "#FAF8F5";
+const BG = "#FFFFFF";
 const INK = "#1A1A1A";
 const ACCENT = { r: 0xd0, g: 0x00, b: 0x2f };
 
-const bg = { r: 0xfa, g: 0xf8, b: 0xf5, alpha: 1 };
+const FOOTER_TEXT = { r: 0xed, g: 0xed, b: 0xed };
+
+const bg = { r: 0xff, g: 0xff, b: 0xff, alpha: 1 };
 const clear = { r: 0, g: 0, b: 0, alpha: 0 };
 const out: string[] = [];
 
@@ -46,18 +50,43 @@ const trimmed = await sharp(SOURCE).trim({ background: clear, threshold: 1 }).pn
 const tmeta = await sharp(trimmed).metadata();
 
 // 2. Badge in web sizes.
-for (const w of [120, 240, 480, 960]) {
+for (const w of [48, 96, 240, 480]) {
   const file = join(BRAND, `badge-${w}.webp`);
   await sharp(trimmed).resize({ width: w }).webp({ quality: 85, alphaQuality: 90, effort: 6 }).toFile(file);
   note(file);
 }
 {
-  const file = join(BRAND, "badge-240.png");
-  await sharp(trimmed).resize({ width: 240 }).png({ compressionLevel: 9, palette: true }).toFile(file);
+  const file = join(BRAND, "badge-96.png");
+  await sharp(trimmed).resize({ width: 96 }).png({ compressionLevel: 9, palette: true }).toFile(file);
   note(file);
 }
 
-// 3. Open Graph image: badge centred on the background colour.
+// 3. Light badge for the dark footer. The source is only black and red on a
+// transparent background (the white details are holes), so: every pixel becomes
+// footer-text, except red ones, which keep their colour. Anti-aliased edges
+// between red and black are blended by how red they are. Alpha is untouched.
+{
+  const { data, info } = await sharp(trimmed).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  for (let i = 0; i < data.length; i += 4) {
+    const r = data[i]!, g = data[i + 1]!, b = data[i + 2]!;
+    const t = Math.max(0, Math.min(1, (r - g) / (ACCENT.r - ACCENT.g)));
+    if (t >= 0.98) continue; // red: keep exactly
+    data[i] = Math.round(FOOTER_TEXT.r + (r - FOOTER_TEXT.r) * t);
+    data[i + 1] = Math.round(FOOTER_TEXT.g + (g - FOOTER_TEXT.g) * t);
+    data[i + 2] = Math.round(FOOTER_TEXT.b + (b - FOOTER_TEXT.b) * t);
+  }
+  const light = await sharp(data, { raw: { width: info.width, height: info.height, channels: 4 } }).png().toBuffer();
+  for (const w of [120, 240]) {
+    const file = join(BRAND, `badge-light-${w}.webp`);
+    await sharp(light).resize({ width: w }).webp({ quality: 85, alphaQuality: 90, effort: 6 }).toFile(file);
+    note(file);
+  }
+  const file = join(BRAND, "badge-light-240.png");
+  await sharp(light).resize({ width: 240 }).png({ compressionLevel: 9, palette: true }).toFile(file);
+  note(file);
+}
+
+// 4. Open Graph image: badge centred on white.
 {
   const h = 540; // leaves 45px top and bottom
   const badge = await sharp(trimmed).resize({ height: h }).png().toBuffer();
@@ -70,7 +99,7 @@ for (const w of [120, 240, 480, 960]) {
   note(file);
 }
 
-// 4. Crossbow: the red shape left of the rider. Only search the area around it
+// 5. Crossbow: the red shape left of the rider. Only search the area around it
 // so the red "ESTABLISHED 2026" text (bottom right) is never picked up.
 const crossbow = await (async () => {
   const { data, info } = await sharp(SOURCE).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
@@ -163,14 +192,14 @@ async function crossbowSquare(size: number, background: { r: number; g: number; 
     .png({ compressionLevel: 9 });
 }
 
-for (const s of [64, 180, 512]) {
+for (const s of [180, 512]) {
   const file = join(BRAND, `crossbow-icon-${s}.png`);
   await (await crossbowSquare(s, clear, 0.94)).toFile(file);
   note(file);
 }
 
-// 5. Favicons.
-// apple-touch-icon / icon-512: crossbow on bg. iOS rounds the corners, and
+// 6. Favicons.
+// apple-touch-icon / icon-512: crossbow on white. iOS rounds the corners, and
 // Android may mask icons into a circle, so keep ~20% safe margin.
 {
   const file = join(PUBLIC, "apple-touch-icon.png");

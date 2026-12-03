@@ -3,7 +3,14 @@ import { DEFAULT_CURRENCY } from "../constants.ts";
 import { amount, bdPhone, currency } from "./common.ts";
 
 const optionalPhone = z.union([z.literal(""), bdPhone]).default("");
-const optionalUrl = z.union([z.literal(""), z.url().max(300)]).default("");
+const optionalUrl = z.union([z.literal(""), z.url({ protocol: /^https?$/ }).max(300)]).default("");
+/** A phone number for display: digits, spaces, +, -, brackets. Any country. */
+const displayPhone = z
+  .string()
+  .trim()
+  .max(30)
+  .regex(/^(\+?[0-9][0-9 ()-]{5,28})?$/, "Enter a phone number")
+  .default("");
 
 /** The single settings document. */
 export const settingsSchema = z.object({
@@ -20,16 +27,36 @@ export const settingsSchema = z.object({
     })
     .default({ bkash: "", nagad: "" }),
   storeOpen: z.boolean().default(false),
-  announcement: z.string().trim().max(300).default(""),
+  /** Announcement bar messages. Empty = no bar. */
+  announcements: z.array(z.string().trim().min(1).max(200)).max(10).default([]),
   contact: z
     .object({
-      phone: optionalPhone,
-      whatsapp: optionalPhone,
+      /** Shown as written, e.g. "+880 1895 681526". Links strip the spaces. */
+      phone: displayPhone,
+      whatsapp: displayPhone,
       email: z.union([z.literal(""), z.email().max(120)]).default(""),
+      address: z.string().trim().max(200).default(""),
+      mapUrl: optionalUrl,
+      messenger: optionalUrl,
+    })
+    .default({ phone: "", whatsapp: "", email: "", address: "", mapUrl: "", messenger: "" }),
+  socials: z
+    .object({
       facebook: optionalUrl,
       instagram: optionalUrl,
+      tiktok: optionalUrl,
     })
-    .default({ phone: "", whatsapp: "", email: "", facebook: "", instagram: "" }),
+    .default({ facebook: "", instagram: "", tiktok: "" }),
+  /** Which payment badges the footer shows ("We accept"). Checkout uses paymentNumbers. */
+  paymentMethods: z
+    .object({
+      cod: z.boolean().default(true),
+      bkash: z.boolean().default(false),
+      nagad: z.boolean().default(false),
+      bank: z.boolean().default(false),
+      card: z.boolean().default(false),
+    })
+    .default({ cod: true, bkash: false, nagad: false, bank: false, card: false }),
   blockedPhones: z.array(bdPhone).max(5_000).default([]),
 });
 export type Settings = z.infer<typeof settingsSchema>;
