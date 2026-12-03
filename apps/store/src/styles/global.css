@@ -82,6 +82,18 @@
   border-radius: var(--radius-sm);
 }
 
+/* Image badge (ProductCard, product gallery): "-22%", "Sold out", "Hot", "New". */
+@utility badge {
+  font-family: var(--font-heading);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  border-radius: var(--radius-sm);
+  padding: 0.125rem 0.375rem;
+  font-size: 10px;
+  line-height: 1rem;
+}
+
 /* Modal <dialog> (QuickBuy, SizeChartModal): bottom sheet on phones, centred
    box from sm. Page scroll is locked by the html:has(dialog[open]) rule above;
    the animations are switched off by the reduced-motion rule. */

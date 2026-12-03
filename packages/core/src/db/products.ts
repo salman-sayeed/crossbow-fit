@@ -11,6 +11,7 @@ import type { ProductInput } from "../schema/product.ts";
 import { searchTerms } from "../utils/search.ts";
 import { logStatement } from "./activityLogs.ts";
 import { type Actor, type Database, isConstraintError, nowIso, parseJson, placeholders } from "./client.ts";
+import { type SizeChart, type SizeChartRow, toSizeChart } from "./sizeCharts.ts";
 
 export interface ProductImage {
   key: string;
@@ -242,6 +243,38 @@ interface ListingRow {
   variants: string; // JSON [[id, sku, size, color, stock], ...]
 }
 
+const LISTING_COLUMNS = `p.id, p.slug, p.name, p.price, p.compare_at_price, p.currency, p.images, p.is_hot, p.in_stock,
+  p.size_chart_id, p.created_at,
+  (SELECT json_group_array(json_array(v.id, v.sku, v.size, v.color, v.stock))
+     FROM product_variants v WHERE v.product_id = p.id) AS variants`;
+
+const toListedVariant = (sku: string, size: string, color: string, stock: number): ListedVariant => ({
+  sku,
+  size,
+  color,
+  maxQty: Math.min(Math.max(stock, 0), MAX_LINE_QTY),
+});
+
+function toListedProduct(r: ListingRow, now: Date): ListedProduct {
+  const variants = parseJson<[number, string, string, string, number][]>(r.variants, [])
+    .sort((a, b) => a[0] - b[0])
+    .map(([, sku, size, color, stock]) => toListedVariant(sku, size, color, stock));
+  return {
+    id: r.id,
+    slug: r.slug,
+    name: r.name,
+    price: r.price,
+    compareAtPrice: r.compare_at_price,
+    currency: r.currency,
+    image: parseJson<ProductImage[]>(r.images, [])[0] ?? null,
+    isHot: r.is_hot === 1,
+    isNew: isNewProduct(r.created_at, now),
+    soldOut: r.in_stock === 0,
+    sizeChartId: r.size_chart_id,
+    variants,
+  };
+}
+
 export interface ListingQueries {
   page: number;
   perPage: number;
@@ -298,10 +331,7 @@ export function listingQueries(input: ListProductsInput = {}): ListingQueries {
     page,
     perPage,
     items: {
-      sql: `SELECT p.id, p.slug, p.name, p.price, p.compare_at_price, p.currency, p.images, p.is_hot, p.in_stock,
-           p.size_chart_id, p.created_at,
-           (SELECT json_group_array(json_array(v.id, v.sku, v.size, v.color, v.stock))
-              FROM product_variants v WHERE v.product_id = p.id) AS variants
+      sql: `SELECT ${LISTING_COLUMNS}
          FROM products p
          WHERE ${where}
          ORDER BY ${LISTING_ORDER[sort]}
@@ -344,25 +374,7 @@ export async function listProducts(db: Database, input: ListProductsInput = {}):
   ]);
 
   const now = input.now ?? new Date();
-  const items = (itemsRes!.results as unknown as ListingRow[]).map((r): ListedProduct => {
-    const variants = parseJson<[number, string, string, string, number][]>(r.variants, [])
-      .sort((a, b) => a[0] - b[0])
-      .map(([, sku, size, color, stock]) => ({ sku, size, color, maxQty: Math.min(Math.max(stock, 0), MAX_LINE_QTY) }));
-    return {
-      id: r.id,
-      slug: r.slug,
-      name: r.name,
-      price: r.price,
-      compareAtPrice: r.compare_at_price,
-      currency: r.currency,
-      image: parseJson<ProductImage[]>(r.images, [])[0] ?? null,
-      isHot: r.is_hot === 1,
-      isNew: isNewProduct(r.created_at, now),
-      soldOut: r.in_stock === 0,
-      sizeChartId: r.size_chart_id,
-      variants,
-    };
-  });
+  const items = (itemsRes!.results as unknown as ListingRow[]).map((r) => toListedProduct(r, now));
   const t = totalsRes!.results[0] as { total: number | null; min_price: number | null; max_price: number | null } | undefined;
   const total = t?.total ?? 0;
   return {
@@ -374,6 +386,206 @@ export async function listProducts(db: Database, input: ListProductsInput = {}):
     pageCount: Math.ceil(total / perPage),
     ...(categoriesRes ? { categories: categoriesRes.results as unknown as ListingCategory[] } : {}),
   };
+}
+
+// ---- product page ----
+
+/** A colour sibling for the swatches (the product itself is included). */
+export interface ColorSibling {
+  id: number;
+  slug: string;
+  colorName: string | null;
+  colorHex: string | null;
+  image: ProductImage | null;
+  inStock: boolean;
+}
+
+/** Everything the product page shows. No exact stock: maxQty is capped at MAX_LINE_QTY. */
+export interface ProductPage {
+  id: number;
+  slug: string;
+  name: string;
+  description: string;
+  fabricCare: string;
+  audience: Audience;
+  category: { id: number; name: string; slug: string };
+  price: number;
+  compareAtPrice: number | null;
+  currency: string;
+  images: ProductImage[];
+  isHot: boolean;
+  isNew: boolean;
+  inStock: boolean;
+  groupKey: string | null;
+  colorName: string | null;
+  colorHex: string | null;
+  variants: ListedVariant[];
+  sizeChart: SizeChart | null;
+  /** Same group_key, active, in an active category, current one included. Empty when ungrouped. */
+  siblings: ColorSibling[];
+}
+
+interface ProductPageRow {
+  id: number;
+  slug: string;
+  name: string;
+  description: string;
+  fabric_care: string;
+  audience: Audience;
+  category_id: number;
+  category_name: string;
+  category_slug: string;
+  price: number;
+  compare_at_price: number | null;
+  currency: string;
+  images: string;
+  is_hot: number;
+  in_stock: number;
+  created_at: string;
+  group_key: string | null;
+  color_name: string | null;
+  color_hex: string | null;
+}
+
+/**
+ * One active product (in an active category) for /product/[slug], or null.
+ * Four statements in ONE batch (one round trip): the product, its variants,
+ * its size chart and its colour siblings. Each looks the product up by its
+ * unique slug, so nothing waits on another result.
+ * Indexes: products.slug (unique), product_variants_product, size_charts PK,
+ * products_group_key.
+ */
+export async function getProductPage(db: Database, slug: string, now: Date = new Date()): Promise<ProductPage | null> {
+  const self = "(SELECT id FROM products WHERE slug = ? AND status = 'active')";
+  const [productRes, variantsRes, chartRes, siblingsRes] = await db.batch([
+    db
+      .prepare(
+        `SELECT p.id, p.slug, p.name, p.description, p.fabric_care, p.audience, p.category_id,
+           c.name AS category_name, c.slug AS category_slug, p.price, p.compare_at_price, p.currency, p.images,
+           p.is_hot, p.in_stock, p.created_at, p.group_key, p.color_name, p.color_hex
+         FROM products p JOIN categories c ON c.id = p.category_id
+         WHERE p.slug = ? AND p.status = 'active' AND c.active = 1`,
+      )
+      .bind(slug),
+    db
+      .prepare(`SELECT sku, size, color, stock FROM product_variants WHERE product_id = ${self} ORDER BY id`)
+      .bind(slug),
+    db
+      .prepare(
+        `SELECT id, name, image_key, note, rows_json FROM size_charts
+         WHERE id = (SELECT size_chart_id FROM products WHERE slug = ? AND status = 'active')`,
+      )
+      .bind(slug),
+    db
+      .prepare(
+        `SELECT p.id, p.slug, p.color_name, p.color_hex, json_extract(p.images, '$[0]') AS image, p.in_stock
+         FROM products p
+         WHERE p.group_key = (SELECT group_key FROM products WHERE slug = ? AND status = 'active')
+           AND p.status = 'active'
+           AND p.category_id IN (SELECT id FROM categories WHERE active = 1)
+         ORDER BY p.id`,
+      )
+      .bind(slug),
+  ]);
+
+  const r = productRes!.results[0] as ProductPageRow | undefined;
+  if (!r) return null;
+  const variants = (variantsRes!.results as { sku: string; size: string; color: string; stock: number }[]).map((v) =>
+    toListedVariant(v.sku, v.size, v.color, v.stock),
+  );
+  const chart = chartRes!.results[0] as SizeChartRow | undefined;
+  const siblings = (
+    siblingsRes!.results as { id: number; slug: string; color_name: string | null; color_hex: string | null; image: string | null; in_stock: number }[]
+  ).map(
+    (s): ColorSibling => ({
+      id: s.id,
+      slug: s.slug,
+      colorName: s.color_name,
+      colorHex: s.color_hex,
+      image: parseJson<ProductImage | null>(s.image, null),
+      inStock: s.in_stock === 1,
+    }),
+  );
+  return {
+    id: r.id,
+    slug: r.slug,
+    name: r.name,
+    description: r.description,
+    fabricCare: r.fabric_care,
+    audience: r.audience,
+    category: { id: r.category_id, name: r.category_name, slug: r.category_slug },
+    price: r.price,
+    compareAtPrice: r.compare_at_price,
+    currency: r.currency,
+    images: parseJson<ProductImage[]>(r.images, []),
+    isHot: r.is_hot === 1,
+    isNew: isNewProduct(r.created_at, now),
+    inStock: r.in_stock === 1,
+    groupKey: r.group_key,
+    colorName: r.color_name,
+    colorHex: r.color_hex,
+    variants,
+    sizeChart: chart ? toSizeChart(chart) : null,
+    siblings,
+  };
+}
+
+export interface RelatedProductsInput {
+  productId: number;
+  categoryId: number;
+  audience: Audience;
+  limit?: number; // default 8, max 24
+  now?: Date;
+}
+
+/** The two "You may also like" statements (exported for the EXPLAIN QUERY PLAN tests). */
+export function relatedQueries(input: RelatedProductsInput): { sql: string; params: (string | number)[] }[] {
+  const limit = Math.min(Math.max(Math.trunc(input.limit ?? 8), 1), 24);
+  const audiences = audiencesFor(input.audience);
+  // Not the product itself, not its colour siblings (when it has a group).
+  const notSelf = `p.id <> ? AND (p.group_key IS NULL OR p.group_key IS NOT (SELECT group_key FROM products WHERE id = ?))`;
+  const order = "ORDER BY p.in_stock DESC, p.sold_count DESC, p.id DESC LIMIT ?";
+  return [
+    {
+      // Same category (and audience, so a men's tee doesn't suggest women's tees).
+      sql: `SELECT ${LISTING_COLUMNS} FROM products p
+         WHERE p.status = 'active' AND p.audience IN (${placeholders(audiences.length)}) AND p.category_id = ?
+           AND ${notSelf}
+         ${order}`,
+      params: [...audiences, input.categoryId, input.productId, input.productId, limit],
+    },
+    {
+      // Same audience, other active categories: fills the row when the category is small.
+      sql: `SELECT ${LISTING_COLUMNS} FROM products p
+         WHERE p.status = 'active' AND p.audience IN (${placeholders(audiences.length)})
+           AND p.category_id <> ? AND p.category_id IN (SELECT id FROM categories WHERE active = 1)
+           AND ${notSelf}
+         ${order}`,
+      params: [...audiences, input.categoryId, input.productId, input.productId, limit],
+    },
+  ];
+}
+
+/**
+ * "You may also like": same category first, then same audience; active only;
+ * in stock first, then best sellers. Leaves out the product and its colour
+ * siblings. Two statements in one batch. "men"/"women" include unisex.
+ */
+export async function getRelatedProducts(db: Database, input: RelatedProductsInput): Promise<ListedProduct[]> {
+  const queries = relatedQueries(input);
+  const limit = queries[0]!.params.at(-1) as number;
+  const results = await db.batch(queries.map((q) => db.prepare(q.sql).bind(...q.params)));
+  const now = input.now ?? new Date();
+  const seen = new Set<number>();
+  const items: ListedProduct[] = [];
+  for (const res of results) {
+    for (const r of res.results as unknown as ListingRow[]) {
+      if (items.length >= limit || seen.has(r.id)) continue;
+      seen.add(r.id);
+      items.push(toListedProduct(r, now));
+    }
+  }
+  return items;
 }
 
 // ---- search ----
@@ -450,14 +662,14 @@ export async function createProduct(db: Database, input: ProductInput, actor: Ac
     await db.batch([
       db
         .prepare(
-          `INSERT INTO products (slug, name, description, audience, category_id, price, compare_at_price, currency,
-             images, status, featured, is_hot, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO products (slug, name, description, fabric_care, group_key, color_name, color_hex, audience,
+             category_id, price, compare_at_price, currency, images, status, featured, is_hot, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .bind(
-          input.slug, input.name, input.description, input.audience, input.categoryId, input.price,
-          input.compareAtPrice, input.currency, JSON.stringify(input.images), input.status, input.featured ? 1 : 0,
-          input.isHot ? 1 : 0, at, at,
+          input.slug, input.name, input.description, input.fabricCare, input.groupKey, input.colorName, input.colorHex,
+          input.audience, input.categoryId, input.price, input.compareAtPrice, input.currency,
+          JSON.stringify(input.images), input.status, input.featured ? 1 : 0, input.isHot ? 1 : 0, at, at,
         ),
       ...input.variants.map((v) =>
         db
@@ -515,13 +727,15 @@ export async function updateProduct(db: Database, id: number, input: ProductInpu
     await db.batch([
       db
         .prepare(
-          `UPDATE products SET slug = ?, name = ?, description = ?, audience = ?, category_id = ?, price = ?,
+          `UPDATE products SET slug = ?, name = ?, description = ?, fabric_care = ?, group_key = ?, color_name = ?,
+             color_hex = ?, audience = ?, category_id = ?, price = ?,
              compare_at_price = ?, currency = ?, images = ?, status = ?, featured = ?, is_hot = COALESCE(?, is_hot),
              updated_at = ?
            WHERE id = ?`,
         )
         .bind(
-          input.slug, input.name, input.description, input.audience, input.categoryId, input.price,
+          input.slug, input.name, input.description, input.fabricCare, input.groupKey, input.colorName, input.colorHex,
+          input.audience, input.categoryId, input.price,
           input.compareAtPrice, input.currency, JSON.stringify(input.images), input.status, input.featured ? 1 : 0,
           input.isHot === undefined ? null : input.isHot ? 1 : 0, at, id,
         ),

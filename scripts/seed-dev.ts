@@ -1,5 +1,5 @@
-// Sample data for LOCAL development only: 5 categories, 12 products with
-// variants, 2 size charts, a settings document, and 4:5 placeholder images
+// Sample data for LOCAL development only: 5 categories, 17 products with
+// variants (two colour-sibling groups), 2 size charts, a settings document, and 4:5 placeholder images
 // (solid tiles with the product name) until R2 upload exists.
 // Safe to run again (skips what exists; images are only written if missing).
 //
@@ -60,6 +60,8 @@ type Seed = {
 
 const sizes = (prefix: string, color: string, stocks: number[], names = ["S", "M", "L", "XL"]) =>
   stocks.map((stock, i) => ({ sku: `${prefix}-${names[i]}`, size: names[i], color, stock }));
+
+const EXTRA_VIEWS = ["back", "detail"] as const;
 
 // categoryId is filled from categorySlug at insert time.
 const products = ([
@@ -128,6 +130,30 @@ const products = ([
       ...sizes("WLT-CRM", "Cream", [1, 0, 0], ["26", "28", "30"]),
     ],
   },
+  // Colour siblings: each colour is its own product, linked by groupKey.
+  ...([
+    ["black", "Black", "#1A1A1A", "#1E1E1E", [3, 8, 6, 2]],
+    ["white", "White", "#F4F4F2", "#BEBEB8", [5, 0, 4, 1]],
+    ["navy", "Navy", "#1F2A44", "#1F2A44", [0, 0, 0, 0]], // sold out: swatch gets a diagonal line
+  ] as const).map(([key, colorName, colorHex, tile, stocks], i) => ({
+    categorySlug: "t-shirts", sizeChart: "Drop shoulder tee", daysOld: 15 + i, soldCount: 20 - i * 5, tile,
+    slug: `retro-polo-${key}`, name: `Retro Polo ${colorName}`, audience: "men", price: 1290, compareAtPrice: 1690,
+    groupKey: "retro-polo", colorName, colorHex,
+    description: "Sample product. Knit collar polo in 220 GSM piqué cotton, regular fit.",
+    fabricCare: "100% cotton piqué, 220 GSM.\nMachine wash cold, inside out. Do not bleach. Dry in shade.",
+    variants: sizes(`RP-${key.slice(0, 3).toUpperCase()}`, colorName, [...stocks]),
+  })),
+  ...([
+    ["olive", "Olive", "#5B6B47", "#5B6B47", [4, 6, 3, 0]],
+    ["sand", "Sand", "#CDBB9C", "#B8A584", [2, 5, 5, 1]],
+  ] as const).map(([key, colorName, colorHex, tile, stocks], i) => ({
+    categorySlug: "t-shirts", sizeChart: "Drop shoulder tee", daysOld: 60 + i, soldCount: 12 - i * 4, tile,
+    slug: `heavyweight-tee-${key}`, name: `Heavyweight Tee ${colorName}`, audience: "unisex", price: 890,
+    groupKey: "heavyweight-tee", colorName, colorHex,
+    description: "Sample product. 260 GSM boxy tee with a thick rib collar.",
+    fabricCare: "100% combed cotton, 260 GSM.\nWash with similar colours. Iron on reverse.",
+    variants: sizes(`HWT-${key.slice(0, 3).toUpperCase()}`, colorName, [...stocks]),
+  })),
   {
     categorySlug: "accessories", daysOld: 100, soldCount: 50, tile: "#1A1A1A",
     slug: "logo-cap", name: "Logo Cap", audience: "unisex", price: 490,
@@ -151,11 +177,17 @@ const products = ([
     ...p,
     categoryId: 1,
     status: "active",
-    images: [{ key: `dev/${p.slug}.webp`, alt: p.name }],
+    // Grouped products get front/back/detail shots to exercise the product page gallery.
+    images: [
+      { key: `dev/${p.slug}.webp`, alt: p.name },
+      ...("groupKey" in p
+        ? EXTRA_VIEWS.map((view) => ({ key: `dev/${p.slug}-${view}.webp`, alt: `${p.name}, ${view}` }))
+        : []),
+    ],
   }),
 }));
 
-// ---- placeholder images: 4:5 tiles, 400w and 800w (+ an unsized copy) ----
+// ---- placeholder images: 4:5 tiles, 400w, 800w and 1200w (+ an unsized copy) ----
 
 const IMAGES = join(ROOT, "apps/store/public/images/dev");
 const MONTSERRAT_700 = join(ROOT, "apps/store/node_modules/@fontsource/montserrat/files/montserrat-latin-700-normal.woff");
@@ -182,7 +214,7 @@ function titlePaths(text: string, width: number, fontSize: number, centerY: numb
 }
 
 async function placeholder(slug: string, name: string, tile: string): Promise<number> {
-  const files = [400, 800].map((w) => join(IMAGES, `${slug}-${w}.webp`));
+  const files = [400, 800, 1200].map((w) => join(IMAGES, `${slug}-${w}.webp`));
   const plain = join(IMAGES, `${slug}.webp`);
   if ([...files, plain].every(existsSync)) return 0;
   const W = 800;
@@ -191,16 +223,19 @@ async function placeholder(slug: string, name: string, tile: string): Promise<nu
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}">` +
     `<rect width="${W}" height="${H}" fill="${tile}"/>` +
     `<path fill="#FFFFFF" fill-opacity="0.92" d="${titlePaths(name, W, 44, H / 2)}"/></svg>`;
-  const png = await sharp(Buffer.from(svg)).png().toBuffer();
-  for (const [w, file] of [[400, files[0]!], [800, files[1]!], [800, plain]] as const) {
+  const png = await sharp(Buffer.from(svg), { density: 144 }).png().toBuffer(); // 1600×2000, sharp at 1200w
+  for (const [w, file] of [[400, files[0]!], [800, files[1]!], [1200, files[2]!], [800, plain]] as const) {
     await sharp(png).resize(w, (w * 5) / 4).webp({ quality: 80 }).toFile(file);
   }
-  return 3;
+  return 4;
 }
 
 mkdirSync(IMAGES, { recursive: true });
 let written = 0;
-for (const { product: p, tile } of products) written += await placeholder(p.slug, p.name, tile);
+for (const { product: p, tile } of products) {
+  written += await placeholder(p.slug, p.name, tile);
+  if (p.groupKey) for (const view of EXTRA_VIEWS) written += await placeholder(`${p.slug}-${view}`, `${p.name} ${view}`, tile);
+}
 
 // Placeholder business values for dev: change them in admin → settings later.
 const settings = settingsSchema.parse({
@@ -243,9 +278,10 @@ for (const { categorySlug, sizeChart, daysOld, soldCount, product: p } of produc
   const created = new Date(Date.now() - daysOld * 86_400_000).toISOString();
   const chart = sizeChart ? `(SELECT id FROM size_charts WHERE name = ${lit(sizeChart)} ORDER BY id LIMIT 1)` : "NULL";
   statements.push(
-    `INSERT INTO products (slug, name, description, audience, category_id, price, compare_at_price, currency,
-       images, status, featured, is_hot, sold_count, size_chart_id, created_at, updated_at)
-     VALUES (${lit(p.slug)}, ${lit(p.name)}, ${lit(p.description)}, ${lit(p.audience)},
+    `INSERT INTO products (slug, name, description, fabric_care, group_key, color_name, color_hex, audience, category_id,
+       price, compare_at_price, currency, images, status, featured, is_hot, sold_count, size_chart_id, created_at, updated_at)
+     VALUES (${lit(p.slug)}, ${lit(p.name)}, ${lit(p.description)}, ${lit(p.fabricCare)}, ${lit(p.groupKey)},
+       ${lit(p.colorName)}, ${lit(p.colorHex)}, ${lit(p.audience)},
        (SELECT id FROM categories WHERE slug = ${lit(categorySlug)}),
        ${lit(p.price)}, ${lit(p.compareAtPrice)}, ${lit(p.currency)}, ${lit(JSON.stringify(p.images))},
        ${lit(p.status)}, ${lit(p.featured)}, ${lit(p.isHot ?? false)}, ${lit(soldCount)}, ${chart}, ${lit(created)}, ${lit(created)})

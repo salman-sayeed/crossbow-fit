@@ -10,7 +10,7 @@ export interface SizeChart {
   rows: SizeChartRows | null;
 }
 
-interface SizeChartRow {
+export interface SizeChartRow {
   id: number;
   name: string;
   image_key: string | null;
@@ -18,7 +18,7 @@ interface SizeChartRow {
   rows_json: string | null;
 }
 
-const toSizeChart = (r: SizeChartRow): SizeChart => ({
+export const toSizeChart = (r: SizeChartRow): SizeChart => ({
   id: r.id,
   name: r.name,
   imageKey: r.image_key,

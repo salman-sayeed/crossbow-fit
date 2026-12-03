@@ -9,6 +9,8 @@ export {
   listProducts,
   listActiveProducts,
   getProductBySlug,
+  getProductPage,
+  getRelatedProducts,
   searchActiveProducts,
   type StoreProduct,
   type ListProductsOptions,
@@ -18,6 +20,10 @@ export {
   type ListProductsInput,
   type ProductListing,
   type ListingCategory,
+  type ProductPage,
+  type ColorSibling,
+  type ProductImage,
+  type RelatedProductsInput,
 } from "./products.ts";
 export { getSizeChart, type SizeChart } from "./sizeCharts.ts";
 export { listCategories, type Category } from "./categories.ts";

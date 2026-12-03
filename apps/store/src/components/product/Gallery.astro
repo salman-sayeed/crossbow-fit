@@ -1,0 +1,261 @@
+---
+// Product page gallery. One CSS scroll-snap track holds every image:
+// phones swipe it (dots below), md+ shows thumbnails below that jump to an
+// image. Tap/click opens a fullscreen <dialog> viewer (swipe or arrow keys,
+// double-tap/click to zoom, pinch is the browser's own, Esc closes).
+// No library. Without JS the first image and the swipe still work.
+import type { ProductImage } from "@crossbow/core/db/store";
+import type { ProductStatusBadge } from "../../lib/badges";
+import { productImageSrcset, productImageUrl } from "../../lib/images";
+import Icon from "../layout/Icon.astro";
+
+interface Props {
+  images: ProductImage[];
+  name: string;
+  off: number;
+  status: ProductStatusBadge;
+}
+const { images, name, off, status } = Astro.props;
+// Column is ~55% of the page from md; the page is at most 80rem wide.
+const sizes = "(min-width: 1280px) 700px, (min-width: 768px) 55vw, 100vw";
+const alt = (img: ProductImage, i: number) => img.alt || (images.length > 1 ? `${name}, image ${i + 1}` : name);
+const many = images.length > 1;
+---
+<div class="gallery -mx-4 md:mx-0" data-gallery>
+  <div class="relative">
+    {images.length ? (
+      <ul
+        class="flex snap-x snap-mandatory overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        data-track
+        aria-label={`${name} images`}
+      >
+        {images.map((img, i) => (
+          <li class="w-full shrink-0 snap-center snap-always" data-slide>
+            <button
+              type="button"
+              class="block aspect-[4/5] w-full cursor-zoom-in bg-line"
+              data-open={i}
+              aria-label={`View image ${i + 1} of ${images.length} full screen`}
+            >
+              <img
+                src={productImageUrl(img.key, 800)}
+                srcset={productImageSrcset(img.key)}
+                sizes={sizes}
+                width="800"
+                height="1000"
+                alt={alt(img, i)}
+                loading={i === 0 ? "eager" : "lazy"}
+                fetchpriority={i === 0 ? "high" : undefined}
+                decoding={i === 0 ? "sync" : "async"}
+                class:list={["h-full w-full object-cover", status === "sold-out" && "opacity-60 grayscale"]}
+              />
+            </button>
+          </li>
+        ))}
+      </ul>
+    ) : (
+      <div class="aspect-[4/5] w-full bg-line"></div>
+    )}
+
+    {off > 0 && <span class="badge pointer-events-none absolute top-3 left-3 bg-accent text-bg">-{off}%</span>}
+    {status === "sold-out" && <span class="badge pointer-events-none absolute top-3 right-3 bg-muted text-bg">Sold out</span>}
+    {status === "hot" && <span class="badge pointer-events-none absolute top-3 right-3 bg-ink text-bg">Hot</span>}
+    {status === "new" && <span class="badge pointer-events-none absolute top-3 right-3 border border-ink bg-bg text-ink">New</span>}
+  </div>
+
+  {many && (
+    <>
+      <div class="mt-3 flex justify-center gap-2 md:hidden" aria-hidden="true" data-dots>
+        {images.map((_, i) => (
+          <span class:list={["size-1.5 rounded-full", i === 0 ? "bg-ink" : "bg-line"]} data-dot></span>
+        ))}
+      </div>
+      <ul class="mt-3 hidden grid-cols-6 gap-2 md:grid" aria-label="Choose image">
+        {images.map((img, i) => (
+          <li>
+            <button
+              type="button"
+              class="block aspect-[4/5] w-full border border-transparent bg-line aria-[current=true]:border-ink"
+              data-thumb={i}
+              aria-label={`Show image ${i + 1}`}
+              aria-current={i === 0 ? "true" : "false"}
+            >
+              <img src={productImageUrl(img.key, 400)} width="400" height="500" alt="" loading="lazy" decoding="async" class="h-full w-full object-cover" />
+            </button>
+          </li>
+        ))}
+      </ul>
+    </>
+  )}
+</div>
+
+{images.length > 0 && (
+  <dialog class="viewer" aria-label={`${name} images`} data-viewer>
+    <ul class="viewer-track flex h-full snap-x snap-mandatory overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" data-vtrack>
+      {images.map((img, i) => (
+        <li class="viewer-slide h-full w-full shrink-0 snap-center snap-always overflow-hidden" data-vslide>
+          <img
+            src={productImageUrl(img.key, 1200)}
+            srcset={productImageSrcset(img.key)}
+            sizes="100vw"
+            width="1200"
+            height="1500"
+            alt={alt(img, i)}
+            loading="lazy"
+            decoding="async"
+            draggable="false"
+            class="mx-auto h-full w-full object-contain select-none"
+          />
+        </li>
+      ))}
+    </ul>
+    <div class="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-between p-2">
+      <p class="caps pl-2 text-xs tabular-nums" aria-live="polite" data-vcount>{many ? `1 / ${images.length}` : ""}</p>
+      <button type="button" class="icon-btn pointer-events-auto bg-bg/80" data-vclose aria-label="Close">
+        <Icon name="close" />
+      </button>
+    </div>
+    {many && (
+      <>
+        <button type="button" class="viewer-nav left-2" data-vprev aria-label="Previous image">
+          <Icon name="chevron" class="rotate-90" />
+        </button>
+        <button type="button" class="viewer-nav right-2" data-vnext aria-label="Next image">
+          <Icon name="chevron" class="-rotate-90" />
+        </button>
+      </>
+    )}
+  </dialog>
+)}
+
+<style>
+  @reference "../../styles/global.css";
+  .viewer {
+    width: 100vw;
+    height: 100dvh;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    background: var(--color-bg);
+    color: var(--color-ink);
+    overscroll-behavior: contain;
+  }
+  .viewer::backdrop {
+    background: var(--color-bg);
+  }
+  /* Pinch is left to the browser; horizontal pans swipe between images. */
+  .viewer-slide {
+    touch-action: pan-x pinch-zoom;
+  }
+  /* Zoomed (double-tap/click): the image is twice as big and pans inside its slide. */
+  .viewer[data-zoomed] .viewer-track {
+    overflow-x: hidden;
+  }
+  .viewer-slide[data-zoomed] {
+    overflow: auto;
+    touch-action: pan-x pan-y pinch-zoom;
+    cursor: zoom-out;
+  }
+  .viewer-slide[data-zoomed] img {
+    width: 200%;
+    height: 200%;
+    max-width: none;
+  }
+  .viewer-slide:not([data-zoomed]) {
+    cursor: zoom-in;
+  }
+  .viewer-nav {
+    @apply icon-btn absolute top-1/2 hidden -translate-y-1/2 border bg-bg/80 md:inline-flex;
+  }
+</style>
+
+<script>
+  const reduce = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  /** Index of the slide closest to the track's scroll position. */
+  const current = (track: HTMLElement) => Math.round(track.scrollLeft / Math.max(track.clientWidth, 1));
+  const go = (track: HTMLElement, i: number, smooth = true) =>
+    track.scrollTo({ left: i * track.clientWidth, behavior: smooth && !reduce() ? "smooth" : "instant" });
+
+  document.querySelectorAll<HTMLElement>("[data-gallery]").forEach((gallery) => {
+    const track = gallery.querySelector<HTMLElement>("[data-track]");
+    if (!track) return;
+    const dots = [...gallery.querySelectorAll<HTMLElement>("[data-dot]")];
+    const thumbs = [...gallery.querySelectorAll<HTMLButtonElement>("[data-thumb]")];
+    const viewer = gallery.nextElementSibling as HTMLDialogElement | null;
+
+    // Dots and thumbnails follow the swipe (scrollend where supported, else a short debounce).
+    let shown = 0;
+    const sync = () => {
+      const i = current(track);
+      if (i === shown) return;
+      shown = i;
+      dots.forEach((d, n) => (d.classList.toggle("bg-ink", n === i), d.classList.toggle("bg-line", n !== i)));
+      thumbs.forEach((t, n) => t.setAttribute("aria-current", String(n === i)));
+    };
+    let timer = 0;
+    track.addEventListener("scroll", () => (clearTimeout(timer), (timer = window.setTimeout(sync, 60))), { passive: true });
+    thumbs.forEach((t) => t.addEventListener("click", () => go(track, Number(t.dataset.thumb))));
+
+    if (!viewer?.matches("[data-viewer]")) return;
+    const vtrack = viewer.querySelector<HTMLElement>("[data-vtrack]")!;
+    const slides = [...viewer.querySelectorAll<HTMLElement>("[data-vslide]")];
+    const count = viewer.querySelector<HTMLElement>("[data-vcount]")!;
+    let vi = 0; // viewer image index (a closed dialog reads scrollLeft as 0)
+
+    const unzoom = () => {
+      viewer.removeAttribute("data-zoomed");
+      slides.forEach((s) => s.removeAttribute("data-zoomed"));
+    };
+    const vgo = (i: number) => {
+      unzoom();
+      vi = Math.min(Math.max(i, 0), slides.length - 1); // set now: quick presses step from the target
+      go(vtrack, vi);
+    };
+    vtrack.addEventListener(
+      "scroll",
+      () => {
+        if (!viewer.open) return;
+        vi = current(vtrack);
+        if (slides.length > 1) count.textContent = `${vi + 1} / ${slides.length}`;
+      },
+      { passive: true },
+    );
+
+    gallery.addEventListener("click", (e) => {
+      const btn = (e.target as Element).closest<HTMLElement>("[data-open]");
+      if (!btn) return;
+      vi = Number(btn.dataset.open);
+      viewer.showModal();
+      go(vtrack, vi, false);
+    });
+    viewer.addEventListener("close", () => {
+      unzoom();
+      // Leave the page gallery on the image the viewer ended on, focus on it.
+      go(track, vi, false);
+      gallery.querySelectorAll<HTMLElement>("[data-open]")[vi]?.focus({ preventScroll: true });
+    });
+    viewer.querySelector("[data-vclose]")!.addEventListener("click", () => viewer.close());
+    viewer.querySelector("[data-vprev]")?.addEventListener("click", () => vgo(vi - 1));
+    viewer.querySelector("[data-vnext]")?.addEventListener("click", () => vgo(vi + 1));
+    viewer.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowLeft") (e.preventDefault(), vgo(vi - 1));
+      else if (e.key === "ArrowRight") (e.preventDefault(), vgo(vi + 1));
+    });
+
+    // Double-tap / double-click: zoom to 2× around the point, again to zoom out.
+    // (Mobile browsers fire dblclick for a double tap.)
+    viewer.addEventListener("dblclick", (e) => {
+      const slide = (e.target as Element).closest<HTMLElement>("[data-vslide]");
+      if (!slide) return;
+      if (slide.hasAttribute("data-zoomed")) return unzoom();
+      const box = slide.getBoundingClientRect();
+      const x = (e.clientX - box.left) / box.width;
+      const y = (e.clientY - box.top) / box.height;
+      viewer.setAttribute("data-zoomed", "");
+      slide.setAttribute("data-zoomed", "");
+      slide.scrollTo({ left: x * slide.scrollWidth - box.width / 2, top: y * slide.scrollHeight - box.height / 2 });
+    });
+  });
+</script>
