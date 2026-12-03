@@ -1,0 +1,261 @@
+---
+// QuickBuy: one modal <dialog> per page with two modes, opened by the card
+// links a[data-quick-buy="add" | "buy"] (components/ProductCard.astro). The
+// product comes from the card's data-qb attribute, so opening it needs no
+// request. Products with exactly one variant skip the modal.
+// "add": add to the localStorage cart, toast "Added to bag", close.
+// "buy": add to the cart and go to /checkout.
+// Without JS those links simply open the product page.
+// Needs <SizeChartModal /> on the same page for the "Size chart" link.
+import Icon from "./layout/Icon.astro";
+---
+<dialog id="quick-buy" class="modal" aria-labelledby="qb-name">
+  <form class="flex max-h-[inherit] flex-col" data-qb-form novalidate>
+    <div class="flex gap-3 border-b p-4 pr-2">
+      <img data-qb-img alt="" width="64" height="80" class="aspect-[4/5] w-16 shrink-0 bg-line object-cover" />
+      <div class="min-w-0 flex-1 pt-0.5">
+        <h2 id="qb-name" class="line-clamp-2 text-sm leading-5" data-qb-name></h2>
+        <p class="mt-1 text-base font-bold tabular-nums" data-qb-price></p>
+      </div>
+      <button type="button" class="icon-btn -mt-2 self-start" data-qb-close aria-label="Close">
+        <Icon name="close" />
+      </button>
+    </div>
+
+    <div class="space-y-5 overflow-y-auto p-4">
+      <fieldset data-qb-colors hidden>
+        <legend class="caps mb-2 text-[11px]">Color<span class="font-normal normal-case tracking-normal text-muted" data-qb-color-name></span></legend>
+        <div class="flex flex-wrap gap-2" data-qb-color-options></div>
+      </fieldset>
+
+      <fieldset class="relative" data-qb-sizes hidden>
+        <legend class="caps mb-2 text-[11px]">Size</legend>
+        <button type="button" class="absolute -top-6 right-0 text-xs leading-4 underline underline-offset-2" data-qb-chart hidden>Size chart</button>
+        <div class="flex flex-wrap gap-2" data-qb-size-options></div>
+      </fieldset>
+
+      <div>
+        <span class="caps mb-2 block text-[11px]" id="qb-qty-label">Quantity</span>
+        <div class="inline-flex items-center rounded-sm border" role="group" aria-labelledby="qb-qty-label">
+          <button type="button" class="flex size-10 items-center justify-center text-lg disabled:text-line" data-qb-dec aria-label="Decrease quantity">−</button>
+          <output class="w-10 text-center tabular-nums" data-qb-qty aria-live="polite">1</output>
+          <button type="button" class="flex size-10 items-center justify-center text-lg disabled:text-line" data-qb-inc aria-label="Increase quantity">+</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="border-t p-4">
+      <p class="mb-2 min-h-4 text-xs text-muted" data-qb-hint aria-live="polite"></p>
+      <button
+        type="submit"
+        class="caps flex h-12 w-full items-center justify-center gap-2 rounded-sm bg-ink text-xs text-bg disabled:cursor-not-allowed disabled:bg-line disabled:text-muted"
+        data-qb-confirm
+        disabled
+      ></button>
+    </div>
+  </form>
+</dialog>
+
+<p
+  class="pointer-events-none fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-sm bg-ink px-4 py-2.5 text-sm whitespace-nowrap text-bg empty:hidden"
+  role="status"
+  data-toast
+></p>
+
+<script>
+  import { addToCart } from "./islands/cart.ts";
+
+  type Variant = { sku: string; size: string; color: string; maxQty: number };
+  type Product = {
+    slug: string;
+    name: string;
+    price: number;
+    priceText: string;
+    currency: string;
+    image: string | null;
+    sizeChartId: number | null;
+    variants: Variant[];
+  };
+  type Mode = "add" | "buy";
+
+  const dialog = document.getElementById("quick-buy") as HTMLDialogElement;
+  const $ = <T extends Element = HTMLElement>(s: string) => dialog.querySelector<T>(s)!;
+  const form = $<HTMLFormElement>("[data-qb-form]");
+  const img = $<HTMLImageElement>("[data-qb-img]");
+  const colorsBox = $("[data-qb-colors]");
+  const sizesBox = $("[data-qb-sizes]");
+  const chartBtn = $<HTMLButtonElement>("[data-qb-chart]");
+  const qtyOut = $<HTMLOutputElement>("[data-qb-qty]");
+  const dec = $<HTMLButtonElement>("[data-qb-dec]");
+  const inc = $<HTMLButtonElement>("[data-qb-inc]");
+  const hint = $("[data-qb-hint]");
+  const confirmBtn = $<HTMLButtonElement>("[data-qb-confirm]");
+  const toastEl = document.querySelector<HTMLElement>("[data-toast]")!;
+
+  let product: Product;
+  let mode: Mode = "add";
+  let colors: string[] = []; // only when the product has more than one colour
+  let sizes: string[] = []; // only when sizes aren't all empty
+  let color = "";
+  let size = "";
+  let qty = 1;
+  let opener: HTMLElement | null = null;
+
+  const uniq = (a: string[]) => [...new Set(a)];
+  const matches = (v: Variant, c: string, s: string | null) =>
+    (!colors.length || v.color === c) && (s === null || v.size === s);
+  const available = (c: string | null, s: string | null) =>
+    product.variants.some((v) => v.maxQty > 0 && (c === null || matches(v, c, null)) && (s === null || v.size === s));
+  /** The variant the choices point at, or null while something is missing. */
+  function selected(): Variant | null {
+    if ((colors.length && !color) || (sizes.length && !size)) return null;
+    return product.variants.find((v) => matches(v, color, sizes.length ? size : null)) ?? null;
+  }
+
+  let toastTimer = 0;
+  function toast(text: string) {
+    toastEl.textContent = text;
+    clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => (toastEl.textContent = ""), 2500);
+  }
+
+  function add(p: Product, v: Variant, n: number, m: Mode) {
+    addToCart({ sku: v.sku, qty: n, name: p.name, slug: p.slug, size: v.size, color: v.color, unitPrice: p.price, currency: p.currency });
+    if (m === "buy") location.href = "/checkout";
+    else toast("Added to bag");
+  }
+
+  /** Radio buttons styled as boxes; sold-out options are crossed out and disabled. */
+  function options(box: HTMLElement, name: string, values: string[], current: string, isAvailable: (v: string) => boolean) {
+    const wrap = box.querySelector<HTMLElement>("[data-qb-color-options], [data-qb-size-options]")!;
+    wrap.replaceChildren(
+      ...values.map((value) => {
+        const label = document.createElement("label");
+        const input = document.createElement("input");
+        input.type = "radio";
+        input.name = name;
+        input.value = value;
+        input.className = "peer sr-only";
+        input.checked = value === current;
+        input.disabled = !isAvailable(value);
+        const text = document.createElement("span");
+        text.className =
+          "flex h-10 min-w-10 cursor-pointer items-center justify-center rounded-sm border px-3 text-sm " +
+          "peer-checked:border-ink peer-checked:bg-ink peer-checked:text-bg " +
+          "peer-disabled:cursor-not-allowed peer-disabled:text-muted peer-disabled:line-through peer-disabled:bg-line/40 " +
+          "peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent";
+        text.textContent = value;
+        if (input.disabled) {
+          const sr = document.createElement("span");
+          sr.className = "sr-only";
+          sr.textContent = " (sold out)";
+          text.appendChild(sr);
+        }
+        label.appendChild(input);
+        label.appendChild(text);
+        return label;
+      }),
+    );
+  }
+
+  function render() {
+    options(colorsBox, "qb-color", colors, color, (c) => available(c, null));
+    options(sizesBox, "qb-size", sizes, size, (s) => available(colors.length ? color || null : null, s));
+    $("[data-qb-color-name]").textContent = color ? `: ${color}` : "";
+
+    const v = selected();
+    const max = v ? v.maxQty : 1;
+    qty = Math.min(Math.max(qty, 1), Math.max(max, 1));
+    qtyOut.value = String(qty);
+    dec.disabled = !v || qty <= 1;
+    inc.disabled = !v || qty >= max;
+
+    const ok = !!v && v.maxQty > 0;
+    confirmBtn.disabled = !ok;
+    const missing = [colors.length && !color && "a color", sizes.length && !size && "a size"].filter(Boolean);
+    hint.textContent = missing.length ? `Select ${missing.join(" and ")}` : v && v.maxQty === 0 ? "Sold out" : "";
+  }
+
+  function open(p: Product, m: Mode, from: HTMLElement) {
+    product = p;
+    mode = m;
+    opener = from;
+    colors = uniq(p.variants.map((v) => v.color));
+    if (colors.length < 2) colors = [];
+    sizes = uniq(p.variants.map((v) => v.size));
+    if (sizes.every((s) => s === "")) sizes = [];
+    // Preselect when only one choice is possible.
+    const inStockColors = colors.filter((c) => available(c, null));
+    color = inStockColors.length === 1 ? inStockColors[0]! : "";
+    const inStockSizes = sizes.filter((s) => available(colors.length ? color || null : null, s));
+    size = inStockSizes.length === 1 && (!colors.length || color) ? inStockSizes[0]! : "";
+    qty = 1;
+
+    img.src = p.image ?? "";
+    img.hidden = !p.image;
+    $("[data-qb-name]").textContent = p.name;
+    $("[data-qb-price]").textContent = p.priceText;
+    colorsBox.hidden = !colors.length;
+    sizesBox.hidden = !sizes.length;
+    chartBtn.hidden = !p.sizeChartId;
+    confirmBtn.replaceChildren(m === "buy" ? "Buy now" : "Add to bag");
+    render();
+    dialog.showModal();
+  }
+
+  form.addEventListener("change", (e) => {
+    const input = e.target as HTMLInputElement;
+    if (input.name === "qb-color") {
+      color = input.value;
+      if (size && !available(color, size)) size = ""; // that size isn't left in this colour
+    } else if (input.name === "qb-size") size = input.value;
+    render();
+    // render() rebuilt the radios: keep keyboard focus on the one just picked.
+    form.querySelector<HTMLInputElement>(`input[name="${input.name}"]:checked`)?.focus();
+  });
+  dec.addEventListener("click", () => (qty--, render()));
+  inc.addEventListener("click", () => (qty++, render()));
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const v = selected();
+    if (!v || v.maxQty < 1) return;
+    dialog.close();
+    add(product, v, qty, mode);
+  });
+  chartBtn.addEventListener("click", () =>
+    window.dispatchEvent(new CustomEvent("size-chart:open", { detail: { id: product.sizeChartId } })),
+  );
+  $("[data-qb-close]").addEventListener("click", () => dialog.close());
+  dialog.addEventListener("click", (e) => e.target === dialog && dialog.close());
+  dialog.addEventListener("close", () => opener?.isConnected && opener.focus());
+
+  // Card links → quick buy. They stay links (product page) until this runs.
+  function start(link: HTMLElement) {
+    const raw = link.closest<HTMLElement>("[data-qb]")?.dataset.qb;
+    if (!raw) return false;
+    const p = JSON.parse(raw) as Product;
+    const m = link.dataset.quickBuy === "buy" ? "buy" : "add";
+    if (p.variants.length === 1) {
+      const v = p.variants[0]!;
+      if (v.maxQty < 1) return false;
+      add(p, v, 1, m);
+    } else {
+      open(p, m, link);
+    }
+    return true;
+  }
+  document.addEventListener("click", (e) => {
+    const link = (e.target as Element).closest<HTMLElement>("a[data-quick-buy]");
+    if (!link || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; // new-tab clicks still open the page
+    if (start(link)) e.preventDefault();
+  });
+  // They act as buttons now: announce them so and let Space press them.
+  document.querySelectorAll<HTMLElement>("a[data-quick-buy]").forEach((a) => a.setAttribute("role", "button"));
+  document.addEventListener("keydown", (e) => {
+    const link = (e.target as Element).closest?.<HTMLElement>("a[data-quick-buy]");
+    if (link && e.key === " ") {
+      e.preventDefault();
+      start(link);
+    }
+  });
+</script>

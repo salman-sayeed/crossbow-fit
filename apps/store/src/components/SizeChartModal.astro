@@ -1,0 +1,132 @@
+---
+// Size chart in a modal <dialog>. Reusable: put it on a page once, then open it
+// with a button that has data-size-chart="<chart id>", or from another script:
+//   window.dispatchEvent(new CustomEvent("size-chart:open", { detail: { id } }))
+// It opens on top of QuickBuy; closing it returns focus to whatever opened it.
+// Charts come from GET /api/size-charts/<id> (cached per page).
+import Icon from "./layout/Icon.astro";
+---
+<dialog id="size-chart" class="modal" aria-labelledby="size-chart-title">
+  <div class="flex max-h-[inherit] flex-col">
+    <div class="flex items-center justify-between gap-2 border-b py-2 pr-2 pl-4">
+      <h2 id="size-chart-title" class="caps text-xs font-semibold" data-sc-title>Size chart</h2>
+      <button type="button" class="icon-btn" data-sc-close aria-label="Close size chart">
+        <Icon name="close" />
+      </button>
+    </div>
+    <div class="overflow-y-auto p-4" data-sc-body aria-live="polite"></div>
+  </div>
+</dialog>
+
+<script>
+  type Chart = {
+    id: number;
+    name: string;
+    image: string | null;
+    note: string | null;
+    rows: { columns: string[]; rows: string[][] } | null;
+  };
+
+  const dialog = document.getElementById("size-chart") as HTMLDialogElement;
+  const title = dialog.querySelector<HTMLElement>("[data-sc-title]")!;
+  const body = dialog.querySelector<HTMLElement>("[data-sc-body]")!;
+  const cache = new Map<number, Promise<Chart | null>>();
+  let opener: HTMLElement | null = null;
+
+  const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text?: string) => {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  };
+
+  function load(id: number): Promise<Chart | null> {
+    let p = cache.get(id);
+    if (!p) {
+      p = fetch(`/api/size-charts/${id}`)
+        .then((r) => (r.ok ? (r.json() as Promise<{ chart?: Chart }>) : null))
+        .then((d) => (d?.chart as Chart) ?? null)
+        .catch(() => null);
+      p.then((c) => c || cache.delete(id)); // retry failures next time
+      cache.set(id, p);
+    }
+    return p;
+  }
+
+  function render(chart: Chart) {
+    title.textContent = chart.name;
+    body.replaceChildren();
+    if (chart.image) {
+      // Tap to zoom: the image doubles in width and the box scrolls.
+      const wrap = el("div", "overflow-auto border mb-4");
+      const btn = el("button", "block w-full cursor-zoom-in");
+      btn.type = "button";
+      btn.setAttribute("aria-pressed", "false");
+      btn.setAttribute("aria-label", "Zoom size chart image");
+      const img = el("img", "w-full h-auto");
+      img.src = chart.image;
+      img.alt = `${chart.name} size chart`;
+      btn.appendChild(img);
+      btn.addEventListener("click", () => {
+        const zoomed = btn.getAttribute("aria-pressed") !== "true";
+        btn.setAttribute("aria-pressed", String(zoomed));
+        btn.classList.toggle("w-[200%]", zoomed);
+        btn.classList.toggle("w-full", !zoomed);
+        btn.classList.toggle("cursor-zoom-out", zoomed);
+      });
+      wrap.appendChild(btn);
+      body.appendChild(wrap);
+    }
+    if (chart.rows) {
+      const wrap = el("div", "overflow-x-auto");
+      const table = el("table", "w-full text-sm tabular-nums border-collapse");
+      table.appendChild(el("caption", "sr-only", `${chart.name} measurements`));
+      const head = el("tr");
+      chart.rows.columns.forEach((c) => {
+        const th = el("th", "caps text-[11px] text-left border-b border-ink px-2 py-2 font-semibold", c);
+        th.scope = "col";
+        head.appendChild(th);
+      });
+      const thead = el("thead");
+      thead.appendChild(head);
+      const tbody = el("tbody");
+      chart.rows.rows.forEach((r) => {
+        const tr = el("tr");
+        r.forEach((cell, i) => {
+          const td = el(i === 0 ? "th" : "td", "border-b px-2 py-2 text-left font-normal", cell);
+          if (i === 0) (td as HTMLTableCellElement).scope = "row";
+          tr.appendChild(td);
+        });
+        tbody.appendChild(tr);
+      });
+      table.appendChild(thead);
+      table.appendChild(tbody);
+      wrap.appendChild(table);
+      body.appendChild(wrap);
+    }
+    if (chart.note) body.appendChild(el("p", "mt-4 text-sm text-muted", chart.note));
+  }
+
+  async function open(id: number) {
+    opener = document.activeElement as HTMLElement | null;
+    title.textContent = "Size chart";
+    body.replaceChildren(el("p", "text-sm text-muted", "Loading…"));
+    if (!dialog.open) dialog.showModal();
+    const chart = await load(id);
+    if (!dialog.open) return;
+    if (chart) render(chart);
+    else body.replaceChildren(el("p", "text-sm", "Couldn't load the size chart. Please try again."));
+  }
+
+  window.addEventListener("size-chart:open", (e) => {
+    const id = Number((e as CustomEvent<{ id: number }>).detail?.id);
+    if (id > 0) open(id);
+  });
+  document.addEventListener("click", (e) => {
+    const btn = (e.target as Element).closest<HTMLElement>("[data-size-chart]");
+    if (btn) open(Number(btn.dataset.sizeChart));
+  });
+  dialog.querySelector("[data-sc-close]")!.addEventListener("click", () => dialog.close());
+  dialog.addEventListener("click", (e) => e.target === dialog && dialog.close());
+  dialog.addEventListener("close", () => opener?.isConnected && opener.focus());
+</script>

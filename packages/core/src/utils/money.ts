@@ -55,12 +55,22 @@ export function calcCodAmount(total: number, amountPaid: number): number {
   return total - amountPaid;
 }
 
-/** Display only, e.g. formatMoney(1250, "BDT") -> "BDT 1,250" / "৳1,250" depending on locale. */
+/**
+ * Display only: formatMoney(1450, "BDT") -> "৳1,450". Whole units, no decimals,
+ * the currency's own narrow symbol (from Intl, so nothing is hardcoded here).
+ */
 export function formatMoney(amount: number, currency: string, locale = "en-BD"): string {
   return new Intl.NumberFormat(locale, {
     style: "currency",
     currency,
+    currencyDisplay: "narrowSymbol",
     maximumFractionDigits: 0,
     minimumFractionDigits: 0,
   }).format(amount);
+}
+
+/** Whole percent off, e.g. 1450 instead of 1990 -> 27. 0 when not discounted. */
+export function discountPercent(price: number, compareAtPrice: number | null | undefined): number {
+  if (!compareAtPrice || compareAtPrice <= price) return 0;
+  return Math.round(((compareAtPrice - price) / compareAtPrice) * 100);
 }

@@ -6,13 +6,20 @@
  */
 export { type Database, getDb, pingDb } from "./client.ts";
 export {
+  listProducts,
   listActiveProducts,
   getProductBySlug,
   searchActiveProducts,
   type StoreProduct,
   type ListProductsOptions,
   type SearchResult,
+  type ListedProduct,
+  type ListedVariant,
+  type ListProductsInput,
+  type ProductListing,
+  type ListingCategory,
 } from "./products.ts";
+export { getSizeChart, type SizeChart } from "./sizeCharts.ts";
 export { listCategories, type Category } from "./categories.ts";
 export {
   createOrder,

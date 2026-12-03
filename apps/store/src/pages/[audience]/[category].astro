@@ -1,0 +1,28 @@
+---
+// /men/t-shirts, /women/shirts, /unisex/hoodies. Static routes (/product/…,
+// /order/…, /api/…) win over this one, so only these three audiences land here.
+import { env } from "cloudflare:workers";
+import type { Audience } from "@crossbow/core/constants";
+import CategoryPage from "../../components/CategoryPage.astro";
+import Layout from "../../layouts/Layout.astro";
+import { type ListingSection, loadListing } from "../../lib/listing.ts";
+
+const SECTIONS: Record<string, ListingSection> = {
+  men: { basePath: "/men", label: "Men", audience: "men" satisfies Audience },
+  women: { basePath: "/women", label: "Women", audience: "women" },
+  unisex: { basePath: "/unisex", label: "Unisex", audience: "unisex" },
+};
+const section = Object.hasOwn(SECTIONS, Astro.params.audience ?? "") ? SECTIONS[Astro.params.audience!] : undefined;
+const slug = (Astro.params.category ?? "").toLowerCase();
+const result = section && /^[a-z0-9-]{1,80}$/.test(slug) ? await loadListing(env.DB, Astro.url, section, slug) : null;
+if (result?.kind === "redirect") return Astro.redirect(result.to, 302);
+if (result?.kind !== "ok") Astro.response.status = 404;
+---
+{result?.kind === "ok" ? (
+  <CategoryPage view={result.view} />
+) : (
+  <Layout title="Not found" noindex>
+    <h1 class="text-xl font-bold">Page not found</h1>
+    <p><a href="/">Back to the shop</a></p>
+  </Layout>
+)}

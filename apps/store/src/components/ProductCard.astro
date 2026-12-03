@@ -1,0 +1,146 @@
+---
+// Product card for listings. No JS of its own: image and title link to the
+// product page; the two action links open the QuickBuy modal once its script
+// is on the page (step 3) and fall back to the product page without JS.
+import type { ListedProduct } from "@crossbow/core/db/store";
+import { discountPercent, formatMoney } from "@crossbow/core/utils/money";
+import { productImageSrcset, productImageUrl } from "../lib/images";
+import Icon from "./layout/Icon.astro";
+
+interface Props {
+  product: ListedProduct;
+  /** Position in the grid. The first row loads eagerly (LCP); the rest lazily. */
+  index?: number;
+}
+const { product: p, index = 99 } = Astro.props;
+
+const href = `/product/${p.slug}`;
+const off = p.soldOut ? 0 : discountPercent(p.price, p.compareAtPrice);
+const status = p.soldOut ? "sold-out" : p.isHot ? "hot" : p.isNew ? "new" : null;
+// What the QuickBuy modal needs (components/QuickBuy.astro reads it). Prices
+// are formatted here so the browser script doesn't need a formatter.
+const quickBuy = p.soldOut
+  ? undefined
+  : JSON.stringify({
+      slug: p.slug,
+      name: p.name,
+      price: p.price,
+      priceText: formatMoney(p.price, p.currency),
+      currency: p.currency,
+      image: p.image ? productImageUrl(p.image.key, 400) : null,
+      sizeChartId: p.sizeChartId,
+      variants: p.variants,
+    });
+// Grid: 2 columns on mobile, 3 from md, 4 from lg (page padding/gaps are small next to this).
+const sizes = "(min-width: 1024px) 25vw, (min-width: 768px) 33vw, 50vw";
+---
+<article
+  class="group relative flex flex-col border border-transparent p-1.5 transition-[border-color] duration-200 hover:border-ink sm:p-2"
+  data-product-card
+  data-product-id={p.id}
+  data-qb={quickBuy}
+>
+  <a
+    href={href}
+    tabindex="-1"
+    aria-hidden="true"
+    class="relative block aspect-[4/5] overflow-hidden bg-line"
+  >
+    {p.image && (
+      <img
+        src={productImageUrl(p.image.key, 400)}
+        srcset={productImageSrcset(p.image.key)}
+        sizes={sizes}
+        width="400"
+        height="500"
+        alt={p.name}
+        loading={index < 4 ? "eager" : "lazy"}
+        fetchpriority={index < 2 ? "high" : undefined}
+        decoding="async"
+        class:list={[
+          "h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.03]",
+          p.soldOut && "opacity-60 grayscale",
+        ]}
+      />
+    )}
+
+    {off > 0 && (
+      <span class="badge absolute top-2 left-2 bg-accent text-bg">-{off}%</span>
+    )}
+    {status === "sold-out" && (
+      <span class="badge absolute top-2 right-2 bg-muted text-bg">Sold out</span>
+    )}
+    {status === "hot" && <span class="badge absolute top-2 right-2 bg-ink text-bg">Hot</span>}
+    {status === "new" && <span class="badge absolute top-2 right-2 border border-ink bg-bg text-ink">New</span>}
+    {p.soldOut && (
+      <span class="absolute inset-0 flex items-center justify-center">
+        <span class="caps bg-bg/90 px-3 py-1.5 text-xs text-ink">Sold out</span>
+      </span>
+    )}
+  </a>
+
+  <div class="flex flex-1 flex-col pt-2.5">
+    <p class="flex flex-wrap items-baseline gap-x-2">
+      <span class="text-base font-bold text-ink tabular-nums">{formatMoney(p.price, p.currency)}</span>
+      {p.compareAtPrice && p.compareAtPrice > p.price && (
+        <span class="text-xs text-muted tabular-nums">
+          <span class="sr-only">Regular price</span>
+          <s>{formatMoney(p.compareAtPrice, p.currency)}</s>
+        </span>
+      )}
+    </p>
+
+    <h3 class="mt-1 mb-3 min-h-10 text-sm leading-5">
+      <a href={href} class="line-clamp-2 hover:underline">{p.name}</a>
+    </h3>
+
+    <div class="mt-auto flex items-center gap-2">
+      {p.soldOut ? (
+        <>
+          <button
+            type="button"
+            disabled
+            aria-label={`Add ${p.name} to bag (sold out)`}
+            class="flex size-10 shrink-0 cursor-not-allowed items-center justify-center rounded-full border border-line text-muted"
+          >
+            <Icon name="bag-plus" size={20} />
+          </button>
+          <button
+            type="button"
+            disabled
+            class="caps h-10 min-w-0 flex-1 cursor-not-allowed rounded-sm bg-line text-[11px] text-muted"
+          >
+            Sold out
+          </button>
+        </>
+      ) : (
+        <>
+          <a
+            href={href}
+            data-quick-buy="add"
+            aria-label={`Add ${p.name} to bag`}
+            class="flex size-10 shrink-0 items-center justify-center rounded-full border border-ink text-ink transition-colors duration-200 hover:bg-ink hover:text-bg"
+          >
+            <Icon name="bag-plus" size={20} />
+          </a>
+          <a
+            href={href}
+            data-quick-buy="buy"
+            aria-label={`Buy now: ${p.name}`}
+            class="caps flex h-10 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-sm bg-ink px-2 text-[11px] whitespace-nowrap text-bg"
+          >
+            <Icon name="bolt" size={16} class="shrink-0 max-[360px]:hidden" />
+            Buy now
+          </a>
+        </>
+      )}
+    </div>
+  </div>
+</article>
+
+<style>
+  @reference "../styles/global.css";
+  .badge {
+    @apply caps rounded-sm px-1.5 py-0.5 text-[10px] leading-4 tracking-[0.08em];
+  }
+</style>

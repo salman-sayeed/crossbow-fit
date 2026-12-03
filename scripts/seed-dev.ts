@@ -1,13 +1,21 @@
-// Sample data for LOCAL development only: 2 categories, 4 products with
-// variants, and a settings document. Safe to run again (skips what exists).
+// Sample data for LOCAL development only: 5 categories, 12 products with
+// variants, 2 size charts, a settings document, and 4:5 placeholder images
+// (solid tiles with the product name) until R2 upload exists.
+// Safe to run again (skips what exists; images are only written if missing).
 //
 //   pnpm seed:dev
 //
 // Refuses --remote on purpose: this must never touch the real store.
+// Images go to apps/store/public/images/dev/ (git-ignored and in .assetsignore,
+// so they're never deployed).
 
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import opentype from "opentype.js";
+import sharp from "sharp";
 import { searchTerms } from "../packages/core/src/utils/search.ts";
-import { categoryInput, productInput, settingsSchema } from "../packages/core/src/schema/index.ts";
-import { describe, exec, lit, targetFromArgs } from "./lib/d1.ts";
+import { categoryInput, productInput, settingsSchema, sizeChartInput } from "../packages/core/src/schema/index.ts";
+import { ROOT, describe, exec, lit, targetFromArgs } from "./lib/d1.ts";
 
 if (process.argv.includes("--remote")) {
   console.error("seed-dev is for local development only. Refusing --remote.");
@@ -17,77 +25,182 @@ const target = targetFromArgs();
 console.log(`Target: ${describe(target)}`);
 
 const categories = [
-  { name: "Clothing", slug: "clothing", sortOrder: 1, active: true },
-  { name: "Accessories", slug: "accessories", sortOrder: 2, active: true },
+  { name: "T-Shirts", slug: "t-shirts", sortOrder: 1, active: true },
+  { name: "Shirts", slug: "shirts", sortOrder: 2, active: true },
+  { name: "Hoodies", slug: "hoodies", sortOrder: 3, active: true },
+  { name: "Pants", slug: "pants", sortOrder: 4, active: true },
+  { name: "Accessories", slug: "accessories", sortOrder: 5, active: true },
 ].map((c) => categoryInput.parse(c));
 
+const sizeCharts = [
+  {
+    name: "Drop shoulder tee",
+    note: "Measurements in inches. Model is 5'10\" and wears L.",
+    rows: {
+      columns: ["Size", "Chest", "Length", "Shoulder"],
+      rows: [
+        ["S", "40", "27", "20"],
+        ["M", "42", "28", "21"],
+        ["L", "44", "29", "22"],
+        ["XL", "46", "30", "23"],
+      ],
+    },
+  },
+  { name: "Cropped tee", note: "Fits true to size. Model is 5'5\" and wears S." },
+].map((c) => sizeChartInput.parse(c));
+
+type Seed = {
+  categorySlug: string;
+  sizeChart?: string; // size chart name
+  daysOld: number; // < 30 shows the "New" badge
+  soldCount?: number;
+  tile: string; // placeholder tile colour
+  [key: string]: unknown;
+};
+
+const sizes = (prefix: string, color: string, stocks: number[], names = ["S", "M", "L", "XL"]) =>
+  stocks.map((stock, i) => ({ sku: `${prefix}-${names[i]}`, size: names[i], color, stock }));
+
 // categoryId is filled from categorySlug at insert time.
-const products = [
+const products = ([
   {
-    categorySlug: "clothing",
-    slug: "classic-crew-tee",
-    name: "Classic Crew Tee",
+    categorySlug: "t-shirts", sizeChart: "Drop shoulder tee", daysOld: 90, soldCount: 42, tile: "#2B2B2B",
+    slug: "classic-crew-tee", name: "Classic Crew Tee", audience: "men", price: 690, compareAtPrice: 850, featured: true,
     description: "Sample product. 180 GSM cotton crew neck tee.",
-    audience: "men",
-    price: 690,
-    compareAtPrice: 850,
-    featured: true,
-    variants: [
-      { sku: "CCT-BLK-M", size: "M", color: "Black", stock: 12 },
-      { sku: "CCT-BLK-L", size: "L", color: "Black", stock: 8 },
-      { sku: "CCT-WHT-M", size: "M", color: "White", stock: 5 },
-      { sku: "CCT-WHT-L", size: "L", color: "White", stock: 0 },
-    ],
+    variants: [...sizes("CCT-BLK", "Black", [4, 12, 8, 0]), ...sizes("CCT-WHT", "White", [2, 5, 0, 0])],
   },
   {
-    categorySlug: "clothing",
-    slug: "relaxed-linen-shirt",
-    name: "Relaxed Linen Shirt",
+    categorySlug: "t-shirts", sizeChart: "Drop shoulder tee", daysOld: 5, soldCount: 18, tile: "#5B6B5A",
+    slug: "drop-shoulder-tee", name: "Drop Shoulder Tee", audience: "unisex", price: 790, isHot: true,
+    description: "Sample product. Boxy fit, dropped shoulders, 220 GSM.",
+    variants: [...sizes("DST-OLV", "Olive", [3, 6, 6, 2]), ...sizes("DST-BLK", "Black", [0, 4, 5, 1])],
+  },
+  {
+    categorySlug: "t-shirts", daysOld: 45, soldCount: 60, tile: "#8C2F39",
+    slug: "crossbow-graphic-tee", name: "Crossbow Graphic Tee", audience: "men", price: 750, compareAtPrice: 990,
+    description: "Sample product. Front print, sold out.",
+    variants: sizes("CGT-MRN", "Maroon", [0, 0, 0]),
+  },
+  {
+    categorySlug: "t-shirts", sizeChart: "Cropped tee", daysOld: 12, soldCount: 7, tile: "#C9B8A6",
+    slug: "cropped-rib-tee", name: "Cropped Rib Tee", audience: "women", price: 590,
+    description: "Sample product. Ribbed cotton, cropped length.",
+    variants: sizes("CRT-SND", "Sand", [5, 8, 3], ["XS", "S", "M"]),
+  },
+  {
+    categorySlug: "shirts", daysOld: 50, soldCount: 11, tile: "#A89F86",
+    slug: "relaxed-linen-shirt", name: "Relaxed Linen Shirt", audience: "women", price: 1450,
     description: "Sample product. Loose fit, breathable linen blend.",
-    audience: "women",
-    price: 1450,
-    compareAtPrice: null,
-    featured: false,
-    variants: [
-      { sku: "RLS-SND-S", size: "S", color: "Sand", stock: 6 },
-      { sku: "RLS-SND-M", size: "M", color: "Sand", stock: 4 },
-      { sku: "RLS-OLV-M", size: "M", color: "Olive", stock: 3 },
-    ],
+    variants: [...sizes("RLS-SND", "Sand", [6, 4]), ...sizes("RLS-OLV", "Olive", [0, 3])],
   },
   {
-    categorySlug: "clothing",
-    slug: "oversized-hoodie",
-    name: "Oversized Hoodie",
+    categorySlug: "shirts", daysOld: 70, soldCount: 30, tile: "#3E5C76",
+    slug: "oxford-button-down", name: "Oxford Button-Down Shirt with a Longer Name", audience: "men", price: 1650,
+    compareAtPrice: 1990, isHot: true,
+    description: "Sample product. Long name to test the 2-line title clamp.",
+    variants: sizes("OBD-BLU", "Blue", [2, 7, 4, 1]),
+  },
+  {
+    categorySlug: "hoodies", sizeChart: "Drop shoulder tee", daysOld: 35, soldCount: 25, tile: "#6E6E6E",
+    slug: "oversized-hoodie", name: "Oversized Hoodie", audience: "unisex", price: 1890, compareAtPrice: 2290,
+    featured: true, isHot: true,
     description: "Sample product. Brushed fleece, drop shoulder.",
-    audience: "unisex",
-    price: 1890,
-    compareAtPrice: 2290,
-    featured: true,
+    variants: sizes("OSH-GRY", "Grey", [0, 10, 7, 2]),
+  },
+  {
+    categorySlug: "hoodies", daysOld: 3, tile: "#1F3A33",
+    slug: "zip-up-hoodie", name: "Zip-Up Hoodie", audience: "women", price: 2190,
+    description: "Sample product. New and already sold out (SOLD OUT beats NEW).",
+    variants: sizes("ZUH-GRN", "Green", [0, 0, 0]),
+  },
+  {
+    categorySlug: "pants", daysOld: 20, soldCount: 4, tile: "#7A6A4F",
+    slug: "cargo-pants", name: "Cargo Pants", audience: "men", price: 1790,
+    description: "Sample product. One variant only (quick buy skips the modal).",
+    variants: [{ sku: "CRG-KHK-32", size: "32", color: "Khaki", stock: 6 }],
+  },
+  {
+    categorySlug: "pants", daysOld: 80, soldCount: 9, tile: "#4A4458",
+    slug: "wide-leg-trousers", name: "Wide Leg Trousers", audience: "women", price: 1590, compareAtPrice: 1890,
+    description: "Sample product. High rise, wide leg.",
     variants: [
-      { sku: "OSH-GRY-M", size: "M", color: "Grey", stock: 10 },
-      { sku: "OSH-GRY-L", size: "L", color: "Grey", stock: 7 },
-      { sku: "OSH-GRY-XL", size: "XL", color: "Grey", stock: 2 },
+      ...sizes("WLT-BLK", "Black", [3, 5, 2], ["26", "28", "30"]),
+      ...sizes("WLT-CRM", "Cream", [1, 0, 0], ["26", "28", "30"]),
     ],
   },
   {
-    categorySlug: "accessories",
-    slug: "logo-cap",
-    name: "Logo Cap",
-    description: "Sample product. Adjustable cotton twill cap.",
-    audience: "unisex",
-    price: 490,
-    compareAtPrice: null,
-    featured: false,
-    variants: [
-      { sku: "CAP-BLK", size: "", color: "Black", stock: 20 },
-      { sku: "CAP-NVY", size: "", color: "Navy", stock: 15 },
-    ],
+    categorySlug: "accessories", daysOld: 100, soldCount: 50, tile: "#1A1A1A",
+    slug: "logo-cap", name: "Logo Cap", audience: "unisex", price: 490,
+    description: "Sample product. Adjustable cotton twill cap. One variant.",
+    variants: [{ sku: "CAP-BLK", size: "", color: "Black", stock: 20 }],
   },
-].map(({ categorySlug, ...p }) => ({
+  {
+    categorySlug: "accessories", daysOld: 8, soldCount: 2, tile: "#B5A58C",
+    slug: "canvas-tote", name: "Canvas Tote Bag", audience: "unisex", price: 390,
+    description: "Sample product. Heavy canvas tote. One variant.",
+    variants: [{ sku: "TOTE-NAT", size: "", color: "Natural", stock: 15 }],
+  },
+] satisfies Seed[]).map(({ categorySlug, sizeChart, daysOld, soldCount, tile, ...p }) => ({
   categorySlug,
+  sizeChart,
+  daysOld,
+  soldCount: soldCount ?? 0,
+  tile,
   // categoryId is a placeholder only for validation; the INSERT looks it up by slug.
-  product: productInput.parse({ ...p, categoryId: 1, status: "active" }),
+  product: productInput.parse({
+    ...p,
+    categoryId: 1,
+    status: "active",
+    images: [{ key: `dev/${p.slug}.webp`, alt: p.name }],
+  }),
 }));
+
+// ---- placeholder images: 4:5 tiles, 400w and 800w (+ an unsized copy) ----
+
+const IMAGES = join(ROOT, "apps/store/public/images/dev");
+const MONTSERRAT_700 = join(ROOT, "apps/store/node_modules/@fontsource/montserrat/files/montserrat-latin-700-normal.woff");
+const woff = readFileSync(MONTSERRAT_700);
+const font = opentype.parse(woff.buffer.slice(woff.byteOffset, woff.byteOffset + woff.byteLength));
+
+/** Name as SVG paths (no system fonts needed), wrapped to lines that fit. */
+function titlePaths(text: string, width: number, fontSize: number, centerY: number): string {
+  const measure = (s: string) => font.getAdvanceWidth(s, fontSize, { letterSpacing: 0.08 });
+  const lines: string[] = [];
+  for (const word of text.toUpperCase().split(/\s+/)) {
+    const last = lines[lines.length - 1];
+    if (last && measure(`${last} ${word}`) <= width * 0.8) lines[lines.length - 1] = `${last} ${word}`;
+    else lines.push(word);
+  }
+  const lineHeight = fontSize * 1.3;
+  const top = centerY - ((lines.length - 1) * lineHeight) / 2 + fontSize * 0.35;
+  return lines
+    .map((line, i) => {
+      const x = (width - measure(line)) / 2;
+      return font.getPath(line, x, top + i * lineHeight, fontSize, { letterSpacing: 0.08 }).toPathData(1);
+    })
+    .join("");
+}
+
+async function placeholder(slug: string, name: string, tile: string): Promise<number> {
+  const files = [400, 800].map((w) => join(IMAGES, `${slug}-${w}.webp`));
+  const plain = join(IMAGES, `${slug}.webp`);
+  if ([...files, plain].every(existsSync)) return 0;
+  const W = 800;
+  const H = 1000;
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}">` +
+    `<rect width="${W}" height="${H}" fill="${tile}"/>` +
+    `<path fill="#FFFFFF" fill-opacity="0.92" d="${titlePaths(name, W, 44, H / 2)}"/></svg>`;
+  const png = await sharp(Buffer.from(svg)).png().toBuffer();
+  for (const [w, file] of [[400, files[0]!], [800, files[1]!], [800, plain]] as const) {
+    await sharp(png).resize(w, (w * 5) / 4).webp({ quality: 80 }).toFile(file);
+  }
+  return 3;
+}
+
+mkdirSync(IMAGES, { recursive: true });
+let written = 0;
+for (const { product: p, tile } of products) written += await placeholder(p.slug, p.name, tile);
 
 // Placeholder business values for dev: change them in admin → settings later.
 const settings = settingsSchema.parse({
@@ -117,14 +230,25 @@ for (const c of categories) {
   );
 }
 
-for (const { categorySlug, product: p } of products) {
+// size_charts has no unique column: skip a chart whose name already exists.
+for (const c of sizeCharts) {
+  statements.push(
+    `INSERT INTO size_charts (name, image_key, note, rows_json, created_at, updated_at)
+     SELECT ${lit(c.name)}, ${lit(c.imageKey)}, ${lit(c.note)}, ${lit(c.rows ? JSON.stringify(c.rows) : null)}, ${lit(now)}, ${lit(now)}
+     WHERE NOT EXISTS (SELECT 1 FROM size_charts WHERE name = ${lit(c.name)})`,
+  );
+}
+
+for (const { categorySlug, sizeChart, daysOld, soldCount, product: p } of products) {
+  const created = new Date(Date.now() - daysOld * 86_400_000).toISOString();
+  const chart = sizeChart ? `(SELECT id FROM size_charts WHERE name = ${lit(sizeChart)} ORDER BY id LIMIT 1)` : "NULL";
   statements.push(
     `INSERT INTO products (slug, name, description, audience, category_id, price, compare_at_price, currency,
-       images, status, featured, created_at, updated_at)
+       images, status, featured, is_hot, sold_count, size_chart_id, created_at, updated_at)
      VALUES (${lit(p.slug)}, ${lit(p.name)}, ${lit(p.description)}, ${lit(p.audience)},
        (SELECT id FROM categories WHERE slug = ${lit(categorySlug)}),
        ${lit(p.price)}, ${lit(p.compareAtPrice)}, ${lit(p.currency)}, ${lit(JSON.stringify(p.images))},
-       ${lit(p.status)}, ${lit(p.featured)}, ${lit(now)}, ${lit(now)})
+       ${lit(p.status)}, ${lit(p.featured)}, ${lit(p.isHot ?? false)}, ${lit(soldCount)}, ${chart}, ${lit(created)}, ${lit(created)})
      ON CONFLICT (slug) DO NOTHING`,
   );
   for (const v of p.variants) {
@@ -146,4 +270,7 @@ statements.push(
 );
 
 exec(target, statements);
-console.log(`Seeded ${categories.length} categories, ${products.length} products and default settings (existing rows were left alone).`);
+console.log(
+  `Seeded ${categories.length} categories, ${sizeCharts.length} size charts, ${products.length} products and default settings ` +
+    `(existing rows were left alone). Wrote ${written} placeholder images.`,
+);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calcCodAmount, calcDeliveryCharge, calcSubtotal, calcTotal, formatMoney } from "./money.ts";
+import { calcCodAmount, calcDeliveryCharge, calcSubtotal, calcTotal, discountPercent, formatMoney } from "./money.ts";
 
 const table = { insideDhaka: 70, outsideDhaka: 130 };
 
@@ -56,5 +56,15 @@ describe("formatMoney", () => {
     const s = formatMoney(1250, "BDT");
     expect(s).toMatch(/1,250/);
     expect(s).not.toMatch(/\./);
+    expect(formatMoney(1450, "BDT")).toBe("\u09F31,450"); // ৳1,450
+  });
+});
+
+describe("discountPercent", () => {
+  it("rounds the percent off and is 0 without a higher compare price", () => {
+    expect(discountPercent(1450, 1990)).toBe(27);
+    expect(discountPercent(690, 850)).toBe(19);
+    expect(discountPercent(500, null)).toBe(0);
+    expect(discountPercent(500, 500)).toBe(0);
   });
 });

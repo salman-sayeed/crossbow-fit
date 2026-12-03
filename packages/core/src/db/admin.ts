@@ -6,6 +6,14 @@
 export * from "./store.ts";
 export { type Actor } from "./client.ts";
 export { createProduct, updateProduct, archiveProduct, type ProductWriteResult, type ProductWriteError } from "./products.ts";
+export {
+  createSizeChart,
+  updateSizeChart,
+  deleteSizeChart,
+  attachSizeChart,
+  type SizeChartWriteResult,
+  type AttachSizeChartResult,
+} from "./sizeCharts.ts";
 export { upsertCategory, type UpsertCategoryResult } from "./categories.ts";
 export {
   listOrders,
