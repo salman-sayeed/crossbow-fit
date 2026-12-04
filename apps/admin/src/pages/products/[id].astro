@@ -1,6 +1,6 @@
 ---
 import { env } from "cloudflare:workers";
-import { getAdminProduct, listCategories, listColorGroups, listSizeCharts } from "@crossbow/core/db/admin";
+import { getAdminProduct, listCategories, listColorGroups, listSizeCharts, productHasOrders } from "@crossbow/core/db/admin";
 import { can } from "@crossbow/core/permissions";
 import Base from "../../layouts/Base.astro";
 import ProductForm from "../../components/ProductForm.astro";
@@ -17,6 +17,9 @@ const [product, categories, groups, charts] = await Promise.all([
   listSizeCharts(env.DB),
 ]);
 if (!product) Astro.response.status = 404;
+// Permanent delete: sysadmin only (data.delete), and only while no order uses it.
+const canDelete = !!product && can(admin, "data.delete");
+const hasOrders = canDelete ? await productHasOrders(env.DB, product!.id) : false;
 const storeUrl = env.STORE_URL ?? "https://crossbowfit.studio";
 ---
 <Base title={product?.name ?? "Product not found"}>
@@ -31,14 +34,59 @@ const storeUrl = env.STORE_URL ?? "https://crossbowfit.studio";
         <div class="ml-auto flex gap-2">
           {product.status === "active" && <a href={`${storeUrl}/product/${product.slug}`} target="_blank" rel="noopener" class="btn btn-sm">View in store</a>}
           {can(admin, "products.edit") && <button type="button" id="duplicate" data-id={product.id} class="btn btn-sm">Duplicate (new colour)</button>}
+          {canDelete && (
+            <button type="button" id="delete-product" class="btn btn-sm btn-danger" disabled={hasOrders}
+              title={hasOrders ? "In orders: archive it instead" : undefined}>Delete</button>
+          )}
         </div>
       </div>
+      {canDelete && !hasOrders && (
+        <dialog id="product-delete" class="m-auto w-[min(92vw,28rem)] rounded-md border border-line p-0" aria-labelledby="product-delete-h">
+          <form method="dialog" class="grid gap-3 p-4">
+            <h2 id="product-delete-h" class="caps text-sm font-bold">Delete {product.name}?</h2>
+            <p class="text-sm">This removes the product, its {product.variants.length} variant{product.variants.length === 1 ? "" : "s"} and all its images for good. It can't be undone. To only hide it from the store, archive it instead.</p>
+            <div>
+              <label class="label" for="product-delete-confirm">Type <strong>{product.name}</strong> to confirm</label>
+              <input id="product-delete-confirm" class="input" autocomplete="off" data-name={product.name} />
+            </div>
+            <div class="flex justify-end gap-2">
+              <button value="cancel" class="btn" formnovalidate>Cancel</button>
+              <button type="button" class="btn border-accent bg-accent text-bg disabled:opacity-40" id="product-delete-ok" data-id={product.id} disabled>DELETE</button>
+            </div>
+          </form>
+        </dialog>
+      )}
       <ProductForm product={product} categories={categories} groups={groups} charts={charts} />
     </>
   )}
 </Base>
 <script>
   import { api, confirmDialog, toast } from "../../lib/ui-client.ts";
+
+  // ---- permanent delete (sysadmin) ----
+  const dlg = document.getElementById("product-delete") as HTMLDialogElement | null;
+  if (dlg) {
+    const input = document.getElementById("product-delete-confirm") as HTMLInputElement;
+    const ok = document.getElementById("product-delete-ok") as HTMLButtonElement;
+    const name = input.dataset.name!.trim();
+    input.addEventListener("input", () => (ok.disabled = input.value.trim() !== name));
+    document.getElementById("delete-product")!.addEventListener("click", () => {
+      input.value = "";
+      ok.disabled = true;
+      dlg.showModal();
+    });
+    ok.addEventListener("click", async () => {
+      ok.disabled = true;
+      const r = await api(`/api/products/${ok.dataset.id}/delete`, { confirmName: input.value });
+      if (!r.ok) {
+        toast(r.message, "error");
+        ok.disabled = false;
+        return;
+      }
+      sessionStorage.setItem("cbf_flash", "Product deleted.");
+      location.href = "/products";
+    });
+  }
   const btn = document.getElementById("duplicate") as HTMLButtonElement | null;
   btn?.addEventListener("click", async () => {
     if (!(await confirmDialog("Make a draft copy in the same colour group? You then set its colour, SKUs, images and stock.", "Duplicate", false))) return;
