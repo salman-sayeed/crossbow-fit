@@ -201,12 +201,14 @@
   }
 }
 @utility btn-secondary {
-  border-color: var(--color-ink);
+  /* Soft grey outline at rest; the ink border appears on hover. */
+  border-color: var(--color-field);
   background-color: var(--color-bg);
   color: var(--color-ink);
   @media (hover: hover) {
     &:hover:not(:disabled, [aria-disabled="true"]) {
-      background-color: #f2f2f2;
+      border-color: var(--color-ink);
+      background-color: #f7f7f7;
     }
   }
   &:active:not(:disabled, [aria-disabled="true"]) {

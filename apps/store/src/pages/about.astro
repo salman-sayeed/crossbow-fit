@@ -5,14 +5,14 @@ import Breadcrumbs from "../components/Breadcrumbs.astro";
 import HangTag from "../components/about/HangTag.astro";
 import Icon from "../components/layout/Icon.astro";
 import Layout from "../layouts/Layout.astro";
+import { BRAND_INTRO, BRAND_TAGLINE } from "../lib/brand.ts";
 import { ldJson } from "../lib/content";
 import { organizationLd } from "../lib/organization.ts";
 import { requestSettings } from "../lib/settings.ts";
 
 const settings = await requestSettings(Astro.request);
 const site = Astro.site ?? Astro.url;
-const intro =
-  "Crossbow Fit is a clothing brand from Dhaka that brings old-school style to a new generation: clothes you can wear to the office and still wear out after.";
+const intro = BRAND_INTRO;
 
 const steps = [
   {
@@ -81,7 +81,7 @@ const jsonLd = ldJson({
 
   <!-- 3. Story -->
   <section id="story" class="mt-16 scroll-mt-28 md:mt-24" aria-labelledby="story-title">
-    <h2 id="story-title" class="caps text-center text-xl font-bold md:text-2xl">Aim. Draw. Release.</h2>
+    <h2 id="story-title" class="caps text-center text-xl font-bold md:text-2xl">{BRAND_TAGLINE}</h2>
     <ol class="steps relative mt-10 grid gap-10 md:grid-cols-3 md:gap-8 lg:gap-12">
       {steps.map((s) => (
         <li class="relative">
@@ -115,7 +115,7 @@ const jsonLd = ldJson({
     <img src="/brand/badge-light-240.webp" alt="" width="240" height="240" loading="lazy" class="pointer-events-none absolute top-1/2 -right-10 size-72 -translate-y-1/2 object-contain opacity-[0.08] md:right-6 md:size-96" />
     <div class="relative max-w-[560px]">
       <h2 id="closing-title" class="caps text-2xl font-bold md:text-3xl">Wear it your way.</h2>
-      <p class="mt-4 text-base text-footer-text">For the office, the street, and everything in between.</p>
+      <p class="mt-4 text-base text-footer-text">From your first plans to your last stop of the night.</p>
       <div class="mt-8 flex flex-wrap gap-3">
         <a href="/shop" class="btn btn-primary">Shop the collection</a>
         <a href="/contact" class="btn btn-on-dark">Talk to us</a>

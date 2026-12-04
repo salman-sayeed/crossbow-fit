@@ -1,4 +1,5 @@
 ---
+import { BRAND_INTRO, BRAND_TAGLINE } from "../../lib/brand.ts";
 // Dark footer. Every contact/social/payment value comes from settings; empty
 // ones are hidden. Mobile: column 1 stays open, the link columns become
 // <details> accordions (no JS); from md they are plain columns.
@@ -75,7 +76,10 @@ const linkClass = "text-footer-text/85 hover:text-footer-text hover:underline un
           <img src="/brand/badge-light-240.png" alt="Crossbow Fit, established 2026" width="120" height="114" loading="lazy" decoding="async" />
         </picture>
       </a>
-      <p class="max-w-xs text-sm text-footer-muted">Retro-inspired clothing, made in Bangladesh.</p>
+      <div class="max-w-xs">
+        <p class="caps text-xs text-footer-text">{BRAND_TAGLINE}</p>
+        <p class="mt-2 text-sm text-footer-muted">{BRAND_INTRO}</p>
+      </div>
 
       {social.length > 0 && (
         <ul class="flex gap-3" aria-label="Social media">
