@@ -1,0 +1,129 @@
+---
+// Reports (reports.view): one batch of aggregate SQL over orders created in the range (Dhaka days).
+import { env } from "cloudflare:workers";
+import { DEFAULT_CURRENCY } from "@crossbow/core/constants";
+import { REPORT_RANGES, getReport, resolveReportRange } from "@crossbow/core/db/admin";
+import { formatMoney } from "@crossbow/core/utils/money";
+import Base from "../layouts/Base.astro";
+import { requirePagePermission } from "../lib/auth.ts";
+import { METHOD_LABEL, fmtDay } from "../lib/orders-ui.ts";
+const admin = await requirePagePermission(Astro, "reports.view");
+if (admin instanceof Response) return admin;
+
+const q = Astro.url.searchParams;
+const range = resolveReportRange({ range: q.get("range"), from: q.get("from"), to: q.get("to") });
+const r = await getReport(env.DB, range);
+const money = (n: number) => formatMoney(n, DEFAULT_CURRENCY);
+const pct = (x: number | null) => (x === null ? "—" : `${(x * 100).toFixed(1)}%`);
+const SECTION_LABEL: Record<string, string> = { men: "Men", women: "Women", unisex: "Unisex", accessories: "Accessories" };
+const dayLabel = (d: string) => fmtDay(`${d}T06:00:00Z`);
+
+const cards = [
+  ["Orders", String(r.orders), "All orders placed in the range"],
+  ["Delivered", String(r.delivered), "Of those, delivered so far"],
+  ["Revenue", money(r.revenue), "Delivered order totals"],
+  ["Average order", r.averageOrder === null ? "—" : money(r.averageOrder), "Revenue ÷ delivered"],
+  ["Cancellation rate", pct(r.cancellationRate), `${r.cancelled} cancelled ÷ orders`],
+  ["Return rate", pct(r.returnRate), `${r.returned} returned ÷ (delivered + returned)`],
+] as const;
+
+// Bar chart: one bar per day in a stretched viewBox; text stays in HTML so it isn't distorted.
+const max = Math.max(1, ...r.perDay.map((d) => d.orders));
+const n = r.perDay.length;
+const ticks = n <= 1 ? [0] : [0, Math.floor((n - 1) / 2), n - 1];
+---
+<Base title="Reports">
+  <h1 class="caps mb-3 text-base font-bold">Reports</h1>
+
+  <div class="mb-4 flex flex-wrap items-end gap-2">
+    <nav class="flex flex-wrap gap-1" aria-label="Date range">
+      {REPORT_RANGES.filter(([id]) => id !== "custom").map(([id, label]) => (
+        <a href={`/reports?range=${id}`} aria-current={range.id === id ? "page" : undefined}
+          class:list={["btn btn-sm", range.id === id && "btn-primary"]}>{label}</a>
+      ))}
+    </nav>
+    <form method="get" class="flex flex-wrap items-end gap-2">
+      <input type="hidden" name="range" value="custom" />
+      <div><label class="label" for="r-from">From</label><input id="r-from" type="date" name="from" required value={range.fromDay} class="input py-1" /></div>
+      <div><label class="label" for="r-to">To</label><input id="r-to" type="date" name="to" required value={range.toDay} class="input py-1" /></div>
+      <button class:list={["btn btn-sm", range.id === "custom" && "btn-primary"]}>Custom</button>
+    </form>
+  </div>
+  {range.invalid && <p class="panel mb-4 p-3 text-sm text-accent">That custom range isn't valid (From after To, or longer than a year). Showing the last 7 days.</p>}
+  <p class="mb-4 text-sm text-muted">{dayLabel(range.fromDay)}{range.fromDay !== range.toDay && ` – ${dayLabel(range.toDay)}`} · by order date (Dhaka time)</p>
+
+  <div class="mb-4 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+    {cards.map(([label, value, hint]) => (
+      <div class="panel p-4">
+        <p class="text-xs text-muted">{label}</p>
+        <p class="mt-1 text-xl font-semibold tabular-nums">{value}</p>
+        <p class="mt-1 text-[11px] text-muted">{hint}</p>
+      </div>
+    ))}
+  </div>
+
+  <section class="panel mb-4">
+    <div class="panel-h">Orders per day <span class="text-muted">max {max}</span></div>
+    <div class="p-4">
+      {r.orders === 0 ? <p class="py-8 text-center text-muted">No orders in this range.</p> : (
+        <>
+          <svg viewBox={`0 0 ${n * 10} 100`} preserveAspectRatio="none" class="block h-40 w-full" role="img" aria-label={`Orders per day, ${n} days, highest ${max}`}>
+            <line x1="0" y1="100" x2={n * 10} y2="100" class="stroke-line" vector-effect="non-scaling-stroke" />
+            {r.perDay.map((d, i) => {
+              const h = (d.orders / max) * 96;
+              return (
+                <rect x={i * 10 + 1.5} y={100 - h} width="7" height={h} class="fill-ink hover:fill-accent">
+                  <title>{`${dayLabel(d.day)}: ${d.orders} orders, ${d.delivered} delivered`}</title>
+                </rect>
+              );
+            })}
+          </svg>
+          <div class="relative mt-1 h-4 text-[11px] text-muted">
+            {ticks.map((i) => (
+              <span class="absolute whitespace-nowrap" style={`left:${((i + 0.5) / n) * 100}%;transform:translateX(${i === 0 ? "-0%" : i === n - 1 ? "-100%" : "-50%"})`}>{dayLabel(r.perDay[i]!.day)}</span>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  </section>
+
+  <div class="grid gap-4 xl:grid-cols-2">
+    <section class="panel overflow-x-auto xl:row-span-2">
+      <div class="panel-h">Top 10 products <span class="text-muted">by units sold</span></div>
+      {r.topProducts.length === 0 ? <p class="px-4 py-8 text-center text-muted">No sales yet.</p> : (
+        <table class="tbl">
+          <thead><tr><th>#</th><th>Product</th><th class="text-right">Units</th><th class="text-right">Sales</th></tr></thead>
+          <tbody>{r.topProducts.map((p, i) => (
+            <tr><td class="text-muted">{i + 1}</td><td><a href={`/products/${p.productId}`} class="link">{p.name}</a></td><td class="text-right tabular-nums">{p.units}</td><td class="text-right tabular-nums">{money(p.sales)}</td></tr>
+          ))}</tbody>
+        </table>
+      )}
+    </section>
+
+    <section class="panel overflow-x-auto">
+      <div class="panel-h">Sales by section</div>
+      {r.bySection.length === 0 ? <p class="px-4 py-8 text-center text-muted">No sales yet.</p> : (
+        <table class="tbl">
+          <thead><tr><th>Section</th><th class="text-right">Units</th><th class="text-right">Sales</th></tr></thead>
+          <tbody>{r.bySection.map((s) => (
+            <tr><td>{SECTION_LABEL[s.section] ?? s.section}</td><td class="text-right tabular-nums">{s.units}</td><td class="text-right tabular-nums">{money(s.sales)}</td></tr>
+          ))}</tbody>
+        </table>
+      )}
+    </section>
+
+    <section class="panel overflow-x-auto">
+      <div class="panel-h">Sales by payment method</div>
+      {r.byPayment.length === 0 ? <p class="px-4 py-8 text-center text-muted">No orders yet.</p> : (
+        <table class="tbl">
+          <thead><tr><th>Method</th><th class="text-right">Orders</th><th class="text-right">Delivered</th><th class="text-right">Revenue</th></tr></thead>
+          <tbody>{r.byPayment.map((p) => (
+            <tr><td>{METHOD_LABEL[p.method] ?? p.method}</td><td class="text-right tabular-nums">{p.orders}</td><td class="text-right tabular-nums">{p.delivered}</td><td class="text-right tabular-nums">{money(p.revenue)}</td></tr>
+          ))}</tbody>
+        </table>
+      )}
+    </section>
+  </div>
+  <p class="mt-3 text-xs text-muted">Products and sections count lines of confirmed, packed, shipped and delivered orders, at item prices before coupon discounts.</p>
+</Base>

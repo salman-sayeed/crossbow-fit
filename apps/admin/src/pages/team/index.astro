@@ -1,0 +1,36 @@
+---
+import { env } from "cloudflare:workers";
+import { listTeam } from "@crossbow/core/db/admin";
+import { can, canManageAdmin } from "@crossbow/core/permissions";
+import Base from "../../layouts/Base.astro";
+import { requirePagePermission } from "../../lib/auth.ts";
+import { fmtDate } from "../../lib/orders-ui.ts";
+import { ROLE_CLASS, permissionSummary } from "../../lib/team-ui.ts";
+const admin = await requirePagePermission(Astro, "mods.manage", "admins.manage");
+if (admin instanceof Response) return admin;
+const team = await listTeam(env.DB, admin);
+---
+<Base title="Team">
+  <div class="mb-4 flex items-center justify-between">
+    <h1 class="caps text-base font-bold">Team</h1>
+    <a href="/team/new" class="btn btn-primary">Add {can(admin, "admins.manage") ? "member" : "mod"}</a>
+  </div>
+  <section class="panel overflow-x-auto">
+    {team.length === 0 ? <p class="px-4 py-10 text-center text-muted">No team members yet.</p> : (
+      <table class="tbl">
+        <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Permissions</th><th>Status</th><th>Last login</th></tr></thead>
+        <tbody>{team.map((m) => (
+          <tr class:list={[!m.active && "text-muted"]}>
+            <td>{canManageAdmin(admin, m) ? <a href={`/team/${m.id}`} class="link font-medium">{m.name}</a> : <span class="font-medium">{m.name}{m.id === admin.id && " (you)"}</span>}</td>
+            <td>{m.email}</td>
+            <td><span class:list={["pill", ROLE_CLASS[m.role]]}>{m.role}</span></td>
+            <td>{permissionSummary(m.role, m.permissions)}</td>
+            <td>{m.active ? (m.mustChangePassword ? "Active · new password" : "Active") : <span class="pill border-line bg-canvas text-muted">disabled</span>}</td>
+            <td class="whitespace-nowrap">{m.lastLoginAt ? fmtDate(m.lastLoginAt) : "Never"}</td>
+          </tr>
+        ))}</tbody>
+      </table>
+    )}
+  </section>
+  <p class="mt-2 text-xs text-muted">The sysadmin can't be edited or disabled. Change your own name or password on <a href="/account" class="link">My account</a>.</p>
+</Base>

@@ -1,16 +1,21 @@
 ---
-// Home page hero: slides (add, edit, reorder, delete), seconds between slides,
-// and the side image. Images are uploaded to R2 with ImageUploader. Every save is logged.
+// Homepage, in tabs: Hero slides (+ seconds between slides), Side image, Sections
+// (show/hide product sections, "Shop by category" row). Images go to R2 with ImageUploader. Every save is logged.
 import { env } from "cloudflare:workers";
 import { HERO_INTERVAL, MAX_ACTIVE_HERO_SLIDES } from "@crossbow/core/constants";
-import { type AdminHeroSlide, getSettings, listHeroSlides } from "@crossbow/core/db/admin";
+import { type AdminHeroSlide, getSettings, listCategories, listHeroSlides } from "@crossbow/core/db/admin";
 import Base from "../layouts/Base.astro";
 import ImageUploader from "../components/ImageUploader.astro";
 import { requirePagePermission } from "../lib/auth.ts";
 const admin = await requirePagePermission(Astro, "settings.edit");
 if (admin instanceof Response) return admin;
 
-const [slides, settings] = await Promise.all([listHeroSlides(env.DB), getSettings(env.DB)]);
+const TABS = [["slides", "Hero slides"], ["side", "Side image"], ["sections", "Sections"]] as const;
+const asked = Astro.url.searchParams.get("tab");
+const tab = TABS.some(([t]) => t === asked) ? asked! : "slides";
+const storeUrl = env.STORE_URL ?? "https://crossbowfit.com";
+const [slides, settings, categories] = await Promise.all([listHeroSlides(env.DB), getSettings(env.DB), listCategories(env.DB, { activeOnly: false })]);
+const homeOrder = [...categories].sort((a, b) => Number(b.showOnHome) - Number(a.showOnHome) || a.homeSortOrder - b.homeSortOrder || a.name.localeCompare(b.name));
 const activeCount = slides.filter((s) => s.active).length;
 const blank: Omit<AdminHeroSlide, "id" | "sortOrder" | "createdAt"> = {
   desktopImageKey: "", mobileImageKey: "", link: "", alt: "", active: true, startsAt: null, endsAt: null,
@@ -18,7 +23,21 @@ const blank: Omit<AdminHeroSlide, "id" | "sortOrder" | "createdAt"> = {
 const rows: (typeof blank & { id?: number })[] = [...slides, blank];
 ---
 <Base title="Homepage">
-  <div class="mb-1 flex items-center justify-between"><h1 class="caps text-base font-bold">Homepage hero</h1></div>
+  <div class="mb-3 flex items-center justify-between"><h1 class="caps text-base font-bold">Homepage</h1>
+    <a href={storeUrl} target="_blank" rel="noopener" class="btn btn-sm">Preview store ↗</a></div>
+  <div class="mb-4 flex gap-1 overflow-x-auto border-b border-line" role="tablist">
+    {TABS.map(([t, label]) => (
+      <button type="button" role="tab" id={`tab-${t}`} aria-controls={`panel-${t}`} aria-selected={t === tab ? "true" : "false"} data-tab={t}
+        class="-mb-px border-b-2 border-transparent px-3 py-2 text-sm whitespace-nowrap text-muted hover:text-ink aria-selected:border-accent aria-selected:font-semibold aria-selected:text-ink">{label}</button>
+    ))}
+  </div>
+
+  <div role="tabpanel" id="panel-slides" aria-labelledby="tab-slides" hidden={tab !== "slides"}>
+  <form class="panel mb-4 flex max-w-5xl flex-wrap items-end gap-3 p-4" data-interval-form>
+    <div><label class="label" for="h-interval">Seconds between slides ({HERO_INTERVAL.min}–{HERO_INTERVAL.max})</label>
+      <input id="h-interval" type="number" name="heroInterval" value={settings.heroInterval} min={HERO_INTERVAL.min} max={HERO_INTERVAL.max} step="1" required class="input w-24" /></div>
+    <button type="submit" class="btn btn-primary">Save</button>
+  </form>
   <p class="mb-4 text-sm text-muted">
     Slides at the top of the store's home page, top first. {activeCount} of {MAX_ACTIVE_HERO_SLIDES} active.
     A slide shows while it's active and inside its dates (empty = no limit). Link: a path like <code>/men/all</code> or a full https:// link.
@@ -54,17 +73,49 @@ const rows: (typeof blank & { id?: number })[] = [...slides, blank];
     ))}
   </ol>
 
-  <section class="panel mt-6 max-w-5xl">
-    <div class="panel-h">Settings</div>
-    <form class="grid gap-3 p-4 sm:grid-cols-2" data-settings-form>
-      <div class="sm:col-span-2"><label class="label">Seconds between slides ({HERO_INTERVAL.min}–{HERO_INTERVAL.max})</label>
-        <input type="number" name="heroInterval" value={settings.heroInterval} min={HERO_INTERVAL.min} max={HERO_INTERVAL.max} step="1" required class="input w-24" /></div>
-      <div class="sm:col-span-2"><ImageUploader id="side-img" scope="hero" owner={null} aspect="4:5" altText={false} label="Side image (desktop only, beside the slides; none = no side image)" value={settings.heroSide.imageKey ? [{ key: settings.heroSide.imageKey }] : []} /></div>
-      <div><label class="label">Link</label><input name="link" value={settings.heroSide.link} maxlength="300" placeholder="/accessories" class="input" /></div>
-      <div><label class="label">Alt text</label><input name="alt" value={settings.heroSide.alt} maxlength="200" class="input" /></div>
-      <div class="sm:col-span-2"><button type="submit" class="btn btn-primary">Save settings</button></div>
-    </form>
-  </section>
+  </div>
+
+  <div role="tabpanel" id="panel-side" aria-labelledby="tab-side" hidden={tab !== "side"}>
+    <section class="panel max-w-3xl">
+      <div class="panel-h">Side image</div>
+      <form class="grid gap-3 p-4 sm:grid-cols-2" data-side-form>
+        <div class="sm:col-span-2"><ImageUploader id="side-img" scope="hero" owner={null} aspect="4:5" altText={false} label="Image (desktop only, beside the slides; none = no side image)" value={settings.heroSide.imageKey ? [{ key: settings.heroSide.imageKey }] : []} /></div>
+        <div><label class="label" for="side-link">Link</label><input id="side-link" name="link" value={settings.heroSide.link} maxlength="300" placeholder="/accessories" class="input" /></div>
+        <div><label class="label" for="side-alt">Alt text</label><input id="side-alt" name="alt" value={settings.heroSide.alt} maxlength="200" class="input" /></div>
+        <div class="sm:col-span-2"><button type="submit" class="btn btn-primary">Save side image</button></div>
+      </form>
+    </section>
+  </div>
+
+  <div role="tabpanel" id="panel-sections" aria-labelledby="tab-sections" hidden={tab !== "sections"} class="flex max-w-3xl flex-col gap-4">
+    <section class="panel">
+      <div class="panel-h">Product sections</div>
+      <form class="grid gap-2 p-4" data-sections-form>
+        <label class="flex items-center gap-2 text-sm"><input type="checkbox" name="newArrivals" checked={settings.homeSections.newArrivals} /> Show "New arrivals"</label>
+        <label class="flex items-center gap-2 text-sm"><input type="checkbox" name="bestSelling" checked={settings.homeSections.bestSelling} /> Show "Best selling"</label>
+        <div><button type="submit" class="btn btn-primary mt-2">Save sections</button></div>
+      </form>
+    </section>
+    <section class="panel">
+      <div class="panel-h">Shop by category</div>
+      <form data-home-form>
+        <p class="px-4 pt-3 text-xs text-muted">Tick the categories for the home page row. Lower order shows first. A category with no active products stays hidden. Category names and landing cards are on <a href="/categories" class="link">Categories</a>.</p>
+        <table class="tbl">
+          <thead><tr><th>Category</th><th>On home</th><th>Home order</th></tr></thead>
+          <tbody>
+            {homeOrder.map((c) => (
+              <tr data-home-row data-category-id={c.id}>
+                <td>{c.name} {!c.active && <span class="pill border-line text-muted">inactive</span>}</td>
+                <td><input type="checkbox" name="showOnHome" checked={c.showOnHome} aria-label={`Show ${c.name} on the home page`} /></td>
+                <td><input type="number" name="homeSortOrder" value={c.homeSortOrder} min="0" max="10000" step="1" class="input w-20" aria-label={`Home order of ${c.name}`} /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <div class="p-3"><button type="submit" class="btn btn-primary">Save category row</button></div>
+      </form>
+    </section>
+  </div>
 </Base>
 
 <script>
@@ -138,14 +189,51 @@ const rows: (typeof blank & { id?: number })[] = [...slides, blank];
     else toast(explain(r), "error");
   });
 
-  const settings = document.querySelector<HTMLFormElement>("[data-settings-form]")!;
-  settings.addEventListener("submit", async (e) => {
+  const saveSettings = async (body: unknown, msg: string) => {
+    const r = await send("/api/hero/settings", "POST", body);
+    if (r.ok) toast(msg);
+    else toast(explain(r), "error");
+  };
+  const interval = document.querySelector<HTMLFormElement>("[data-interval-form]")!;
+  interval.addEventListener("submit", (e) => {
     e.preventDefault();
-    const r = await send("/api/hero/settings", "POST", {
-      heroInterval: Number(field(settings, "heroInterval").value),
-      heroSide: { imageKey: uploaderValue("side-img")[0]?.key ?? "", link: field(settings, "link").value, alt: field(settings, "alt").value },
-    });
-    if (r.ok) toast("Settings saved.");
+    void saveSettings({ heroInterval: Number(field(interval, "heroInterval").value) }, "Interval saved.");
+  });
+  const side = document.querySelector<HTMLFormElement>("[data-side-form]")!;
+  side.addEventListener("submit", (e) => {
+    e.preventDefault();
+    void saveSettings({ heroSide: { imageKey: uploaderValue("side-img")[0]?.key ?? "", link: field(side, "link").value, alt: field(side, "alt").value } }, "Side image saved.");
+  });
+  const sections = document.querySelector<HTMLFormElement>("[data-sections-form]")!;
+  sections.addEventListener("submit", (e) => {
+    e.preventDefault();
+    void saveSettings({ homeSections: { newArrivals: field(sections, "newArrivals").checked, bestSelling: field(sections, "bestSelling").checked } }, "Sections saved.");
+  });
+
+  const home = document.querySelector<HTMLFormElement>("[data-home-form]")!;
+  home.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const categories = [...home.querySelectorAll<HTMLElement>("[data-home-row]")].map((row) => ({
+      categoryId: Number(row.dataset.categoryId),
+      showOnHome: row.querySelector<HTMLInputElement>("[name=showOnHome]")!.checked,
+      homeSortOrder: Number(row.querySelector<HTMLInputElement>("[name=homeSortOrder]")!.value) || 0,
+    }));
+    const r = await send("/api/categories/home", "POST", { categories });
+    if (r.ok) toast("Category row saved.");
     else toast(explain(r), "error");
   });
+
+  // Tabs (keep the tab in the URL so a reload lands on it)
+  const tabButtons = [...document.querySelectorAll<HTMLButtonElement>("[data-tab]")];
+  tabButtons.forEach((b) =>
+    b.addEventListener("click", () => {
+      for (const o of tabButtons) {
+        o.setAttribute("aria-selected", String(o === b));
+        document.getElementById(`panel-${o.dataset.tab}`)!.hidden = o !== b;
+      }
+      const u = new URL(location.href);
+      u.searchParams.set("tab", b.dataset.tab!);
+      history.replaceState(null, "", u);
+    }),
+  );
 </script>

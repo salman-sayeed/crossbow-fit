@@ -1,0 +1,52 @@
+---
+// My account: every admin changes their own name and password here.
+// Forced here (by the middleware) after a temporary password.
+import Base from "../layouts/Base.astro";
+import { ROLE_CLASS, permissionSummary } from "../lib/team-ui.ts";
+const me = Astro.locals.admin!;
+---
+<Base title="My account">
+  <h1 class="caps mb-4 text-base font-bold">My account</h1>
+  {me.mustChangePassword && (
+    <p class="panel mb-4 max-w-xl border-accent p-3 text-sm" role="alert">You're using a temporary password. Choose your own password to continue.</p>
+  )}
+  <div class="flex max-w-xl flex-col gap-4">
+    <section class="panel p-4 text-sm">
+      <p>{me.email} <span class:list={["pill ml-1", ROLE_CLASS[me.role]]}>{me.role}</span></p>
+      <p class="mt-1 text-muted">{permissionSummary(me.role, me.permissions)}</p>
+    </section>
+    {!me.mustChangePassword && (
+      <form class="panel grid gap-3 p-4" data-name-form>
+        <div><label class="label" for="a-name">Name</label><input id="a-name" name="name" required minlength="2" maxlength="60" value={me.name} class="input" /></div>
+        <div><button type="submit" class="btn btn-primary">Save name</button></div>
+      </form>
+    )}
+    <form class="panel grid gap-3 p-4" data-pw-form>
+      <div class="panel-h -mx-4 -mt-4 mb-1">Change password</div>
+      <div><label class="label" for="a-cur">{me.mustChangePassword ? "Temporary password" : "Current password"}</label><input id="a-cur" name="current" type="password" required autocomplete="current-password" class="input" /></div>
+      <div><label class="label" for="a-new">New password (at least 10 characters)</label><input id="a-new" name="next" type="password" required minlength="10" maxlength="200" autocomplete="new-password" class="input" /></div>
+      <div><label class="label" for="a-new2">New password again</label><input id="a-new2" name="next2" type="password" required minlength="10" maxlength="200" autocomplete="new-password" class="input" /></div>
+      <p class="text-xs text-muted">You'll stay logged in here; other devices are logged out.</p>
+      <div><button type="submit" class="btn btn-primary">Change password</button></div>
+    </form>
+  </div>
+</Base>
+
+<script>
+  import { api, reloadWith, report, toast } from "../lib/ui-client.ts";
+  const nameForm = document.querySelector<HTMLFormElement>("[data-name-form]");
+  nameForm?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (report(await api("/api/account/name", { name: String(new FormData(nameForm).get("name") ?? "").trim() }))) reloadWith("Name saved.");
+  });
+  const pw = document.querySelector<HTMLFormElement>("[data-pw-form]")!;
+  pw.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = new FormData(pw);
+    if (f.get("next") !== f.get("next2")) return toast("The new passwords don't match.", "error");
+    const r = await api("/api/account/password", { current: f.get("current"), next: f.get("next") });
+    if (!report(r)) return;
+    sessionStorage.setItem("cbf_flash", "Password changed.");
+    location.href = "/";
+  });
+</script>

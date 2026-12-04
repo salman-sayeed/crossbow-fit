@@ -1,6 +1,6 @@
 ---
 import { env } from "cloudflare:workers";
-import { EDITABLE_ORDER_STATUSES, getAdminNames, getOrder } from "@crossbow/core/db/admin";
+import { EDITABLE_ORDER_STATUSES, getAdminNames, getCustomerHistory, getOrder } from "@crossbow/core/db/admin";
 import { ORDER_STATUS_TRANSITIONS } from "@crossbow/core/constants";
 import { can } from "@crossbow/core/permissions";
 import { formatMoney } from "@crossbow/core/utils/money";
@@ -8,6 +8,7 @@ import Base from "../../../layouts/Base.astro";
 import Icon from "../../../components/Icon.astro";
 import { requirePagePermission } from "../../../lib/auth.ts";
 import { orderForViewer } from "../../../lib/contact.ts";
+import CustomerHistory from "../../../components/CustomerHistory.astro";
 import { CANCEL_REASON_LABEL, METHOD_LABEL, PAY_STATUS_LABEL, STATUS_CLASS, STATUS_LABEL, ZONE_LABEL, fmtDate } from "../../../lib/orders-ui.ts";
 const admin = await requirePagePermission(Astro, "orders.view");
 if (admin instanceof Response) return admin;
@@ -15,6 +16,8 @@ if (admin instanceof Response) return admin;
 const raw = await getOrder(env.DB, Astro.params.orderNo ?? "");
 if (!raw) Astro.response.status = 404;
 const o = raw ? orderForViewer(raw, admin) : null;
+// Customer history uses the real number (never shown here unless the viewer may see contacts).
+const history = raw && can(admin, "customers.check") ? await getCustomerHistory(env.DB, raw.customer.phone) : null;
 const names = o
   ? await getAdminNames(env.DB, [
       ...o.statusHistory.map((h) => h.by),
@@ -181,6 +184,17 @@ const notes = o ? [...o.callNotes].reverse() : [];
               </div>
             </div>
           </section>
+
+          {history && (
+            <section class="panel">
+              <div class="panel-h">Customer history
+                {can(admin, "orders.view_contact") && <a href={`/customers?tab=lookup&phone=${history.phone}`} class="text-[11px] font-normal normal-case tracking-normal link">All orders</a>}</div>
+              <div class="grid gap-3 p-4">
+                <CustomerHistory history={history} currency={o!.currency} compact />
+                <p class="rounded-sm border border-dashed border-line px-2 py-1.5 text-xs text-muted">Courier check (coming soon)</p>
+              </div>
+            </section>
+          )}
 
           <!-- Payment -->
           <section class="panel">

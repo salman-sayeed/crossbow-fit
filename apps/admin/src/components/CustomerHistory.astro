@@ -1,0 +1,24 @@
+---
+// Order counts for one phone: on the Customers profile and the order detail page.
+import type { CustomerHistory } from "@crossbow/core/db/admin";
+import { formatMoney } from "@crossbow/core/utils/money";
+import { fmtDay } from "../lib/orders-ui.ts";
+interface Props { history: CustomerHistory; currency: string; compact?: boolean }
+const { history: h, currency, compact = false } = Astro.props;
+const stats: [string, number | string][] = [
+  ["Orders", h.total], ["Delivered", h.delivered], ["Cancelled", h.cancelled], ["Returned", h.returned], ["Unreachable", h.unreachable],
+  ["Spent", formatMoney(h.totalSpent, currency)],
+];
+---
+<div>
+  {h.risky && (
+    <p class="mb-2 rounded-sm border border-accent px-2 py-1 text-xs font-semibold text-accent" role="note">
+      {h.blocked ? `Blocked${h.blocked.reason ? `: ${h.blocked.reason}` : ""} (since ${fmtDay(h.blocked.at)})` : "More than half of this customer's orders were cancelled or returned."}
+    </p>
+  )}
+  <dl class:list={["grid gap-2", compact ? "grid-cols-3" : "grid-cols-3 sm:grid-cols-6"]}>
+    {stats.map(([k, v]) => (
+      <div class="rounded-sm border border-line px-2 py-1.5"><dt class="text-[11px] text-muted">{k}</dt><dd class="font-semibold tabular-nums">{v}</dd></div>
+    ))}
+  </dl>
+</div>

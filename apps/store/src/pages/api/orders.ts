@@ -9,7 +9,7 @@ import { verifyTurnstile } from "../../lib/turnstile.ts";
 
 const MESSAGES: Record<Exclude<CreateOrderError, "unavailable" | "insufficient_stock" | "coupon_invalid">, [status: number, message: string]> = {
   store_closed: [503, "We are not taking orders right now."],
-  blocked: [403, "We couldn't place this order online. Please call us."],
+  blocked: [403, "Please contact us to place this order."],
   payment_method_unavailable: [400, "This payment method isn't available right now. Please choose another."],
   zone_required: [400, "Choose Dhaka city or outside the city."],
 };

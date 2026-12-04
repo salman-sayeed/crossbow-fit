@@ -1,0 +1,39 @@
+---
+import { env } from "cloudflare:workers";
+import { couponStatus, getCouponByCode, listOrders } from "@crossbow/core/db/admin";
+import Base from "../../layouts/Base.astro";
+import CouponForm from "../../components/CouponForm.astro";
+import OrdersTable from "../../components/OrdersTable.astro";
+import { requirePagePermission } from "../../lib/auth.ts";
+import { can } from "@crossbow/core/permissions";
+import { COUPON_STATUS_CLASS } from "../../lib/coupons.ts";
+const admin = await requirePagePermission(Astro, "coupons.manage");
+if (admin instanceof Response) return admin;
+const code = String(Astro.params.code ?? "").slice(0, 40);
+const cursor = Astro.url.searchParams.get("cursor") ?? undefined;
+const coupon = await getCouponByCode(env.DB, code);
+const showOrders = coupon && can(admin, "orders.view");
+const { orders, nextCursor } = showOrders ? await listOrders(env.DB, { couponCode: coupon.code, cursor, pageSize: 25 }) : { orders: [], nextCursor: null };
+if (!coupon) Astro.response.status = 404;
+---
+<Base title={coupon?.code ?? "Coupon not found"}>
+  {!coupon ? <div class="panel p-6"><h1 class="mb-2 font-semibold">Coupon not found</h1><a href="/coupons" class="link">Back</a></div> : (
+    <>
+      <div class="mb-4 flex items-center gap-2"><a href="/coupons" class="text-muted hover:text-ink">Coupons /</a><h1 class="caps font-mono text-base font-bold">{coupon.code}</h1>
+        <span class:list={["pill", COUPON_STATUS_CLASS[couponStatus(coupon)]]}>{couponStatus(coupon)}</span></div>
+      <CouponForm coupon={coupon} />
+      {showOrders && (
+        <section class="panel mt-4" id="orders">
+          <div class="panel-h">Orders with this coupon <span class="text-muted">used {coupon.usedCount} time{coupon.usedCount === 1 ? "" : "s"}</span></div>
+          <OrdersTable orders={orders} empty="No orders have used this coupon yet." />
+          {(cursor || nextCursor) && (
+            <div class="flex justify-between p-3">
+              {cursor ? <a href="?#orders" class="btn btn-sm">« First page</a> : <span />}
+              {nextCursor && <a href={`?cursor=${encodeURIComponent(nextCursor)}#orders`} class="btn btn-sm">Next page »</a>}
+            </div>
+          )}
+        </section>
+      )}
+    </>
+  )}
+</Base>

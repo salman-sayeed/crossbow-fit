@@ -1,0 +1,107 @@
+---
+// Coupon form: create (code editable) or edit (code fixed: orders refer to it).
+import type { Coupon } from "@crossbow/core/db/admin";
+import { DEFAULT_CURRENCY } from "@crossbow/core/constants";
+import { couponSummary, isoToDhakaInput } from "../lib/coupons.ts";
+interface Props { coupon: Coupon | null }
+const { coupon } = Astro.props;
+const c = coupon ?? { code: "", type: "percent", value: 10, maxDiscount: null, minSubtotal: 0, startsAt: null, endsAt: null, usageLimit: null, active: true };
+---
+<form id="coupon-form" class="flex max-w-3xl flex-col gap-4" data-code={coupon?.code ?? ""} data-currency={DEFAULT_CURRENCY}>
+  <section class="panel grid gap-3 p-4 sm:grid-cols-2">
+    <div class="sm:col-span-2">
+      <label class="label" for="cp-code">Code</label>
+      <div class="flex gap-2">
+        <input id="cp-code" name="code" required maxlength="40" pattern="[A-Za-z0-9_\-]+" value={c.code} readonly={!!coupon}
+          class="input font-mono uppercase" placeholder="WELCOME10" autocomplete="off" />
+        {!coupon && <button type="button" id="cp-generate" class="btn">Generate</button>}
+      </div>
+      {coupon && <p class="mt-1 text-xs text-muted">The code can't change after it's created.</p>}
+    </div>
+    <div>
+      <label class="label" for="cp-type">Type</label>
+      <select id="cp-type" name="type" class="input">
+        <option value="percent" selected={c.type === "percent"}>Percent (%)</option>
+        <option value="fixed" selected={c.type === "fixed"}>Fixed amount</option>
+      </select>
+    </div>
+    <div><label class="label" for="cp-value">Value</label><input id="cp-value" name="value" type="number" min="1" step="1" required value={c.value} class="input" /></div>
+    <div data-percent-only><label class="label" for="cp-max">Max discount (optional)</label><input id="cp-max" name="maxDiscount" type="number" min="1" step="1" value={c.maxDiscount ?? ""} class="input" /></div>
+    <div><label class="label" for="cp-min">Min subtotal</label><input id="cp-min" name="minSubtotal" type="number" min="0" step="1" value={c.minSubtotal} class="input" /></div>
+    <div><label class="label" for="cp-start">Starts (Dhaka time, optional)</label><input id="cp-start" name="startsAt" type="datetime-local" value={isoToDhakaInput(c.startsAt)} class="input" /></div>
+    <div><label class="label" for="cp-end">Ends (Dhaka time, optional)</label><input id="cp-end" name="endsAt" type="datetime-local" value={isoToDhakaInput(c.endsAt)} class="input" /></div>
+    <div><label class="label" for="cp-limit">Usage limit (optional)</label><input id="cp-limit" name="usageLimit" type="number" min="1" step="1" value={c.usageLimit ?? ""} class="input" placeholder="Unlimited" /></div>
+    <label class="flex items-center gap-2 self-end pb-2"><input type="checkbox" name="active" checked={c.active} /> Active</label>
+    <p class="sm:col-span-2 rounded-sm border border-line bg-canvas px-3 py-2 text-sm" aria-live="polite">
+      <span class="text-muted">Preview:</span> <strong id="cp-preview">{couponSummary(c, DEFAULT_CURRENCY)}</strong>
+    </p>
+  </section>
+  <div class="sticky bottom-0 z-10 -mx-3 flex items-center gap-2 border-t border-line bg-bg px-3 py-2.5 md:-mx-6 md:px-6">
+    <span id="dirty-note" class="text-sm text-muted" hidden>Unsaved changes</span>
+    <button type="submit" class="btn btn-primary ml-auto">{coupon ? "Save coupon" : "Create coupon"}</button>
+  </div>
+</form>
+
+<script>
+  import { api, guardUnsaved, reloadWith, report } from "../lib/ui-client.ts";
+  import { couponSummary, dhakaInputToIso } from "../lib/coupons.ts";
+
+  const form = document.getElementById("coupon-form") as HTMLFormElement | null;
+  if (form) {
+    const existing = form.dataset.code ?? "";
+    const currency = form.dataset.currency ?? "BDT";
+    const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+    const code = el<HTMLInputElement>("cp-code");
+    const max = el<HTMLInputElement>("cp-max");
+    const percentOnly = form.querySelector<HTMLElement>("[data-percent-only]")!;
+    const note = el<HTMLElement>("dirty-note");
+    let dirty = false;
+    guardUnsaved(() => dirty);
+
+    const num = (name: string) => {
+      const v = String(new FormData(form).get(name) ?? "").trim();
+      return v === "" ? null : Number(v);
+    };
+    const values = () => {
+      const f = new FormData(form);
+      const t = String(f.get("type"));
+      return {
+        type: t,
+        value: num("value") ?? 0,
+        maxDiscount: t === "percent" ? num("maxDiscount") : null,
+        minSubtotal: num("minSubtotal") ?? 0,
+        startsAt: dhakaInputToIso(String(f.get("startsAt") ?? "")),
+        endsAt: dhakaInputToIso(String(f.get("endsAt") ?? "")),
+        usageLimit: num("usageLimit"),
+        active: f.get("active") === "on",
+      };
+    };
+    const refresh = () => {
+      const isPercent = new FormData(form).get("type") === "percent";
+      percentOnly.hidden = !isPercent;
+      max.disabled = !isPercent;
+      el<HTMLElement>("cp-preview").textContent = couponSummary(values(), currency);
+    };
+    form.addEventListener("input", () => { dirty = true; note.hidden = false; refresh(); });
+    code.addEventListener("input", () => { if (!existing) code.value = code.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ""); });
+    refresh();
+
+    document.getElementById("cp-generate")?.addEventListener("click", () => {
+      const abc = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no 0/O, 1/I
+      const bytes = crypto.getRandomValues(new Uint8Array(8));
+      code.value = Array.from(bytes, (b) => abc[b % abc.length]).join("");
+      dirty = true; note.hidden = false;
+    });
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const body = existing ? values() : { code: code.value.trim().toUpperCase(), ...values() };
+      const url = existing ? `/api/coupons/${encodeURIComponent(existing)}` : "/api/coupons";
+      const r = await api<{ code: string }>(url, body, existing ? "PUT" : "POST");
+      if (!report(r) || !r.ok) return;
+      dirty = false;
+      if (existing) reloadWith("Coupon saved.");
+      else { sessionStorage.setItem("cbf_flash", "Coupon created."); location.href = `/coupons/${encodeURIComponent(r.code)}`; }
+    });
+  }
+</script>

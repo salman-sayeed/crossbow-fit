@@ -286,7 +286,6 @@ const settings = settingsSchema.parse({
     mapUrl: "https://maps.app.goo.gl/9oka1ZL5PWhXBoD9A",
   },
   paymentMethods: { cod: true, bkash: true, nagad: true, bank: false, card: false },
-  blockedPhones: [],
   heroSide,
 });
 

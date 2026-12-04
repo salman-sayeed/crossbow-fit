@@ -11,6 +11,8 @@ export interface Admin extends PermissionSubject {
   active: boolean;
   lastLoginAt: string | null;
   createdAt: string;
+  /** Someone else set the password: the admin must choose their own before using the admin. */
+  mustChangePassword: boolean;
 }
 
 /** Only returned by findAdminByEmail, for checking the password at login. */
@@ -18,7 +20,7 @@ export interface AdminWithHash extends Admin {
   passwordHash: string;
 }
 
-interface AdminRow {
+export interface AdminRow {
   id: number;
   name: string;
   email: string;
@@ -28,9 +30,10 @@ interface AdminRow {
   active: number;
   last_login_at: string | null;
   created_at: string;
+  must_change_password: number;
 }
 
-const toAdmin = (r: AdminRow): Admin => ({
+export const toAdmin = (r: AdminRow): Admin => ({
   id: r.id,
   name: r.name,
   email: r.email,
@@ -39,9 +42,10 @@ const toAdmin = (r: AdminRow): Admin => ({
   active: r.active === 1,
   lastLoginAt: r.last_login_at,
   createdAt: r.created_at,
+  mustChangePassword: r.must_change_password === 1,
 });
 
-const ADMIN_COLUMNS = "a.id, a.name, a.email, a.password_hash, a.role, a.permissions, a.active, a.last_login_at, a.created_at";
+export const ADMIN_COLUMNS = "a.id, a.name, a.email, a.password_hash, a.role, a.permissions, a.active, a.last_login_at, a.created_at, a.must_change_password";
 
 /** For login. Includes the password hash; never send this to a browser. */
 export async function findAdminByEmail(db: Database, email: string): Promise<AdminWithHash | null> {

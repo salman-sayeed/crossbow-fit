@@ -80,7 +80,6 @@ export const settingsSchema = z.object({
     .trim()
     .max(300)
     .default("Usually delivered in 1–2 days inside Dhaka and 3–5 days outside Dhaka."),
-  blockedPhones: z.array(bdPhone).max(5_000).default([]),
   /** Home page hero: seconds between slides. */
   heroInterval: z.number().int().min(HERO_INTERVAL.min).max(HERO_INTERVAL.max).default(HERO_INTERVAL.default),
   /** Home page hero: the image beside the carousel (desktop only). Empty imageKey = none. */
@@ -96,6 +95,10 @@ export const settingsSchema = z.object({
       if (!v.alt) ctx.addIssue({ code: "custom", path: ["alt"], message: "Describe the side image" });
     })
     .default({ imageKey: "", link: "", alt: "" }),
+  /** Home page product sections: show or hide each. */
+  homeSections: z
+    .object({ newArrivals: z.boolean().default(true), bestSelling: z.boolean().default(true) })
+    .default({ newArrivals: true, bestSelling: true }),
 });
 export type Settings = z.infer<typeof settingsSchema>;
 
@@ -103,9 +106,25 @@ export type Settings = z.infer<typeof settingsSchema>;
 export const settingsPatch = settingsSchema.partial();
 export type SettingsPatch = z.infer<typeof settingsPatch>;
 
-/** Admin → Hero page: the two home page settings it edits. */
-export const heroSettingsInput = settingsSchema.pick({ heroInterval: true, heroSide: true }).required();
+/** Admin → Homepage page: the home page settings it edits, any of them (each tab saves its own). */
+export const heroSettingsInput = settingsSchema
+  .pick({ heroInterval: true, heroSide: true, homeSections: true })
+  .partial()
+  .refine((v) => Object.keys(v).length > 0, "Nothing to save");
 export type HeroSettingsInput = z.infer<typeof heroSettingsInput>;
+
+/**
+ * Admin → Settings page tabs: which fields each saves, and who may save it.
+ * Delivery and Payments are sysadmin only (settings.delivery / settings.payments).
+ */
+export const SETTINGS_TABS = {
+  general: { label: "General", permission: "settings.edit", input: settingsSchema.pick({ storeOpen: true, announcements: true }).required() },
+  contact: { label: "Contact & social", permission: "settings.edit", input: settingsSchema.pick({ contact: true, socials: true }).required() },
+  delivery: { label: "Delivery", permission: "settings.delivery", input: settingsSchema.pick({ deliveryZones: true, deliveryNote: true }).required() },
+  payments: { label: "Payments", permission: "settings.payments", input: settingsSchema.pick({ paymentNumbers: true, paymentMethods: true }).required() },
+} as const;
+export type SettingsTab = keyof typeof SETTINGS_TABS;
+export const SETTINGS_TAB_IDS = Object.keys(SETTINGS_TABS) as SettingsTab[];
 
 /**
  * Used when no settings row exists yet. The store stays closed until an

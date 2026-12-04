@@ -1,5 +1,5 @@
 ---
-// Categories: the list itself (name, slug, order, active), the home page row, and the
+// Categories: the list itself (name, slug, order, active) and the
 // landing page cards per section with their image. Every save is logged.
 import { env } from "cloudflare:workers";
 import { MAX_SECTION_CARDS, SECTIONS, type Section } from "@crossbow/core/constants";
@@ -21,7 +21,6 @@ const [cards, categories] = await Promise.all([
   canCards ? listSectionCards(env.DB, section) : Promise.resolve([]),
   listCategories(env.DB, { activeOnly: false }),
 ]);
-const homeOrder = [...categories].sort((a, b) => Number(b.showOnHome) - Number(a.showOnHome) || a.homeSortOrder - b.homeSortOrder || a.name.localeCompare(b.name));
 const onPage = new Set(cards.map((c) => c.categoryId));
 const addable = categories.filter((c) => !onPage.has(c.id));
 ---
@@ -60,27 +59,7 @@ const addable = categories.filter((c) => !onPage.has(c.id));
       </section>
     )}
 
-    {canHome && (
-      <section class="panel">
-        <div class="panel-h">Home page: Shop by category</div>
-        <form data-home-form>
-          <p class="px-4 pt-3 text-xs text-muted">Tick the categories for the home page row. Lower order shows first. A category with no active products stays hidden.</p>
-          <table class="tbl">
-            <thead><tr><th>Category</th><th>On home</th><th>Home order</th></tr></thead>
-            <tbody>
-              {homeOrder.map((c) => (
-                <tr data-home-row data-category-id={c.id}>
-                  <td>{c.name} {!c.active && <span class="pill border-line text-muted">inactive</span>}</td>
-                  <td><input type="checkbox" name="showOnHome" checked={c.showOnHome} aria-label={`Show ${c.name} on the home page`} /></td>
-                  <td><input type="number" name="homeSortOrder" value={c.homeSortOrder} min="0" max="10000" step="1" class="input w-20" aria-label={`Home order of ${c.name}`} /></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <div class="p-3"><button type="submit" class="btn btn-primary">Save home row</button></div>
-        </form>
-      </section>
-    )}
+    {canHome && <p class="text-sm text-muted">The home page "Shop by category" row is set on <a href="/hero?tab=sections" class="link">Homepage → Sections</a>.</p>}
   </div>
 
   {canCards && (
@@ -167,19 +146,6 @@ const addable = categories.filter((c) => !onPage.has(c.id));
       }
     });
   }
-
-  // ---- home row ----
-  const home = document.querySelector<HTMLFormElement>("[data-home-form]");
-  home?.addEventListener("input", () => (dirty = true));
-  home?.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const categories = [...home.querySelectorAll<HTMLElement>("[data-home-row]")].map((row) => ({
-      categoryId: Number(row.dataset.categoryId),
-      showOnHome: row.querySelector<HTMLInputElement>("[name=showOnHome]")!.checked,
-      homeSortOrder: Number(row.querySelector<HTMLInputElement>("[name=homeSortOrder]")!.value) || 0,
-    }));
-    if (report(await api("/api/categories/home", { categories }), "Home row saved.")) dirty = false;
-  });
 
   // ---- landing cards ----
   const cardsBox = document.querySelector<HTMLElement>("[data-cards-form]");
