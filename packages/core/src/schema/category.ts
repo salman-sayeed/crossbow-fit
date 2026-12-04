@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { MAX_SECTION_CARDS, SECTIONS, SECTION_ALL_SLUG } from "../constants.ts";
-import { id, slug } from "./common.ts";
+import { id, imageKey, slug } from "./common.ts";
 
 export const categoryInput = z.object({
   id: id.optional(), // present = update
@@ -8,6 +8,8 @@ export const categoryInput = z.object({
   slug: slug.refine((s) => s !== SECTION_ALL_SLUG, `"${SECTION_ALL_SLUG}" is reserved (it's the full listing, /men/all)`),
   sortOrder: z.number().int().min(0).max(10_000).default(0),
   active: z.boolean().default(true),
+  /** Home page row image. Left out = keep; null or "" = none (fall back, db/categoryImage.ts). */
+  homeImageKey: z.union([imageKey, z.literal(""), z.null()]).transform((v) => v || null).optional(),
 });
 export type CategoryInput = z.infer<typeof categoryInput>;
 

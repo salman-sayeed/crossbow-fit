@@ -12,6 +12,8 @@ export interface Category {
   /** Home page "Shop by category" row. */
   showOnHome: boolean;
   homeSortOrder: number;
+  /** Home row image (null = first section card image, then newest product photo; db/categoryImage.ts). */
+  homeImageKey: string | null;
 }
 
 interface CategoryRow {
@@ -22,9 +24,10 @@ interface CategoryRow {
   active: number;
   show_on_home: number;
   home_sort_order: number;
+  home_image_key: string | null;
 }
 
-const COLUMNS = "id, name, slug, sort_order, active, show_on_home, home_sort_order";
+const COLUMNS = "id, name, slug, sort_order, active, show_on_home, home_sort_order, home_image_key";
 
 const toCategory = (r: CategoryRow): Category => ({
   id: r.id,
@@ -34,6 +37,7 @@ const toCategory = (r: CategoryRow): Category => ({
   active: r.active === 1,
   showOnHome: r.show_on_home === 1,
   homeSortOrder: r.home_sort_order,
+  homeImageKey: r.home_image_key,
 });
 
 /** Categories in display order. The store passes activeOnly (the default). */
@@ -61,13 +65,15 @@ export async function upsertCategory(db: Database, input: CategoryInput, actor: 
     : null;
   if (input.id && !before) return { ok: false, error: "not_found" };
 
+  // homeImageKey left out (undefined) = keep the current one; null = remove it.
+  const homeImage = input.homeImageKey === undefined ? (before?.home_image_key ?? null) : input.homeImageKey;
   const write = input.id
     ? db
-        .prepare("UPDATE categories SET name = ?, slug = ?, sort_order = ?, active = ?, updated_at = ? WHERE id = ?")
-        .bind(input.name, input.slug, input.sortOrder, input.active ? 1 : 0, at, input.id)
+        .prepare("UPDATE categories SET name = ?, slug = ?, sort_order = ?, active = ?, home_image_key = ?, updated_at = ? WHERE id = ?")
+        .bind(input.name, input.slug, input.sortOrder, input.active ? 1 : 0, homeImage, at, input.id)
     : db
-        .prepare("INSERT INTO categories (name, slug, sort_order, active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)")
-        .bind(input.name, input.slug, input.sortOrder, input.active ? 1 : 0, at, at);
+        .prepare("INSERT INTO categories (name, slug, sort_order, active, home_image_key, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+        .bind(input.name, input.slug, input.sortOrder, input.active ? 1 : 0, homeImage, at, at);
 
   try {
     await db.batch([

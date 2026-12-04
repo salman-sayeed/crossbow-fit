@@ -7,8 +7,9 @@ import { AUDIENCES, HOME_SECTION_PRODUCTS, MAX_ACTIVE_HERO_SLIDES } from "../con
 import type { HeroSlideInput, HomeCategoriesInput } from "../schema/home.ts";
 import type { Settings } from "../schema/settings.ts";
 import { logStatement } from "./activityLogs.ts";
-import { type Actor, type Database, isConstraintError, nowIso, parseJson, placeholders } from "./client.ts";
+import { type Actor, type Database, isConstraintError, nowIso, placeholders } from "./client.ts";
 import { LISTING_COLUMNS, type ListedProduct, type ListingRow, type ProductImage, listingQueries, toListedProduct } from "./products.ts";
+import { CARD_IMAGE_PARAMS, firstCardImageSql, resolveCategoryImage } from "./categoryImage.ts";
 import { SETTINGS_SQL, settingsFromRow } from "./settings.ts";
 
 export interface HeroSlide {
@@ -65,17 +66,17 @@ export function homeQueries(now: Date) {
             ORDER BY sort_order, id LIMIT ${MAX_ACTIVE_HERO_SLIDES}`,
       params: [at, at],
     },
-    // Partial index categories_home; the photo is one probe on products_listing per category
+    // Partial index categories_home; image: db/categoryImage.ts. The photo is one probe on products_listing per category
     // (audiences listed so the index gets category_id, as in db/sections.ts).
     categories: {
-      sql: `SELECT c.name, c.slug,
+      sql: `SELECT c.name, c.slug, c.home_image_key, ${firstCardImageSql("c.id")} AS card_image_key,
               (SELECT p.images FROM products p INDEXED BY products_listing
                  WHERE p.status = 'active' AND p.audience IN (${placeholders(AUDIENCES.length)}) AND p.category_id = c.id
                  ORDER BY p.in_stock DESC, p.created_at DESC LIMIT 1) AS sample_images
             FROM categories c
             WHERE c.show_on_home = 1 AND c.active = 1
             ORDER BY c.home_sort_order, c.name`,
-      params: [...AUDIENCES],
+      params: [...CARD_IMAGE_PARAMS, ...AUDIENCES],
     },
     newest: newest.items,
     // Index products_status_sold (status, in_stock, sold_count), walked backwards.
@@ -121,9 +122,10 @@ export async function getHomePage(db: Database, opts: { now?: Date } = {}): Prom
   }
 
   const settings = settingsFromRow((settingsRes?.results[0] as { data: string } | undefined) ?? null);
-  const categories = ((catRes?.results ?? []) as unknown as { name: string; slug: string; sample_images: string | null }[])
+  type CatRow = { name: string; slug: string; home_image_key: string | null; card_image_key: string | null; sample_images: string | null };
+  const categories = ((catRes?.results ?? []) as unknown as CatRow[])
     .filter((c) => c.sample_images !== null)
-    .map((c) => ({ name: c.name, slug: c.slug, image: parseJson<ProductImage[]>(c.sample_images, [])[0] ?? null }));
+    .map((c) => ({ name: c.name, slug: c.slug, image: resolveCategoryImage(c.name, [c.home_image_key, c.card_image_key], c.sample_images) }));
 
   return {
     slides: ((slidesRes?.results ?? []) as unknown as SlideRow[]).map((r) => ({
