@@ -1,0 +1,45 @@
+---
+// Reusable image uploader: drag & drop or pick files, resized to WebP 400/800/1200 in the browser,
+// reorder (drag or arrows), alt text, remove. The current value is JSON in the hidden input
+// [data-uploader-value] ([{key, alt}]); the container fires "input" when it changes.
+// Remove only detaches; the sysadmin also gets "Delete file" (removes it from R2).
+import { can } from "@crossbow/core/permissions";
+import type { MediaScope } from "@crossbow/core/media";
+interface Props {
+  id: string;
+  scope: MediaScope;
+  /** Owner id for the R2 path (product/category/size chart id). Null = save the item first. */
+  owner: number | null;
+  /** Crop: "4:5" (products, phone hero), "9:5" (desktop hero), "free" (keep the shape). */
+  aspect?: "4:5" | "9:5" | "free";
+  multiple?: boolean;
+  altText?: boolean;
+  value?: { key: string; alt?: string }[];
+  label?: string;
+}
+const { id, scope, owner, aspect = "4:5", multiple = false, altText = true, value = [], label = "Images" } = Astro.props;
+const canDelete = can(Astro.locals.admin, "data.delete");
+const ratio = aspect === "free" ? 0 : aspect === "9:5" ? 9 / 5 : 4 / 5;
+const thumbClass = aspect === "9:5" ? "aspect-[9/5]" : aspect === "free" ? "aspect-square" : "aspect-[4/5]";
+---
+<div data-uploader id={id} data-scope={scope} data-owner={owner ?? ""} data-ratio={ratio} data-multiple={multiple ? "1" : ""}
+  data-alt={altText ? "1" : ""} data-can-delete={canDelete ? "1" : ""} data-thumb={thumbClass}>
+  <input type="hidden" data-uploader-value value={JSON.stringify(value.map((v) => ({ key: v.key, alt: v.alt ?? "" })))} />
+  <p class="label">{label}{multiple && " · first = main image · drag to reorder"}</p>
+  {owner === null && scope !== "hero" ? (
+    <p class="rounded-md border border-dashed border-line p-4 text-sm text-muted">Save first, then add images.</p>
+  ) : (
+    <>
+      <ul data-tiles class:list={["grid gap-2", aspect === "9:5" ? "grid-cols-1 sm:grid-cols-2" : "grid-cols-2 sm:grid-cols-4 xl:grid-cols-6"]}></ul>
+      <label data-drop class="mt-2 flex cursor-pointer flex-col items-center justify-center gap-1 rounded-md border border-dashed border-line bg-canvas p-4 text-center text-sm text-muted hover:border-ink">
+        <span><strong class="text-ink">Choose {multiple ? "images" : "an image"}</strong> or drop {multiple ? "them" : "it"} here</span>
+        <span class="text-xs">JPG, PNG or WebP, up to 5 MB{ratio ? ` · cropped to ${aspect} from the centre` : ""}</span>
+        <input type="file" accept="image/jpeg,image/png,image/webp" multiple={multiple} class="sr-only" data-file />
+      </label>
+    </>
+  )}
+</div>
+<script>
+  import { initUploaders } from "../lib/image-uploader.ts";
+  initUploaders();
+</script>

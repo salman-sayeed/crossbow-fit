@@ -1,0 +1,21 @@
+---
+import { env } from "cloudflare:workers";
+import { getSizeChart, listProductsForChart } from "@crossbow/core/db/admin";
+import Base from "../../layouts/Base.astro";
+import SizeChartForm from "../../components/SizeChartForm.astro";
+import { requirePagePermission } from "../../lib/auth.ts";
+import { intParam } from "../../lib/route.ts";
+const admin = await requirePagePermission(Astro, "products.edit");
+if (admin instanceof Response) return admin;
+const id = intParam(Astro.params.id);
+const [chart, products] = id ? await Promise.all([getSizeChart(env.DB, id), listProductsForChart(env.DB, id)]) : [null, []];
+if (!chart) Astro.response.status = 404;
+---
+<Base title={chart?.name ?? "Size chart not found"}>
+  {!chart ? <div class="panel p-6"><h1 class="mb-2 font-semibold">Size chart not found</h1><a href="/size-charts" class="link">Back</a></div> : (
+    <>
+      <div class="mb-4 flex items-center gap-2"><a href="/size-charts" class="text-muted hover:text-ink">Size charts /</a><h1 class="caps text-base font-bold">{chart.name}</h1></div>
+      <SizeChartForm chart={chart} products={products} />
+    </>
+  )}
+</Base>

@@ -43,3 +43,7 @@ export const sectionCardsInput = z
     });
   });
 export type SectionCardsInput = z.infer<typeof sectionCardsInput>;
+
+/** All categories in display order (sort_order = position). */
+export const categoryOrderInput = z.object({ ids: z.array(id).min(1).max(500) });
+export type CategoryOrderInput = z.infer<typeof categoryOrderInput>;

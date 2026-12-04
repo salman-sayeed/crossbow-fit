@@ -1,28 +1,84 @@
 ---
 import { env } from "cloudflare:workers";
-import { listOrders } from "@crossbow/core/db/admin";
-import { ORDER_STATUSES, type OrderStatus } from "@crossbow/core/constants";
-import { formatMoney } from "@crossbow/core/utils/money";
+import { listOrders, type ListOrdersOptions } from "@crossbow/core/db/admin";
+import { ORDER_STATUSES, PAYMENT_METHODS, PAYMENT_STATUSES, type OrderStatus, type PaymentMethod, type PaymentStatus } from "@crossbow/core/constants";
 import Base from "../../layouts/Base.astro";
+import OrdersTable from "../../components/OrdersTable.astro";
 import { requirePagePermission } from "../../lib/auth.ts";
 import { summaryForViewer } from "../../lib/contact.ts";
-const admin = requirePagePermission(Astro, "orders.view");
+import { METHOD_LABEL, PAY_STATUS_LABEL, PROBLEM_STATUSES, STATUS_LABEL } from "../../lib/orders-ui.ts";
+const admin = await requirePagePermission(Astro, "orders.view");
 if (admin instanceof Response) return admin;
 
-const s = Astro.url.searchParams.get("status");
-const status = (ORDER_STATUSES as readonly string[]).includes(s ?? "") ? (s as OrderStatus) : undefined;
-const cancelRequested = Astro.url.searchParams.get("cancel") === "1";
-const { orders } = await listOrders(env.DB, { status, cancelRequested });
+const sp = Astro.url.searchParams;
+const pick = <T extends string>(list: readonly T[], v: string | null) => ((list as readonly string[]).includes(v ?? "") ? (v as T) : undefined);
+const tab = sp.get("status") ?? "";
+const status = pick<OrderStatus>(ORDER_STATUSES, tab);
+const problem = tab === "problem";
+const method = pick<PaymentMethod>(PAYMENT_METHODS, sp.get("method"));
+const pay = pick<PaymentStatus>(PAYMENT_STATUSES, sp.get("pay"));
+const cancel = sp.get("cancel") === "1";
+const q = (sp.get("q") ?? "").trim().slice(0, 60);
+// Dates are Dhaka calendar days (YYYY-MM-DD); "to" is inclusive.
+const day = (v: string | null) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : "");
+const from = day(sp.get("from"));
+const to = day(sp.get("to"));
+const iso = (d: string, addDays = 0) => new Date(new Date(`${d}T00:00:00+06:00`).getTime() + addDays * 86_400_000).toISOString();
+
+const opts: ListOrdersOptions = {
+  status,
+  statuses: problem ? PROBLEM_STATUSES : undefined,
+  paymentMethod: method,
+  paymentStatus: pay,
+  cancelRequested: cancel,
+  q: q || undefined,
+  from: from ? iso(from) : undefined,
+  to: to ? iso(to, 1) : undefined,
+  cursor: sp.get("cursor") ?? undefined,
+  pageSize: 25,
+};
+const { orders, nextCursor } = await listOrders(env.DB, opts);
+
+const tabs = [["", "All"], ["placed", "Placed"], ["confirmed", "Confirmed"], ["packed", "Packed"], ["shipped", "Shipped"], ["delivered", "Delivered"], ["problem", "Problem"]] as const;
+const withParams = (changes: Record<string, string | null>) => {
+  const u = new URLSearchParams(sp);
+  u.delete("cursor");
+  for (const [k, v] of Object.entries(changes)) v ? u.set(k, v) : u.delete(k);
+  const s = u.toString();
+  return `/orders${s ? `?${s}` : ""}`;
+};
+const filtered = Boolean(method || pay || cancel || q || from || to);
 ---
-<Base title="Orders · Crossbow Fit Admin">
-  <h1 class="text-xl font-bold">Orders</h1>
-  <p>Orders placeholder. Design comes later.</p>
-  <p>Filter: <a href="/orders">all</a>{ORDER_STATUSES.map((st) => <> · <a href={`/orders?status=${st}`}>{st}</a></>)} · <a href="/orders?cancel=1" aria-current={cancelRequested ? "page" : undefined}>cancel requested</a></p>
-  {orders.length === 0 ? <p>No orders.</p> : (
-    <ul>
-      {orders.map((o) => summaryForViewer(o, admin)).map((o) => (
-        <li><a href={`/orders/${o.orderNo}`}>{o.orderNo}</a>{o.cancelRequested && <> <span class="rounded-sm border border-current px-1.5 text-xs font-semibold uppercase">Cancel requested</span></>} — {o.status} — {o.customerName} {o.customerPhone} — {formatMoney(o.total, o.currency)} ({o.paymentMethod}, {o.paymentStatus})</li>
-      ))}
-    </ul>
-  )}
+<Base title="Orders">
+  <div class="mb-4 flex items-center justify-between gap-2"><h1 class="caps text-base font-bold">Orders</h1></div>
+
+  <nav class="mb-3 flex gap-1 overflow-x-auto border-b border-line" aria-label="Status">
+    {tabs.map(([v, label]) => (
+      <a href={withParams({ status: v || null })} aria-current={tab === v ? "page" : undefined}
+        class:list={["-mb-px border-b-2 px-3 py-2 text-sm whitespace-nowrap", tab === v ? "border-accent font-semibold" : "border-transparent text-muted hover:text-ink"]}>{label}</a>
+    ))}
+  </nav>
+
+  <form method="get" class="panel mb-3 grid grid-cols-2 gap-2 p-3 md:grid-cols-4 xl:grid-cols-8 xl:items-end">
+    {tab && <input type="hidden" name="status" value={tab} />}
+    <div class="col-span-2"><label class="label" for="q">Search</label><input id="q" name="q" value={q} class="input" placeholder="Order no, phone or name" /></div>
+    <div><label class="label" for="method">Method</label>
+      <select id="method" name="method" class="input"><option value="">Any</option>{PAYMENT_METHODS.map((m) => <option value={m} selected={m === method}>{METHOD_LABEL[m]}</option>)}</select></div>
+    <div><label class="label" for="pay">Payment</label>
+      <select id="pay" name="pay" class="input"><option value="">Any</option>{PAYMENT_STATUSES.map((m) => <option value={m} selected={m === pay}>{PAY_STATUS_LABEL[m]}</option>)}</select></div>
+    <div><label class="label" for="from">From</label><input type="date" id="from" name="from" value={from} class="input" /></div>
+    <div><label class="label" for="to">To</label><input type="date" id="to" name="to" value={to} class="input" /></div>
+    <label class="flex h-8 items-center gap-2 text-sm"><input type="checkbox" name="cancel" value="1" checked={cancel} /> Cancel requested</label>
+    <div class="flex gap-2"><button class="btn btn-primary">Filter</button>{filtered && <a href={withParams({ q: null, method: null, pay: null, cancel: null, from: null, to: null })} class="btn">Clear</a>}</div>
+  </form>
+
+  <section class="panel">
+    <OrdersTable orders={orders.map((o) => summaryForViewer(o, admin))} empty={filtered || tab ? "No orders match these filters." : "No orders yet."} />
+    {(sp.get("cursor") || nextCursor) && (
+      <div class="flex justify-between border-t border-line px-3 py-2">
+        {sp.get("cursor") ? <a href={withParams({})} class="btn btn-sm">« First page</a> : <span />}
+        {nextCursor && <a href={withParams({ cursor: nextCursor })} class="btn btn-sm">Next page »</a>}
+      </div>
+    )}
+  </section>
 </Base>

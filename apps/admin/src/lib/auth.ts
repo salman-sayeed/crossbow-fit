@@ -48,15 +48,24 @@ export function requirePermission(ctx: Pick<APIContext, "locals">, perm: Permiss
   return admin;
 }
 
-/** Same check for pages. Returns a plain 403 page instead of JSON. */
-export function requirePagePermission(astro: Pick<AstroGlobal, "locals">, ...anyOf: Permission[]): Admin | Response {
+/**
+ * Same check for pages: `const admin = await requirePagePermission(Astro, "orders.view");`
+ * No session → login. Missing permission → the 403 page (status 403).
+ */
+export async function requirePagePermission(
+  astro: Pick<AstroGlobal, "locals" | "rewrite">,
+  ...anyOf: Permission[]
+): Promise<Admin | Response> {
   const admin = astro.locals.admin;
   if (!admin) return new Response(null, { status: 302, headers: { location: "/login" } });
-  if (anyOf.length && !anyOf.some((p) => can(admin, p))) {
-    return new Response("<!doctype html><title>No access</title><p>You don't have access to this page. <a href=\"/\">Back</a></p>", {
-      status: 403,
-      headers: { "content-type": "text/html; charset=utf-8" },
-    });
-  }
+  if (anyOf.length && !anyOf.some((p) => can(admin, p))) return astro.rewrite("/403");
+  return admin;
+}
+
+/** API check for "any of these permissions". */
+export function requireAnyPermission(ctx: Pick<APIContext, "locals">, ...anyOf: Permission[]): Admin | Response {
+  const admin = ctx.locals.admin;
+  if (!admin) return error(401, "unauthorized", "Please log in.");
+  if (!anyOf.some((p) => can(admin, p))) return error(403, "forbidden", "You don't have permission to do this.");
   return admin;
 }

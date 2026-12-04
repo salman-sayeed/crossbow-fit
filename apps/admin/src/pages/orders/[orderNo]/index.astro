@@ -1,0 +1,377 @@
+---
+import { env } from "cloudflare:workers";
+import { EDITABLE_ORDER_STATUSES, getAdminNames, getOrder } from "@crossbow/core/db/admin";
+import { ORDER_STATUS_TRANSITIONS } from "@crossbow/core/constants";
+import { can } from "@crossbow/core/permissions";
+import { formatMoney } from "@crossbow/core/utils/money";
+import Base from "../../../layouts/Base.astro";
+import Icon from "../../../components/Icon.astro";
+import { requirePagePermission } from "../../../lib/auth.ts";
+import { orderForViewer } from "../../../lib/contact.ts";
+import { CANCEL_REASON_LABEL, METHOD_LABEL, PAY_STATUS_LABEL, STATUS_CLASS, STATUS_LABEL, ZONE_LABEL, fmtDate } from "../../../lib/orders-ui.ts";
+const admin = await requirePagePermission(Astro, "orders.view");
+if (admin instanceof Response) return admin;
+
+const raw = await getOrder(env.DB, Astro.params.orderNo ?? "");
+if (!raw) Astro.response.status = 404;
+const o = raw ? orderForViewer(raw, admin) : null;
+const names = o
+  ? await getAdminNames(env.DB, [
+      ...o.statusHistory.map((h) => h.by),
+      ...o.callNotes.map((n) => n.by),
+      o.payment.verifiedBy,
+      o.payment.codCollectedBy,
+      o.cancelRequest?.resolvedBy,
+    ])
+  : {};
+const who = (id: number | null | undefined) => (id == null ? "Customer" : (names[id] ?? `#${id}`));
+const money = (n: number) => formatMoney(n, o?.currency ?? "BDT");
+
+const canUpdate = can(admin, "orders.update");
+const canEdit = !!o && can(admin, "orders.edit") && EDITABLE_ORDER_STATUSES.includes(o.status);
+const canVerify = !!o && can(admin, "payments.verify") && o.payment.status === "pending_verification";
+const canCod = !!o && can(admin, "payments.cod_collect") && !o.payment.codCollected && o.payment.codAmount > 0 && ["shipped", "delivered"].includes(o.status);
+const courierLocked = !!o && ["delivered", "cancelled", "returned"].includes(o.status);
+const next = o ? ORDER_STATUS_TRANSITIONS[o.status] : [];
+const fullAddress = o ? [o.address.full, o.address.district, o.address.postalCode].filter(Boolean).join(", ") : "";
+const notes = o ? [...o.callNotes].reverse() : [];
+---
+<Base title={o?.orderNo ?? "Order not found"}>
+  {!o ? (
+    <div class="panel p-6"><h1 class="mb-2 font-semibold">Order not found</h1><a href="/orders" class="link">Back to orders</a></div>
+  ) : (
+    <div data-order={o.orderNo} data-currency={o.currency}>
+      <div class="mb-4 flex flex-wrap items-center gap-2">
+        <a href="/orders" class="text-muted hover:text-ink">Orders /</a>
+        <h1 class="caps text-base font-bold">{o.orderNo}</h1>
+        <span class:list={["pill", STATUS_CLASS[o.status]]}>{STATUS_LABEL[o.status]}</span>
+        <span class="text-xs text-muted">{fmtDate(o.createdAt)}</span>
+        <a href={`/orders/${o.orderNo}/invoice`} target="_blank" class="btn btn-sm ml-auto"><Icon name="print" /> Print invoice</a>
+      </div>
+
+      <div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
+        <div class="flex min-w-0 flex-col gap-4">
+          <!-- Items -->
+          <section class="panel">
+            <div class="panel-h">Items {canEdit && <span class="text-[11px] font-normal normal-case tracking-normal text-muted">Editable until confirmed</span>}</div>
+            <div class="overflow-x-auto">
+              <table class="tbl" id="items">
+                <thead><tr><th>Item</th><th>SKU</th><th class="text-right">Qty</th><th class="text-right">Price</th><th class="text-right">Line</th>{canEdit && <th />}</tr></thead>
+                <tbody>
+                  {o.items.map((i) => (
+                    <tr data-variant={i.variantId}>
+                      <td class="min-w-44"><span class="font-medium">{i.name}</span> <span class="text-muted">{[i.size, i.color].filter(Boolean).join(" · ")}</span></td>
+                      <td class="whitespace-nowrap text-muted">{i.sku}</td>
+                      {canEdit ? (
+                        <>
+                          <td class="text-right"><input type="number" min="1" max="99" value={i.qty} data-qty class="input w-16 text-right" aria-label={`Quantity of ${i.sku}`} /></td>
+                          <td class="text-right"><input type="number" min="0" value={i.unitPrice} data-price class="input w-24 text-right" aria-label={`Price of ${i.sku}`} /></td>
+                          <td class="text-right tabular-nums" data-line>{money(i.unitPrice * i.qty)}</td>
+                          <td><button type="button" data-remove class="btn btn-sm" aria-label={`Remove ${i.sku}`}>✕</button></td>
+                        </>
+                      ) : (
+                        <>
+                          <td class="text-right tabular-nums">{i.qty}</td>
+                          <td class="text-right tabular-nums">{money(i.unitPrice)}</td>
+                          <td class="text-right tabular-nums">{money(i.unitPrice * i.qty)}</td>
+                        </>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {canEdit && (
+              <div class="flex flex-wrap items-center gap-2 border-t border-line p-3">
+                <input id="add-sku" class="input w-44" placeholder="SKU to add" aria-label="SKU to add" />
+                <button type="button" id="add-item" class="btn btn-sm">Add item</button>
+                <button type="button" id="save-items" class="btn btn-primary btn-sm ml-auto" disabled>Save items</button>
+              </div>
+            )}
+            <dl class="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 border-t border-line p-4 text-sm tabular-nums">
+              <dt class="text-muted">Subtotal</dt><dd class="text-right">{money(o.subtotal)}</dd>
+              {o.discount > 0 && <><dt class="text-muted">Discount {o.couponCode && `(${o.couponCode})`}</dt><dd class="text-right">−{money(o.discount)}</dd></>}
+              <dt class="text-muted">Delivery ({ZONE_LABEL[o.address.zone] ?? o.address.zone})</dt><dd class="text-right">{money(o.deliveryCharge)}</dd>
+              <dt class="font-semibold">Total</dt><dd class="text-right font-semibold">{money(o.total)}</dd>
+              {o.payment.amountPaid > 0 && <><dt class="text-muted">Paid</dt><dd class="text-right">−{money(o.payment.amountPaid)}</dd></>}
+              <dt class="font-semibold">COD to collect</dt><dd class="text-right font-semibold">{money(o.payment.codAmount)}</dd>
+            </dl>
+          </section>
+
+          <!-- Timeline -->
+          <section class="panel">
+            <div class="panel-h">Status timeline</div>
+            <ol class="p-4">
+              {o.statusHistory.map((h) => (
+                <li class="relative border-l border-line pb-3 pl-4 last:pb-0">
+                  <span class="absolute top-1 -left-[4.5px] size-2 rounded-full bg-ink" />
+                  <span class="font-medium">{STATUS_LABEL[h.status]}</span>
+                  <span class="text-xs text-muted"> · {fmtDate(h.at)} · {who(h.by)}</span>
+                </li>
+              ))}
+            </ol>
+          </section>
+
+          <!-- Call notes -->
+          <section class="panel">
+            <div class="panel-h">Call notes</div>
+            {canUpdate && (
+              <form id="note-form" class="flex gap-2 border-b border-line p-3">
+                <textarea name="text" rows="2" maxlength="1000" required class="input" placeholder="What did the customer say?" aria-label="Call note"></textarea>
+                <button class="btn btn-primary self-start">Add note</button>
+              </form>
+            )}
+            {notes.length === 0 ? <p class="p-4 text-muted">No notes yet.</p> : (
+              <ul class="divide-y divide-line">
+                {notes.map((n) => <li class="px-4 py-2.5"><p class="whitespace-pre-wrap">{n.text}</p><p class="mt-0.5 text-xs text-muted">{who(n.by)} · {fmtDate(n.at)}</p></li>)}
+              </ul>
+            )}
+          </section>
+        </div>
+
+        <div class="flex flex-col gap-4">
+          <!-- Status actions -->
+          {canUpdate && next.length > 0 && (
+            <section class="panel p-3">
+              <p class="label">Move to</p>
+              <div class="flex flex-wrap gap-2">
+                {next.map((s) => (
+                  <button type="button" data-status={s}
+                    disabled={s === "shipped" && !o.courier}
+                    title={s === "shipped" && !o.courier ? "Add the courier first" : undefined}
+                    class:list={["btn", ["cancelled", "returned", "unreachable"].includes(s) ? "btn-danger" : "btn-primary"]}>
+                    {STATUS_LABEL[s]}
+                  </button>
+                ))}
+              </div>
+              {next.includes("shipped") && !o.courier && <p class="mt-2 text-xs text-muted">Save the courier below to enable Shipped.</p>}
+            </section>
+          )}
+
+          <!-- Cancel request -->
+          {o.cancelRequest && (
+            <section class:list={["panel", o.cancelRequest.state === "pending" && "border-accent"]}>
+              <div class="panel-h">Cancel request <span class:list={["pill", o.cancelRequest.state === "pending" ? "border-accent text-accent" : "border-line text-muted"]}>{o.cancelRequest.state}</span></div>
+              <div class="space-y-1 p-4">
+                <p>{o.cancelRequest.reason ? CANCEL_REASON_LABEL[o.cancelRequest.reason] : "No reason given"}</p>
+                {o.cancelRequest.note && <p class="whitespace-pre-wrap text-muted">“{o.cancelRequest.note}”</p>}
+                <p class="text-xs text-muted">Requested {fmtDate(o.cancelRequest.requestedAt)}{o.cancelRequest.resolvedAt && ` · resolved by ${who(o.cancelRequest.resolvedBy)} ${fmtDate(o.cancelRequest.resolvedAt)}`}</p>
+                {canUpdate && o.cancelRequest.state === "pending" && (
+                  <button type="button" id="resolve-cancel" class="btn btn-sm mt-2">Mark resolved</button>
+                )}
+              </div>
+            </section>
+          )}
+
+          <!-- Customer -->
+          <section class="panel">
+            <div class="panel-h">Customer</div>
+            <div class="space-y-2 p-4">
+              <p class="font-medium">{o.customer.name}</p>
+              <p class="flex items-center gap-2 tabular-nums">
+                {can(admin, "orders.view_contact") ? <a href={`tel:${o.customer.phone}`} class="link">{o.customer.phone}</a> : o.customer.phone}
+                {can(admin, "orders.view_contact") && <button type="button" class="btn btn-sm" data-copy={o.customer.phone} aria-label="Copy phone"><Icon name="copy" /></button>}
+              </p>
+              {o.customer.altPhone && <p class="text-muted tabular-nums">Alt: {o.customer.altPhone}</p>}
+              {o.customer.email && <p class="text-muted">{o.customer.email}</p>}
+              <div class="border-t border-line pt-2">
+                <p class="flex items-start gap-2"><span class="flex-1">{fullAddress}</span><button type="button" class="btn btn-sm" data-copy={fullAddress} aria-label="Copy address"><Icon name="copy" /></button></p>
+                <p class="text-xs text-muted">{ZONE_LABEL[o.address.zone] ?? o.address.zone}{o.address.area && ` · ${o.address.area}`}</p>
+                {o.address.note && <p class="mt-1 text-xs">Note: {o.address.note}</p>}
+              </div>
+            </div>
+          </section>
+
+          <!-- Payment -->
+          <section class="panel">
+            <div class="panel-h">Payment <span class="pill border-line text-muted">{METHOD_LABEL[o.payment.method]} · {PAY_STATUS_LABEL[o.payment.status]}</span></div>
+            <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 p-4 text-sm">
+              <dt class="text-muted">Paid</dt><dd class="tabular-nums">{money(o.payment.amountPaid)}</dd>
+              <dt class="text-muted">COD due</dt><dd class="tabular-nums">{money(o.payment.codAmount)} {o.payment.codCollected && <span class="pill border-ink">Collected</span>}</dd>
+              {o.payment.trxId && <><dt class="text-muted">TrxID</dt><dd>{o.payment.trxId}</dd></>}
+              {o.payment.senderNumber && <><dt class="text-muted">Sender</dt><dd class="tabular-nums">{o.payment.senderNumber}</dd></>}
+              {o.payment.verifiedAt && <><dt class="text-muted">Checked</dt><dd class="text-xs">{who(o.payment.verifiedBy)} · {fmtDate(o.payment.verifiedAt)}</dd></>}
+              {o.payment.codCollectedAt && <><dt class="text-muted">Collected</dt><dd class="text-xs">{who(o.payment.codCollectedBy)} · {fmtDate(o.payment.codCollectedAt)}</dd></>}
+            </dl>
+            {canVerify && (
+              <form id="verify-form" class="grid grid-cols-2 gap-2 border-t border-line p-4">
+                <p class="col-span-2 text-xs text-muted">Check the {METHOD_LABEL[o.payment.method]} statement, then type what you see.</p>
+                <div><label class="label" for="v-amount">Amount received</label><input id="v-amount" name="amountPaid" type="number" min="1" max={o.total} required class="input" /></div>
+                <div><label class="label" for="v-trx">TrxID</label><input id="v-trx" name="trxId" required class="input uppercase" autocomplete="off" /></div>
+                <div class="col-span-2"><label class="label" for="v-sender">Sender number</label><input id="v-sender" name="senderNumber" inputmode="tel" required class="input" /></div>
+                <button class="btn btn-primary">Verify</button>
+                <button type="button" id="reject-payment" class="btn btn-danger">Reject</button>
+              </form>
+            )}
+            {canCod && <div class="border-t border-line p-4"><button type="button" id="cod-collected" class="btn btn-primary w-full">Mark COD collected ({money(o.payment.codAmount)})</button></div>}
+          </section>
+
+          <!-- Courier -->
+          <section class="panel">
+            <div class="panel-h">Courier</div>
+            {canUpdate && !courierLocked ? (
+              <form id="courier-form" class="grid grid-cols-2 gap-2 p-4">
+                <div><label class="label" for="c-name">Courier</label><input id="c-name" name="name" required maxlength="40" value={o.courier?.name ?? ""} list="couriers" class="input" /></div>
+                <div><label class="label" for="c-track">Tracking ID</label><input id="c-track" name="trackingId" maxlength="60" value={o.courier?.trackingId ?? ""} class="input" /></div>
+                <datalist id="couriers"><option value="Pathao" /><option value="Steadfast" /><option value="RedX" /><option value="Paperfly" /><option value="Sundarban" /></datalist>
+                <button class="btn btn-sm col-span-2">Save courier</button>
+              </form>
+            ) : (
+              <p class="p-4">{o.courier ? `${o.courier.name} · ${o.courier.trackingId || "no tracking ID"}` : <span class="text-muted">Not set</span>}</p>
+            )}
+          </section>
+        </div>
+      </div>
+    </div>
+  )}
+</Base>
+
+<script>
+  import { formatMoney } from "@crossbow/core/utils/money";
+  import { api, confirmDialog, guardUnsaved, reloadWith, report, toast } from "../../../lib/ui-client.ts";
+
+  const root = document.querySelector<HTMLElement>("[data-order]");
+  if (root) {
+    const no = root.dataset.order!;
+    const base = `/api/orders/${encodeURIComponent(no)}`;
+    const busy = async (btn: HTMLButtonElement | null, fn: () => Promise<void>) => {
+      if (btn) btn.disabled = true;
+      try { await fn(); } finally { if (btn) btn.disabled = false; }
+    };
+
+    // Status buttons
+    const RISKY: Record<string, string> = {
+      cancelled: "Cancel this order? Stock taken for it goes back.",
+      returned: "Mark this order as returned?",
+      unreachable: "Mark the customer as unreachable?",
+    };
+    root.querySelectorAll<HTMLButtonElement>("[data-status]").forEach((b) =>
+      b.addEventListener("click", () => busy(b, async () => {
+        const status = b.dataset.status!;
+        if (RISKY[status] && !(await confirmDialog(RISKY[status]!, b.textContent!.trim()))) return;
+        const r = await api(`${base}/status`, { status });
+        if (report(r)) reloadWith(`Order is now ${b.textContent!.trim().toLowerCase()}.`);
+      })),
+    );
+
+    // Call notes
+    const noteForm = document.getElementById("note-form") as HTMLFormElement | null;
+    noteForm?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      busy(noteForm.querySelector("button"), async () => {
+        const r = await api(`${base}/notes`, { text: new FormData(noteForm).get("text") });
+        if (report(r)) reloadWith("Note added.");
+      });
+    });
+
+    // Courier
+    const courierForm = document.getElementById("courier-form") as HTMLFormElement | null;
+    courierForm?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const f = new FormData(courierForm);
+      busy(courierForm.querySelector("button"), async () => {
+        const r = await api(`${base}/courier`, { name: f.get("name"), trackingId: f.get("trackingId") });
+        if (report(r)) reloadWith("Courier saved.");
+      });
+    });
+
+    // Payment verify / reject
+    const verifyForm = document.getElementById("verify-form") as HTMLFormElement | null;
+    verifyForm?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const f = new FormData(verifyForm);
+      busy(verifyForm.querySelector("button"), async () => {
+        const r = await api(`${base}/verify-payment`, {
+          decision: "verified",
+          amountPaid: Number(f.get("amountPaid")),
+          trxId: String(f.get("trxId")),
+          senderNumber: String(f.get("senderNumber")),
+        });
+        if (report(r)) reloadWith("Payment verified.");
+      });
+    });
+    document.getElementById("reject-payment")?.addEventListener("click", async (e) => {
+      if (!(await confirmDialog("Reject this payment? The full total will be collected as COD.", "Reject"))) return;
+      busy(e.currentTarget as HTMLButtonElement, async () => {
+        const r = await api(`${base}/verify-payment`, { decision: "rejected" });
+        if (report(r)) reloadWith("Payment rejected.");
+      });
+    });
+
+    // COD collected
+    document.getElementById("cod-collected")?.addEventListener("click", async (e) => {
+      if (!(await confirmDialog("Mark the COD amount as collected from the courier?", "Mark collected", false))) return;
+      busy(e.currentTarget as HTMLButtonElement, async () => {
+        if (report(await api(`${base}/cod-collected`))) reloadWith("COD marked collected.");
+      });
+    });
+
+    // Cancel request
+    document.getElementById("resolve-cancel")?.addEventListener("click", (e) =>
+      busy(e.currentTarget as HTMLButtonElement, async () => {
+        if (report(await api(`${base}/resolve-cancel`))) reloadWith("Cancel request resolved.");
+      }),
+    );
+
+    // Item editing (orders.edit, before confirm)
+    const table = document.getElementById("items");
+    const save = document.getElementById("save-items") as HTMLButtonElement | null;
+    if (table && save) {
+      let dirty = false;
+      const tbody = table.querySelector("tbody")!;
+      const fmt = (n: number) => formatMoney(n, root.dataset.currency ?? "BDT");
+      const markDirty = () => { dirty = true; save.disabled = false; };
+      const recalcRow = (tr: HTMLElement) => {
+        const q = Number(tr.querySelector<HTMLInputElement>("[data-qty]")!.value);
+        const p = Number(tr.querySelector<HTMLInputElement>("[data-price]")!.value);
+        tr.querySelector("[data-line]")!.textContent = fmt(q * p);
+      };
+      const bindRow = (tr: HTMLElement) => {
+        tr.querySelectorAll("input").forEach((i) => i.addEventListener("input", () => { recalcRow(tr); markDirty(); }));
+        tr.querySelector("[data-remove]")?.addEventListener("click", () => { tr.remove(); markDirty(); });
+      };
+      tbody.querySelectorAll<HTMLElement>("tr").forEach(bindRow);
+      guardUnsaved(() => dirty);
+
+      const skuInput = document.getElementById("add-sku") as HTMLInputElement;
+      document.getElementById("add-item")!.addEventListener("click", (e) =>
+        busy(e.currentTarget as HTMLButtonElement, async () => {
+          const sku = skuInput.value.trim();
+          if (!sku) return;
+          const r = await api<{ variant: { variantId: number; sku: string; name: string; size: string; color: string; price: number; stock: number } }>(
+            `/api/variants/by-sku?sku=${encodeURIComponent(sku)}`, undefined, "GET");
+          if (!report(r) || !r.ok) return;
+          const v = r.variant;
+          if (tbody.querySelector(`tr[data-variant="${v.variantId}"]`)) return toast("That item is already in the order.", "error");
+          const tr = document.createElement("tr");
+          tr.dataset.variant = String(v.variantId);
+          tr.innerHTML = `<td><span class="font-medium"></span> <span class="text-muted"></span></td><td class="text-muted"></td>
+            <td class="text-right"><input type="number" min="1" max="99" value="1" data-qty class="input w-16 text-right"></td>
+            <td class="text-right"><input type="number" min="0" data-price class="input w-24 text-right"></td>
+            <td class="text-right tabular-nums" data-line></td><td><button type="button" data-remove class="btn btn-sm">✕</button></td>`;
+          const spans = tr.querySelectorAll("td:first-child span");
+          spans[0]!.textContent = v.name;
+          spans[1]!.textContent = [v.size, v.color].filter(Boolean).join(" · ") + (v.stock <= 0 ? " · out of stock" : "");
+          tr.children[1]!.textContent = v.sku;
+          tr.querySelector<HTMLInputElement>("[data-price]")!.value = String(v.price);
+          tbody.appendChild(tr);
+          bindRow(tr);
+          recalcRow(tr);
+          markDirty();
+          skuInput.value = "";
+        }),
+      );
+
+      save.addEventListener("click", () => busy(save, async () => {
+        const lines = [...tbody.querySelectorAll<HTMLElement>("tr")].map((tr) => ({
+          variantId: Number(tr.dataset.variant),
+          qty: Number(tr.querySelector<HTMLInputElement>("[data-qty]")!.value),
+          unitPrice: Number(tr.querySelector<HTMLInputElement>("[data-price]")!.value),
+        }));
+        if (!lines.length) return toast("An order needs at least one item. Cancel it instead.", "error");
+        const r = await api(`${base}/items`, { lines }, "PUT");
+        if (report(r)) { dirty = false; reloadWith("Items saved. Totals recalculated."); }
+      }));
+    }
+  }
+</script>

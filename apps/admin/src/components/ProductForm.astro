@@ -1,0 +1,264 @@
+---
+// Product create/edit form, split into tabs. products.edit sees every tab; a stock.edit-only
+// user sees just "Variants & stock" (sizes read-only) and saves through /stock.
+// Stock of existing variants is always saved through /api/products/:id/stock (guarded by the value seen).
+import { AUDIENCES, PRODUCT_STATUSES } from "@crossbow/core/constants";
+import type { AdminProduct, Category, SizeChartSummary } from "@crossbow/core/db/admin";
+import { can } from "@crossbow/core/permissions";
+import ImageUploader from "./ImageUploader.astro";
+import { AUDIENCE_LABEL, PRODUCT_STATUS_CLASS } from "../lib/products.ts";
+interface Props {
+  product: AdminProduct | null;
+  categories: Category[];
+  groups: { key: string; names: string }[];
+  charts: SizeChartSummary[];
+}
+const { product: p, categories, groups, charts } = Astro.props;
+const admin = Astro.locals.admin!;
+const canEdit = can(admin, "products.edit");
+const canStock = can(admin, "stock.edit");
+const tabs = (canEdit
+  ? [["basics", "Basics"], ["images", "Images"], ["variants", "Variants & stock"], ["details", "Details"], ["seo", "SEO"]]
+  : [["variants", "Variants & stock"]]) as [string, string][];
+const asked = Astro.url.searchParams.get("tab");
+const active = tabs.some(([t]) => t === asked) ? asked! : tabs[0]![0];
+const variants = p?.variants.length ? p.variants : [{ id: 0, sku: "", size: "", color: "", stock: 0 }];
+const knownGroup = !p?.groupKey || groups.some((g) => g.key === p.groupKey);
+const state = p
+  ? { id: p.id, featured: p.featured, currency: p.currency, status: p.status }
+  : { id: null, featured: false, currency: "BDT", status: "draft" };
+---
+<form id="product-form" novalidate data-can-edit={canEdit ? "1" : ""} data-can-stock={canStock ? "1" : ""} data-state={JSON.stringify(state)}>
+  <div class="mb-3 flex gap-1 overflow-x-auto border-b border-line" role="tablist">
+    {tabs.map(([t, label]) => (
+      <button type="button" role="tab" id={`tab-${t}`} aria-controls={`panel-${t}`} aria-selected={t === active ? "true" : "false"} data-tab={t}
+        class="-mb-px border-b-2 border-transparent px-3 py-2 text-sm whitespace-nowrap text-muted hover:text-ink aria-selected:border-accent aria-selected:font-semibold aria-selected:text-ink">{label}</button>
+    ))}
+  </div>
+
+  {canEdit && (
+    <>
+      <section role="tabpanel" id="panel-basics" aria-labelledby="tab-basics" hidden={active !== "basics"} class="panel grid gap-3 p-4 md:grid-cols-2">
+        <div class="md:col-span-2"><label class="label" for="f-name">Name</label><input id="f-name" name="name" required maxlength="120" value={p?.name ?? ""} class="input" /></div>
+        <div class="md:col-span-2"><label class="label" for="f-slug">Slug (web address)</label>
+          <div class="flex items-center gap-1"><span class="text-muted">/product/</span><input id="f-slug" name="slug" required maxlength="80" value={p?.slug ?? ""} data-auto={p ? "" : "1"} class="input" /></div></div>
+        <div><label class="label" for="f-audience">Section</label>
+          <select id="f-audience" name="audience" class="input">{AUDIENCES.map((a) => <option value={a} selected={a === (p?.audience ?? "men")}>{AUDIENCE_LABEL[a]}</option>)}</select>
+          <p class="mt-1 text-xs text-muted">Men and Women listings include Unisex. Accessories: pick Unisex and an accessories category.</p></div>
+        <div><label class="label" for="f-category">Category</label>
+          <select id="f-category" name="categoryId" class="input" required>
+            {!p && <option value="">Choose…</option>}
+            {categories.map((c) => <option value={c.id} selected={c.id === p?.categoryId}>{c.name}{c.active ? "" : " (inactive)"}</option>)}
+          </select></div>
+        <div><label class="label" for="f-price">Price (৳)</label><input id="f-price" name="price" type="number" min="1" step="1" required value={p?.price ?? ""} class="input" /></div>
+        <div><label class="label" for="f-compare">Compare-at price (optional, shows as sale)</label><input id="f-compare" name="compareAtPrice" type="number" min="0" step="1" value={p?.compareAtPrice ?? ""} class="input" /></div>
+        <div><label class="label" for="f-status">Status</label>
+          <select id="f-status" name="status" class="input">{PRODUCT_STATUSES.map((s) => <option value={s} selected={s === state.status}>{s}</option>)}</select>
+          <p class="mt-1 text-xs text-muted">Draft and archived products are hidden from the store.</p></div>
+        <label class="flex items-center gap-2 self-end pb-2 text-sm"><input type="checkbox" name="isHot" checked={p?.isHot ?? false} /> Hot (shows the Hot badge)</label>
+      </section>
+
+      <section role="tabpanel" id="panel-images" aria-labelledby="tab-images" hidden={active !== "images"} class="panel p-4">
+        <ImageUploader id="product-images" scope="products" owner={p?.id ?? null} aspect="4:5" multiple value={p?.images ?? []} label="Product images" />
+      </section>
+    </>
+  )}
+
+  <section role="tabpanel" id="panel-variants" aria-labelledby="tab-variants" hidden={active !== "variants"} class="panel">
+    <div class="overflow-x-auto">
+      <table class="tbl">
+        <thead><tr><th>Size</th><th>SKU</th><th class="text-right">Stock</th><th></th>{canEdit && <th></th>}</tr></thead>
+        <tbody id="variants">
+          {variants.map((v) => (
+            <tr data-variant-id={v.id || ""} data-stock-from={v.id ? v.stock : ""}>
+              <td><input name="size" value={v.size} maxlength="20" class="input w-24" readonly={!canEdit} aria-label="Size" placeholder="M" /></td>
+              <td><input name="sku" value={v.sku} maxlength="40" class="input w-52 uppercase" readonly={!canEdit} aria-label="SKU" data-auto={v.sku ? "" : "1"} /></td>
+              <td class="text-right"><input name="stock" type="number" min="0" max="100000" step="1" value={v.stock} class="input w-24 text-right" readonly={!canEdit && !canStock} aria-label="Stock" /></td>
+              <td><button type="button" class="btn btn-sm" data-plus10 disabled={!canEdit && !canStock}>+10</button></td>
+              {canEdit && <td><button type="button" class="btn btn-sm" data-remove-variant aria-label="Remove size">✕</button></td>}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+    {canEdit && <div class="border-t border-line p-3"><button type="button" class="btn btn-sm" id="add-variant">Add size</button>
+      <span class="ml-2 text-xs text-muted">A removed size that is in an order is kept with 0 stock.</span></div>}
+  </section>
+
+  {canEdit && (
+    <>
+      <section role="tabpanel" id="panel-details" aria-labelledby="tab-details" hidden={active !== "details"} class="panel grid gap-3 p-4 md:grid-cols-2">
+        <div class="md:col-span-2"><label class="label" for="f-desc">Description</label><textarea id="f-desc" name="description" rows="6" maxlength="5000" class="input">{p?.description ?? ""}</textarea></div>
+        <div class="md:col-span-2"><label class="label" for="f-care">Fabric & care</label><textarea id="f-care" name="fabricCare" rows="3" maxlength="2000" class="input">{p?.fabricCare ?? ""}</textarea></div>
+        <div><label class="label" for="f-color">Colour name</label><input id="f-color" name="colorName" maxlength="30" value={p?.colorName ?? ""} class="input" placeholder="Black" /></div>
+        <div><label class="label" for="f-hex">Colour swatch</label>
+          <div class="flex gap-2"><input type="color" id="f-hex-pick" value={p?.colorHex ?? "#000000"} class="h-8 w-10 rounded-md border border-line" aria-label="Pick colour" />
+          <input id="f-hex" name="colorHex" maxlength="7" value={p?.colorHex ?? ""} class="input uppercase" placeholder="#1A1A1A" /></div></div>
+        <div><label class="label" for="f-group">Colour group (same item in other colours)</label>
+          <select id="f-group" name="groupSelect" class="input">
+            <option value="">None</option>
+            {groups.map((g) => <option value={g.key} selected={g.key === p?.groupKey}>{g.key} ({g.names})</option>)}
+            <option value="__new" selected={!knownGroup}>New group…</option>
+          </select>
+          <input name="groupNew" maxlength="60" value={knownGroup ? "" : (p?.groupKey ?? "")} placeholder="e.g. heavyweight-tee" class="input mt-2" hidden={knownGroup} aria-label="New group name" />
+        </div>
+        <div><label class="label" for="f-chart">Size chart</label>
+          <select id="f-chart" name="sizeChartId" class="input"><option value="">None</option>{charts.map((c) => <option value={c.id} selected={c.id === p?.sizeChartId}>{c.name}</option>)}</select></div>
+        {p && p.siblings.length > 0 && (
+          <div class="md:col-span-2"><p class="label">Other colours in this group</p>
+            <ul class="flex flex-wrap gap-2">{p.siblings.map((s) => (
+              <li><a href={`/products/${s.id}?tab=details`} class="btn btn-sm">{s.colorHex && <span class="size-3 rounded-full border border-line" style={`background:${s.colorHex}`} />}{s.colorName ?? s.name}
+                <span class:list={["pill", PRODUCT_STATUS_CLASS[s.status]]}>{s.status}</span></a></li>))}</ul></div>
+        )}
+      </section>
+
+      <section role="tabpanel" id="panel-seo" aria-labelledby="tab-seo" hidden={active !== "seo"} class="panel grid gap-3 p-4">
+        <div><label class="label" for="f-mt">Meta title (optional, up to 70)</label><input id="f-mt" name="metaTitle" maxlength="70" value={p?.metaTitle ?? ""} placeholder={p ? `${p.name} | Crossbow Fit` : "Defaults to “Name | Crossbow Fit”"} class="input" /></div>
+        <div><label class="label" for="f-md">Meta description (optional, up to 170)</label><textarea id="f-md" name="metaDescription" rows="3" maxlength="170" placeholder="Defaults to the start of the description" class="input">{p?.metaDescription ?? ""}</textarea></div>
+      </section>
+    </>
+  )}
+
+  <div class="sticky bottom-0 z-10 -mx-3 mt-4 flex items-center gap-2 border-t border-line bg-bg px-3 py-2.5 md:-mx-6 md:px-6">
+    <span id="dirty-note" class="text-sm text-muted" hidden>Unsaved changes</span>
+    <button type="submit" class="btn btn-primary ml-auto" id="save-btn">{p ? (canEdit ? "Save product" : "Save stock") : "Create product"}</button>
+  </div>
+</form>
+
+<script>
+  import { api, confirmDialog, guardUnsaved, reloadWith, toast } from "../lib/ui-client.ts";
+  import { uploaderValue } from "../lib/image-uploader.ts";
+
+  const form = document.getElementById("product-form") as HTMLFormElement | null;
+  if (form) {
+    const st = JSON.parse(form.dataset.state!) as { id: number | null; featured: boolean; currency: string; status: string };
+    const canEdit = !!form.dataset.canEdit;
+    const $ = <T extends HTMLElement = HTMLInputElement>(name: string) => form.querySelector<T>(`[name="${name}"]`);
+    const val = (name: string) => ($(name)?.value ?? "").trim();
+    let dirty = false;
+    const note = document.getElementById("dirty-note")!;
+    const markDirty = () => { dirty = true; note.hidden = false; };
+    form.addEventListener("input", markDirty);
+    form.addEventListener("change", markDirty);
+    guardUnsaved(() => dirty);
+
+    // Tabs (keep the tab in the URL so a reload lands on it)
+    const tabButtons = [...form.querySelectorAll<HTMLButtonElement>("[data-tab]")];
+    const show = (t: string) => {
+      for (const b of tabButtons) {
+        const on = b.dataset.tab === t;
+        b.setAttribute("aria-selected", String(on));
+        document.getElementById(`panel-${b.dataset.tab}`)!.hidden = !on;
+      }
+      const u = new URL(location.href);
+      u.searchParams.set("tab", t);
+      history.replaceState(null, "", u);
+    };
+    tabButtons.forEach((b) => b.addEventListener("click", () => show(b.dataset.tab!)));
+
+    // Slug and SKUs follow the name until edited by hand
+    const slugify = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80);
+    const slug = $("slug");
+    slug?.addEventListener("input", () => (slug.dataset.auto = ""));
+    $("name")?.addEventListener("input", () => { if (slug?.dataset.auto) slug.value = slugify(val("name")); fillSkus(); });
+    const tbody = document.getElementById("variants")!;
+    const skuFor = (size: string) => `${(val("slug") || slugify(val("name"))).toUpperCase().slice(0, 30)}${size ? `-${size.toUpperCase().replace(/[^A-Z0-9]+/g, "")}` : ""}`.replace(/^-+/, "");
+    function fillSkus() {
+      tbody.querySelectorAll<HTMLTableRowElement>("tr").forEach((tr) => {
+        const sku = tr.querySelector<HTMLInputElement>("[name=sku]")!;
+        if (sku.dataset.auto) sku.value = skuFor(tr.querySelector<HTMLInputElement>("[name=size]")!.value.trim());
+      });
+    }
+    slug?.addEventListener("input", fillSkus);
+
+    // Variants
+    const bindRow = (tr: HTMLElement) => {
+      const sku = tr.querySelector<HTMLInputElement>("[name=sku]")!;
+      sku.addEventListener("input", () => (sku.dataset.auto = ""));
+      tr.querySelector("[name=size]")!.addEventListener("input", fillSkus);
+      tr.querySelector("[data-plus10]")?.addEventListener("click", () => {
+        const s = tr.querySelector<HTMLInputElement>("[name=stock]")!;
+        s.value = String((Number(s.value) || 0) + 10);
+        markDirty();
+      });
+      tr.querySelector("[data-remove-variant]")?.addEventListener("click", () => {
+        if (tbody.children.length === 1) return toast("A product needs at least one size.", "error");
+        tr.remove();
+        markDirty();
+      });
+    };
+    tbody.querySelectorAll<HTMLElement>("tr").forEach(bindRow);
+    document.getElementById("add-variant")?.addEventListener("click", () => {
+      const tpl = tbody.querySelector("tr")!;
+      const tr = tpl.cloneNode(true) as HTMLTableRowElement;
+      tr.dataset.variantId = "";
+      tr.dataset.stockFrom = "";
+      tr.querySelectorAll("input").forEach((i) => (i.value = i.name === "stock" ? "0" : ""));
+      tr.querySelector<HTMLInputElement>("[name=sku]")!.dataset.auto = "1";
+      tbody.appendChild(tr);
+      bindRow(tr);
+      tr.querySelector<HTMLInputElement>("[name=size]")!.focus();
+      markDirty();
+    });
+
+    // Colour
+    const hex = $("colorHex");
+    const pick = document.getElementById("f-hex-pick") as HTMLInputElement | null;
+    pick?.addEventListener("input", () => hex && (hex.value = pick.value.toUpperCase()));
+    const groupSel = $<HTMLElement & { value: string }>("groupSelect");
+    const groupNew = $("groupNew");
+    groupSel?.addEventListener("change", () => groupNew && (groupNew.hidden = groupSel.value !== "__new"));
+
+    const rows = () =>
+      [...tbody.querySelectorAll<HTMLTableRowElement>("tr")].map((tr) => ({
+        id: Number(tr.dataset.variantId) || 0,
+        from: tr.dataset.stockFrom === "" ? null : Number(tr.dataset.stockFrom),
+        size: tr.querySelector<HTMLInputElement>("[name=size]")!.value.trim(),
+        sku: tr.querySelector<HTMLInputElement>("[name=sku]")!.value.trim().toUpperCase(),
+        stock: Number(tr.querySelector<HTMLInputElement>("[name=stock]")!.value) || 0,
+      }));
+
+    const saveStock = async (id: number) => {
+      const lines = rows().filter((r) => r.id && r.from !== null && r.from !== r.stock).map((r) => ({ variantId: r.id, from: r.from!, to: r.stock }));
+      if (!lines.length) return true;
+      const r = await api(`/api/products/${id}/stock`, { lines });
+      if (!r.ok) toast(r.message, "error");
+      return r.ok;
+    };
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById("save-btn") as HTMLButtonElement;
+      btn.disabled = true;
+      try {
+        if (!canEdit) {
+          if (st.id && (await saveStock(st.id))) { dirty = false; reloadWith("Stock saved."); }
+          return;
+        }
+        const status = val("status");
+        if (status === "archived" && st.status !== "archived" &&
+            !(await confirmDialog("Archive this product? It disappears from the store (orders keep it).", "Archive"))) return;
+        const group = groupSel?.value === "__new" ? val("groupNew") : (groupSel?.value ?? "");
+        const body = {
+          name: val("name"), slug: val("slug"), audience: val("audience"), categoryId: Number(val("categoryId")) || 0,
+          price: Number(val("price")) || 0, compareAtPrice: val("compareAtPrice") ? Number(val("compareAtPrice")) : null,
+          currency: st.currency, status, featured: st.featured, isHot: !!$("isHot")?.checked,
+          images: uploaderValue("product-images"),
+          variants: rows().map((r) => ({ sku: r.sku, size: r.size, color: val("colorName"), stock: r.stock })),
+          description: val("description"), fabricCare: val("fabricCare"),
+          colorName: val("colorName") || null, colorHex: val("colorHex") ? val("colorHex").toUpperCase() : null,
+          groupKey: group || null, sizeChartId: val("sizeChartId") ? Number(val("sizeChartId")) : null,
+          metaTitle: val("metaTitle"), metaDescription: val("metaDescription"),
+        };
+        const r = await api<{ id: number }>(st.id ? `/api/products/${st.id}` : "/api/products", body, st.id ? "PUT" : "POST");
+        if (!r.ok) return toast(r.message, "error");
+        if (st.id && !(await saveStock(st.id))) return;
+        dirty = false;
+        if (st.id) reloadWith("Product saved.");
+        else { sessionStorage.setItem("cbf_flash", "Product created. Add images next."); location.href = `/products/${r.id}?tab=images`; }
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  }
+</script>

@@ -1,7 +1,7 @@
 ---
 import Base from "../layouts/Base.astro";
 import { requirePagePermission } from "../lib/auth.ts";
-const admin = requirePagePermission(Astro, "settings.edit");
+const admin = await requirePagePermission(Astro, "settings.edit");
 if (admin instanceof Response) return admin;
 ---
 <Base title="Settings · Crossbow Fit Admin">

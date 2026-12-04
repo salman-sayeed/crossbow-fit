@@ -422,6 +422,9 @@ export interface ProductPage {
   name: string;
   description: string;
   fabricCare: string;
+  /** SEO overrides; null = defaults from name/description. */
+  metaTitle: string | null;
+  metaDescription: string | null;
   audience: Audience;
   category: { id: number; name: string; slug: string };
   price: number;
@@ -446,6 +449,8 @@ interface ProductPageRow {
   name: string;
   description: string;
   fabric_care: string;
+  meta_title: string | null;
+  meta_description: string | null;
   audience: Audience;
   category_id: number;
   category_name: string;
@@ -475,7 +480,7 @@ export async function getProductPage(db: Database, slug: string, now: Date = new
   const [productRes, variantsRes, chartRes, siblingsRes] = await db.batch([
     db
       .prepare(
-        `SELECT p.id, p.slug, p.name, p.description, p.fabric_care, p.audience, p.category_id,
+        `SELECT p.id, p.slug, p.name, p.description, p.fabric_care, p.meta_title, p.meta_description, p.audience, p.category_id,
            c.name AS category_name, c.slug AS category_slug, p.price, p.compare_at_price, p.currency, p.images,
            p.is_hot, p.in_stock, p.created_at, p.group_key, p.color_name, p.color_hex
          FROM products p JOIN categories c ON c.id = p.category_id
@@ -527,6 +532,8 @@ export async function getProductPage(db: Database, slug: string, now: Date = new
     name: r.name,
     description: r.description,
     fabricCare: r.fabric_care,
+    metaTitle: r.meta_title,
+    metaDescription: r.meta_description,
     audience: r.audience,
     category: { id: r.category_id, name: r.category_name, slug: r.category_slug },
     price: r.price,
@@ -678,13 +685,15 @@ export async function createProduct(db: Database, input: ProductInput, actor: Ac
       db
         .prepare(
           `INSERT INTO products (slug, name, description, fabric_care, group_key, color_name, color_hex, audience,
-             category_id, price, compare_at_price, currency, images, status, featured, is_hot, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             category_id, price, compare_at_price, currency, images, status, featured, is_hot, size_chart_id,
+             meta_title, meta_description, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .bind(
           input.slug, input.name, input.description, input.fabricCare, input.groupKey, input.colorName, input.colorHex,
           input.audience, input.categoryId, input.price, input.compareAtPrice, input.currency,
-          JSON.stringify(input.images), input.status, input.featured ? 1 : 0, input.isHot ? 1 : 0, at, at,
+          JSON.stringify(input.images), input.status, input.featured ? 1 : 0, input.isHot ? 1 : 0, input.sizeChartId ?? null,
+          input.metaTitle, input.metaDescription, at, at,
         ),
       ...input.variants.map((v) =>
         db
@@ -709,9 +718,11 @@ export async function createProduct(db: Database, input: ProductInput, actor: Ac
 }
 
 /**
- * Replace product fields and upsert variants by SKU (size/color/stock).
- * Variants missing from the input are kept, not deleted: set their stock to 0.
- * (A variant that appears in an order can't be deleted anyway.)
+ * Replace product fields and upsert variants by SKU.
+ * Existing variants keep their stock (stock changes go through updateStock, which
+ * can't overwrite a confirm that happened meanwhile); new SKUs start with the given stock.
+ * Variants missing from the input are deleted, or set to stock 0 if an order uses them
+ * (order_items RESTRICTs the delete).
  */
 export async function updateProduct(db: Database, id: number, input: ProductInput, actor: Actor): Promise<ProductWriteResult> {
   const before = await db.prepare("SELECT * FROM products WHERE id = ?").bind(id).first();
@@ -745,6 +756,7 @@ export async function updateProduct(db: Database, id: number, input: ProductInpu
           `UPDATE products SET slug = ?, name = ?, description = ?, fabric_care = ?, group_key = ?, color_name = ?,
              color_hex = ?, audience = ?, category_id = ?, price = ?,
              compare_at_price = ?, currency = ?, images = ?, status = ?, featured = ?, is_hot = COALESCE(?, is_hot),
+             size_chart_id = CASE WHEN ? THEN ? ELSE size_chart_id END, meta_title = ?, meta_description = ?,
              updated_at = ?
            WHERE id = ?`,
         )
@@ -752,17 +764,28 @@ export async function updateProduct(db: Database, id: number, input: ProductInpu
           input.slug, input.name, input.description, input.fabricCare, input.groupKey, input.colorName, input.colorHex,
           input.audience, input.categoryId, input.price,
           input.compareAtPrice, input.currency, JSON.stringify(input.images), input.status, input.featured ? 1 : 0,
-          input.isHot === undefined ? null : input.isHot ? 1 : 0, at, id,
+          input.isHot === undefined ? null : input.isHot ? 1 : 0,
+          input.sizeChartId === undefined ? 0 : 1, input.sizeChartId ?? null, input.metaTitle, input.metaDescription, at, id,
         ),
       ...input.variants.map((v) =>
         db
           .prepare(
             `INSERT INTO product_variants (product_id, sku, size, color, stock) VALUES (?, ?, ?, ?, ?)
-             ON CONFLICT (sku) DO UPDATE SET size = excluded.size, color = excluded.color, stock = excluded.stock
+             ON CONFLICT (sku) DO UPDATE SET size = excluded.size, color = excluded.color
              WHERE product_variants.product_id = excluded.product_id`,
           )
           .bind(id, v.sku, v.size, v.color, v.stock),
       ),
+      // Removed variants: delete if no order uses them (index order_items_variant), else stock 0.
+      db
+        .prepare(
+          `DELETE FROM product_variants WHERE product_id = ? AND sku NOT IN (SELECT value FROM json_each(?))
+             AND NOT EXISTS (SELECT 1 FROM order_items WHERE variant_id = product_variants.id)`,
+        )
+        .bind(id, JSON.stringify(skus)),
+      db
+        .prepare("UPDATE product_variants SET stock = 0 WHERE product_id = ? AND sku NOT IN (SELECT value FROM json_each(?)) AND stock <> 0")
+        .bind(id, JSON.stringify(skus)),
       ...termStatements,
       logStatement(
         db,

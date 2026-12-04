@@ -10,6 +10,7 @@ const ERRORS = {
   not_pending: [409, "This payment isn't waiting for verification."],
   amount_exceeds_total: [400, "Amount is more than the order total."],
   conflict: [409, "Someone else changed this payment just now. Reload and try again."],
+  duplicate_trx: [409, "This TrxID is already used on another order."],
 } as const;
 
 /** POST /api/orders/CBF-7K2Q/verify-payment  { decision: "verified"|"rejected", amountPaid? }  (payments.verify) */

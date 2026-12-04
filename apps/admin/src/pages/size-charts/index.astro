@@ -1,0 +1,23 @@
+---
+import { env } from "cloudflare:workers";
+import { listSizeCharts } from "@crossbow/core/db/admin";
+import Base from "../../layouts/Base.astro";
+import { requirePagePermission } from "../../lib/auth.ts";
+import { fmtDay } from "../../lib/orders-ui.ts";
+const admin = await requirePagePermission(Astro, "products.edit");
+if (admin instanceof Response) return admin;
+const charts = await listSizeCharts(env.DB);
+---
+<Base title="Size charts">
+  <div class="mb-4 flex items-center justify-between"><h1 class="caps text-base font-bold">Size charts</h1><a href="/size-charts/new" class="btn btn-primary">New size chart</a></div>
+  <section class="panel">
+    {charts.length === 0 ? <p class="px-4 py-10 text-center text-muted">No size charts yet.</p> : (
+      <table class="tbl">
+        <thead><tr><th>Name</th><th class="text-right">Products</th><th>Updated</th></tr></thead>
+        <tbody>{charts.map((c) => (
+          <tr><td><a href={`/size-charts/${c.id}`} class="link font-medium">{c.name}</a></td><td class="text-right tabular-nums">{c.productCount}</td><td class="text-muted">{fmtDay(c.updatedAt)}</td></tr>
+        ))}</tbody>
+      </table>
+    )}
+  </section>
+</Base>

@@ -7,7 +7,7 @@ import { upsertCategory } from "./categories.ts";
 import type { Database } from "./client.ts";
 import { validateCart } from "./cart.ts";
 import { createCoupon, deactivateCoupon, getCouponByCode, validateCoupon } from "./coupons.ts";
-import { createOrder, getOrderForTracking, getPlacedOrder, listOrders, requestCancellation, resolveCancelRequest, shortenAddress, updateOrderStatus, getOrder } from "./orders.ts";
+import { countOrdersNeedingAction, editOrderItems, getOrderDashboard, markCodCollected, setCourier, createOrder, getOrderForTracking, getPlacedOrder, listOrders, requestCancellation, resolveCancelRequest, shortenAddress, updateOrderStatus, getOrder } from "./orders.ts";
 import { createProduct } from "./products.ts";
 import { updateSettings } from "./settings.ts";
 import { type TestDb, createTestDb, insertTestAdmin } from "./test-db.ts";
@@ -97,7 +97,8 @@ async function orderRow(orderNo: string) {
 async function move(orderNo: string, ...statuses: Parameters<typeof updateOrderStatus>[2]["status"][]) {
   let last;
   for (const status of statuses) {
-    last = await updateOrderStatus(db, orderNo, { status }, me);
+    const courier = status === "shipped" ? { courier: { name: "Pathao", trackingId: "P-1" } } : {};
+    last = await updateOrderStatus(db, orderNo, { status, ...courier }, me);
     if (!last.ok) return last;
   }
   return last!;
@@ -565,5 +566,52 @@ describe("resolveCancelRequest (admin)", () => {
       )
       .all<{ detail: string }>();
     expect(results.map((r) => r.detail).join("\n")).toContain("orders_cancel_pending");
+  });
+});
+
+describe("admin order tools", () => {
+  it("searches by order no, phone and name prefix, and filters by payment", async () => {
+    const no = await placeOrder([{ sku: "TEE-A", qty: 1 }], "01755500001");
+    await db.prepare("UPDATE orders SET customer_name = 'Zubair Searchable' WHERE order_no = ?").bind(no).run();
+    expect((await listOrders(db, { q: no })).orders.map((o) => o.orderNo)).toEqual([no]);
+    expect((await listOrders(db, { q: "01755500001" })).orders.map((o) => o.orderNo)).toEqual([no]);
+    expect((await listOrders(db, { q: "zubair s" })).orders.map((o) => o.orderNo)).toEqual([no]);
+    expect((await listOrders(db, { q: "%" })).orders.length).toBe(0);
+    const cod = await listOrders(db, { q: no, paymentMethod: "cod", statuses: ["placed"] });
+    expect(cod.orders[0]?.itemCount).toBe(1);
+    expect((await listOrders(db, { q: no, paymentMethod: "bkash" })).orders.length).toBe(0);
+  });
+
+  it("counts the dashboard and the badge", async () => {
+    await placeOrder([{ sku: "TEE-A", qty: 1 }]);
+    const d = await getOrderDashboard(db);
+    expect(d.placed).toBeGreaterThan(0);
+    expect(d.today.count).toBeGreaterThan(0);
+    expect(await countOrdersNeedingAction(db)).toBeGreaterThanOrEqual(d.placed);
+  });
+
+  it("edits lines with server totals, only before confirm", async () => {
+    const no = await placeOrder([{ sku: "TEE-A", qty: 1 }]);
+    const v = await db.prepare("SELECT id, sku FROM product_variants WHERE sku IN ('TEE-A','TEE-B') ORDER BY sku").all<{ id: number }>();
+    const [a, b] = v.results;
+    const r = await editOrderItems(db, no, { lines: [{ variantId: a!.id, qty: 2, unitPrice: 300 }, { variantId: b!.id, qty: 1, unitPrice: 100 }] }, me);
+    expect(r).toMatchObject({ ok: true, subtotal: 700 });
+    const o = await getOrder(db, no);
+    expect(o!.items.map((i) => [i.sku, i.qty])).toEqual([["TEE-A", 2], ["TEE-B", 1]]);
+    expect(o!.total).toBe(700 + o!.deliveryCharge);
+    expect(await editOrderItems(db, no, { lines: [{ variantId: a!.id, qty: 1, unitPrice: 1 }, { variantId: a!.id, qty: 1, unitPrice: 1 }] }, me)).toEqual({ ok: false, error: "duplicate_line" });
+    await move(no, "confirmed");
+    expect(await editOrderItems(db, no, { lines: [{ variantId: a!.id, qty: 1, unitPrice: 1 }] }, me)).toEqual({ ok: false, error: "locked" });
+  });
+
+  it("needs a courier before shipped, then COD can be collected once", async () => {
+    const no = await placeOrder([{ sku: "TEE-A", qty: 1 }]);
+    await move(no, "confirmed", "packed");
+    expect(await updateOrderStatus(db, no, { status: "shipped" }, me)).toEqual({ ok: false, error: "courier_required" });
+    expect(await markCodCollected(db, no, me)).toEqual({ ok: false, error: "not_allowed" });
+    expect(await setCourier(db, no, { name: "Steadfast", trackingId: "S1" }, me)).toEqual({ ok: true });
+    expect((await updateOrderStatus(db, no, { status: "shipped" }, me)).ok).toBe(true);
+    expect(await markCodCollected(db, no, me)).toEqual({ ok: true });
+    expect(await markCodCollected(db, no, me)).toEqual({ ok: false, error: "not_allowed" });
   });
 });

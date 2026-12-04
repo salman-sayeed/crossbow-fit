@@ -1,6 +1,6 @@
 import { type Role, SESSION_TTL_MS } from "../constants.ts";
 import type { PermissionSubject } from "../permissions.ts";
-import { type Database, nowIso, parseJson } from "./client.ts";
+import { type Database, nowIso, parseJson, placeholders } from "./client.ts";
 
 export interface Admin extends PermissionSubject {
   id: number;
@@ -126,4 +126,15 @@ export async function deleteSession(db: Database, token: string, secret: string)
 /** Log an admin out everywhere (password change, disable, role change). */
 export async function deleteSessionsForAdmin(db: Database, adminId: number): Promise<void> {
   await db.prepare("DELETE FROM sessions WHERE admin_id = ?").bind(adminId).run();
+}
+
+/** id → name for showing "who" in histories and notes. One IN query. */
+export async function getAdminNames(db: Database, ids: readonly (number | null | undefined)[]): Promise<Record<number, string>> {
+  const unique = [...new Set(ids.filter((id): id is number => typeof id === "number"))];
+  if (!unique.length) return {};
+  const { results } = await db
+    .prepare(`SELECT id, name FROM admins WHERE id IN (${placeholders(unique.length)})`)
+    .bind(...unique)
+    .all<{ id: number; name: string }>();
+  return Object.fromEntries(results.map((r) => [r.id, r.name]));
 }
