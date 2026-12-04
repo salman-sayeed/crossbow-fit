@@ -1,0 +1,152 @@
+// Home page data (getHomePage), hero slides and the category row against a real local D1.
+
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { heroSlideInput, homeCategoriesInput, productInput } from "../schema/index.ts";
+import { upsertCategory } from "./categories.ts";
+import type { Database } from "./client.ts";
+import {
+  createHeroSlide,
+  deleteHeroSlide,
+  getHomePage,
+  homeQueries,
+  listHeroSlides,
+  reorderHeroSlides,
+  setHomeCategories,
+  updateHeroSlide,
+} from "./home.ts";
+import { createProduct } from "./products.ts";
+import { updateSettings } from "./settings.ts";
+import { type TestDb, createTestDb, insertTestAdmin } from "./test-db.ts";
+
+let t: TestDb;
+let db: Database;
+const me = { id: 1 };
+const NOW = new Date("2026-06-01T00:00:00Z");
+const cat: Record<string, number> = {};
+
+const slide = (n: number, extra: Record<string, unknown> = {}) =>
+  heroSlideInput.parse({ desktopImageKey: `dev/h${n}-d.webp`, mobileImageKey: `dev/h${n}-m.webp`, link: "/men", alt: `Slide ${n}`, ...extra });
+
+beforeAll(async () => {
+  t = await createTestDb();
+  db = t.db;
+  await insertTestAdmin(db);
+  for (const slug of ["tees", "caps", "empty", "off"]) {
+    const r = await upsertCategory(db, { name: slug.toUpperCase(), slug, sortOrder: 0, active: slug !== "off" }, me);
+    if (!r.ok) throw new Error(slug);
+    cat[slug] = r.category.id;
+  }
+  // 14 tees: p0 is oldest. Some sold, some hot, one sold out.
+  for (let i = 0; i < 14; i++) {
+    const r = await createProduct(
+      db,
+      productInput.parse({
+        slug: `p${i}`, name: `P${i}`, audience: "unisex", categoryId: cat.tees, price: 500, status: "active",
+        isHot: i === 2 || i === 3,
+        images: [{ key: `dev/p${i}.webp`, alt: `P${i}` }],
+        variants: [{ sku: `P${i}`, size: "M", stock: i === 13 ? 0 : 5 }],
+      }),
+      me,
+    );
+    if (!r.ok) throw new Error(`p${i}`);
+    await db.prepare("UPDATE products SET created_at = ?, sold_count = ? WHERE slug = ?")
+      .bind(new Date(Date.UTC(2026, 0, 1 + i)).toISOString(), i === 5 ? 9 : i === 7 ? 4 : i === 13 ? 50 : 0, `p${i}`).run();
+  }
+  const cap = await createProduct(
+    db,
+    productInput.parse({ slug: "cap", name: "Cap", audience: "unisex", categoryId: cat.off, price: 300, status: "active", variants: [{ sku: "CAP", size: "", stock: 9 }] }),
+    me,
+  );
+  if (!cap.ok) throw new Error("cap");
+}, 60_000);
+
+afterAll(async () => {
+  await t?.dispose();
+});
+
+describe("getHomePage", () => {
+  it("new arrivals: 10, newest first, sold out last; best selling: sold, then hot, then newest", async () => {
+    const home = await getHomePage(db, { now: NOW });
+    expect(home.newArrivals.map((p) => p.slug)).toEqual(["p12", "p11", "p10", "p9", "p8", "p7", "p6", "p5", "p4", "p3"]);
+    // p13 sold the most but is sold out: left out. Cap is in an inactive category.
+    expect(home.bestSelling.map((p) => p.slug)).toEqual(["p5", "p7", "p3", "p2", "p12", "p11", "p10", "p9", "p8", "p6"]);
+    expect(home.slides).toEqual([]);
+    expect(home.heroSide).toBeNull();
+    expect(home.heroInterval).toBe(5);
+  });
+
+  it("categories: only show_on_home, active, with products, in home order", async () => {
+    const r = await setHomeCategories(
+      db,
+      homeCategoriesInput.parse({
+        categories: [
+          { categoryId: cat.tees, showOnHome: true, homeSortOrder: 2 },
+          { categoryId: cat.empty, showOnHome: true, homeSortOrder: 1 },
+          { categoryId: cat.off, showOnHome: true, homeSortOrder: 0 },
+          { categoryId: cat.caps, showOnHome: false, homeSortOrder: 0 },
+        ],
+      }),
+      me,
+    );
+    expect(r).toEqual({ ok: true });
+    const home = await getHomePage(db, { now: NOW });
+    expect(home.categories).toEqual([{ name: "TEES", slug: "tees", image: { key: "dev/p12.webp", alt: "P12" } }]);
+    const log = await db.prepare("SELECT action FROM activity_logs WHERE action = 'category.home'").all();
+    expect(log.results).toHaveLength(1);
+    expect(await setHomeCategories(db, homeCategoriesInput.parse({ categories: [{ categoryId: 999, showOnHome: true, homeSortOrder: 0 }] }), me))
+      .toEqual({ ok: false, error: "category_not_found" });
+  });
+
+  it("slides: active, inside their dates, in order; side image and interval from settings", async () => {
+    const a = await createHeroSlide(db, slide(1), me);
+    const b = await createHeroSlide(db, slide(2, { startsAt: "2026-07-01T00:00:00Z" }), me);
+    const c = await createHeroSlide(db, slide(3, { endsAt: "2026-05-01T00:00:00Z" }), me);
+    const d = await createHeroSlide(db, slide(4, { active: false }), me);
+    const e = await createHeroSlide(db, slide(5, { startsAt: "2026-05-01T00:00:00+06:00", endsAt: "2026-07-01T00:00:00Z" }), me);
+    if (!a.ok || !b.ok || !c.ok || !d.ok || !e.ok) throw new Error("create");
+    await updateSettings(db, { heroInterval: 7, heroSide: { imageKey: "dev/side.webp", link: "/women", alt: "Side" } }, me);
+
+    const home = await getHomePage(db, { now: NOW });
+    expect(home.slides.map((s) => s.alt)).toEqual(["Slide 1", "Slide 5"]);
+    expect(home.heroSide).toEqual({ imageKey: "dev/side.webp", link: "/women", alt: "Side" });
+    expect(home.heroInterval).toBe(7);
+
+    expect(await reorderHeroSlides(db, [e.slide.id, d.slide.id, c.slide.id, b.slide.id, a.slide.id], me)).toEqual({ ok: true });
+    expect((await getHomePage(db, { now: NOW })).slides.map((s) => s.alt)).toEqual(["Slide 5", "Slide 1"]);
+    expect(await reorderHeroSlides(db, [a.slide.id], me)).toEqual({ ok: false, error: "list_changed" });
+  });
+
+  it("at most 5 active slides (code and trigger)", async () => {
+    // 4 active from the test above; one more is fine, the sixth is refused.
+    const f = await createHeroSlide(db, slide(6), me);
+    expect(f.ok).toBe(true);
+    expect(await createHeroSlide(db, slide(7), me)).toEqual({ ok: false, error: "too_many_active" });
+    const inactive = (await listHeroSlides(db)).find((s) => !s.active)!;
+    expect(await updateHeroSlide(db, inactive.id, slide(4, { active: true }), me)).toEqual({ ok: false, error: "too_many_active" });
+    await expect(db.prepare("UPDATE hero_slides SET active = 1 WHERE id = ?").bind(inactive.id).run()).rejects.toThrow(/hero_slides_max_active/);
+    // Inactive ones can still be added; deleting frees a place.
+    expect((await createHeroSlide(db, slide(8, { active: false }), me)).ok).toBe(true);
+    expect(await deleteHeroSlide(db, f.ok ? f.slide.id : 0, me)).toEqual({ ok: true });
+    expect((await updateHeroSlide(db, inactive.id, slide(4, { active: true }), me)).ok).toBe(true);
+    const actions = (await db.prepare("SELECT action FROM activity_logs WHERE action LIKE 'hero.%'").all<{ action: string }>()).results.map((r) => r.action);
+    expect(new Set(actions)).toEqual(new Set(["hero.create", "hero.reorder", "hero.delete", "hero.update"]));
+  });
+
+  it("schema: links and dates", () => {
+    expect(heroSlideInput.safeParse({ ...slide(1), link: "//evil.com" }).success).toBe(false);
+    expect(heroSlideInput.safeParse({ ...slide(1), link: "javascript:alert(1)" }).success).toBe(false);
+    expect(heroSlideInput.safeParse({ ...slide(1), link: "https://facebook.com/x" }).success).toBe(true);
+    expect(heroSlideInput.safeParse({ ...slide(1), startsAt: "2026-02-01T00:00:00Z", endsAt: "2026-01-01T00:00:00Z" }).success).toBe(false);
+  });
+});
+
+describe("home query plans", () => {
+  it("no full scan of products or categories", async () => {
+    const q = homeQueries(NOW);
+    for (const { sql, params } of [q.slides, q.categories, q.newest, q.sold, q.hot]) {
+      const details = (await db.prepare(`EXPLAIN QUERY PLAN ${sql}`).bind(...params).all<{ detail: string }>()).results.map((r) => r.detail);
+      const scans = details.filter((d) => /^SCAN (p|c|hero_slides)\b/.test(d) && !/USING (COVERING )?INDEX/.test(d));
+      expect(scans, details.join("\n")).toEqual([]);
+    }
+  });
+});

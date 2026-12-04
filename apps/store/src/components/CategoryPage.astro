@@ -21,9 +21,13 @@ const { view } = Astro.props;
 const { section, query: q, listing, category, categoryLinks, filtersActive } = view;
 const { items, total, priceRange, page, pageCount } = listing;
 
-const heading = category ? category.name : `All ${section.label.toLowerCase()}`;
-const title = category ? `${category.name} · ${section.label}` : `All ${section.label.toLowerCase()}`;
-const crumbs = [{ label: section.label, href: section.basePath }, { label: category ? category.name : "All" }];
+const heading = category ? category.name : section.allLabel;
+const title = category ? `${category.name} · ${section.label}` : section.allLabel;
+// /shop is its own full listing: "Home / Shop", "Home / Shop / Caps".
+const crumbs =
+  section.id === "shop" && !category
+    ? [{ label: section.label }]
+    : [{ label: section.label, href: section.basePath }, { label: category ? category.name : "All" }];
 const countText = `${total} product${total === 1 ? "" : "s"}`;
 const clearHref = view.href({ min: undefined, max: undefined, stock: "all", page: 1 });
 // Filtered and re-sorted versions are the same products: keep them out of search engines.

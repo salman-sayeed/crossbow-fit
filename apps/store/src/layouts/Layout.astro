@@ -12,6 +12,7 @@ import Footer from "../components/layout/Footer.astro";
 import CheckoutHeader from "../components/layout/CheckoutHeader.astro";
 import Header from "../components/layout/Header.astro";
 import SideCart from "../components/cart/SideCart.astro";
+import ContactFab from "../components/layout/ContactFab.astro";
 import { requestSettings } from "../lib/settings.ts";
 
 interface Props {
@@ -96,5 +97,6 @@ const imageUrl = new URL(image, Astro.url).href; // Open Graph needs absolute UR
     </main>
     <Footer settings={settings} />
     {!checkout && <SideCart />}
+    <ContactFab contact={settings.contact} />
   </body>
 </html>

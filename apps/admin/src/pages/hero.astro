@@ -1,0 +1,161 @@
+---
+// Home page hero: slides (add, edit, reorder, delete), seconds between slides,
+// and the side image. Every save is logged. Plain admin placeholder styling.
+// Image keys are typed for now (files under the store's /images/); upload comes with R2.
+import { env } from "cloudflare:workers";
+import { HERO_INTERVAL, MAX_ACTIVE_HERO_SLIDES } from "@crossbow/core/constants";
+import { type AdminHeroSlide, getSettings, listHeroSlides } from "@crossbow/core/db/admin";
+import Base from "../layouts/Base.astro";
+import { requirePagePermission } from "../lib/auth.ts";
+const admin = requirePagePermission(Astro, "settings.edit");
+if (admin instanceof Response) return admin;
+
+const [slides, settings] = await Promise.all([listHeroSlides(env.DB), getSettings(env.DB)]);
+const activeCount = slides.filter((s) => s.active).length;
+const blank: Omit<AdminHeroSlide, "id" | "sortOrder" | "createdAt"> = {
+  desktopImageKey: "", mobileImageKey: "", link: "", alt: "", active: true, startsAt: null, endsAt: null,
+};
+const rows: (typeof blank & { id?: number })[] = [...slides, blank];
+---
+<Base title="Hero · Crossbow Fit Admin">
+  <h1 class="text-xl font-bold">Home page hero</h1>
+  <p class="mt-1 text-sm text-gray-600">
+    The slides at the top of the store's home page, top of the list first. {activeCount} of {MAX_ACTIVE_HERO_SLIDES} active slides.
+    A slide shows while it's active and inside its dates (empty = no limit).
+  </p>
+  <p class="mt-1 text-xs text-gray-600">
+    Image key: the file name the store serves under /images/ (e.g. <code>dev/hero-1-desktop.webp</code>).
+    Desktop images are wide (about 1800×1000), phone images 4:5 (800×1000). Link: a path like <code>/men/all</code> or a full https:// link.
+  </p>
+
+  <ol class="mt-6 max-w-4xl space-y-4" data-slides>
+    {rows.map((s, i) => (
+      <li class="border p-3" data-slide data-id={s.id}>
+        <form class="grid gap-2 sm:grid-cols-2" data-slide-form>
+          <p class="font-bold sm:col-span-2">
+            {s.id ? `Slide ${i + 1}` : "New slide"}
+            {s.id && !s.active && <span class="ml-1 text-xs font-normal text-gray-500">(inactive)</span>}
+          </p>
+          <label class="text-sm">Desktop image key <input name="desktopImageKey" value={s.desktopImageKey} required maxlength="300" class="block w-full border px-1" /></label>
+          <label class="text-sm">Phone image key <input name="mobileImageKey" value={s.mobileImageKey} required maxlength="300" class="block w-full border px-1" /></label>
+          <label class="text-sm">Link <input name="link" value={s.link} required maxlength="300" placeholder="/men/all" class="block w-full border px-1" /></label>
+          <label class="text-sm">Alt text <input name="alt" value={s.alt} required maxlength="200" placeholder="What the image shows" class="block w-full border px-1" /></label>
+          <label class="text-sm">Starts (optional) <input type="datetime-local" name="startsAt" data-iso={s.startsAt ?? ""} class="block w-full border px-1" /></label>
+          <label class="text-sm">Ends (optional) <input type="datetime-local" name="endsAt" data-iso={s.endsAt ?? ""} class="block w-full border px-1" /></label>
+          <label class="text-sm"><input type="checkbox" name="active" checked={s.active} /> Active</label>
+          <div class="flex flex-wrap items-center gap-2 sm:col-span-2">
+            <button type="submit" class="border px-3 py-1 font-bold">{s.id ? "Save" : "Add slide"}</button>
+            {s.id && (
+              <>
+                <button type="button" data-move="-1" aria-label={`Move slide ${i + 1} up`} disabled={i === 0}>↑</button>
+                <button type="button" data-move="1" aria-label={`Move slide ${i + 1} down`} disabled={i === slides.length - 1}>↓</button>
+                <button type="button" data-delete class="text-red-700">Delete</button>
+              </>
+            )}
+            <span role="status" class="text-sm" data-status></span>
+          </div>
+        </form>
+      </li>
+    ))}
+  </ol>
+
+  <h2 class="mt-10 text-lg font-bold">Settings</h2>
+  <form class="mt-3 grid max-w-4xl gap-2 border p-3 sm:grid-cols-2" data-settings-form>
+    <label class="text-sm sm:col-span-2">
+      Seconds between slides ({HERO_INTERVAL.min}–{HERO_INTERVAL.max})
+      <input type="number" name="heroInterval" value={settings.heroInterval} min={HERO_INTERVAL.min} max={HERO_INTERVAL.max} step="1" required class="ml-1 w-20 border px-1" />
+    </label>
+    <p class="text-sm font-bold sm:col-span-2">Side image (desktop only, beside the slides; empty key = no side image)</p>
+    <label class="text-sm">Image key <input name="imageKey" value={settings.heroSide.imageKey} maxlength="300" placeholder="about 640×800" class="block w-full border px-1" /></label>
+    <label class="text-sm">Link <input name="link" value={settings.heroSide.link} maxlength="300" placeholder="/accessories" class="block w-full border px-1" /></label>
+    <label class="text-sm sm:col-span-2">Alt text <input name="alt" value={settings.heroSide.alt} maxlength="200" class="block w-full border px-1" /></label>
+    <div class="flex items-center gap-3 sm:col-span-2">
+      <button type="submit" class="border px-3 py-1 font-bold">Save settings</button>
+      <span role="status" class="text-sm" data-status></span>
+    </div>
+  </form>
+</Base>
+
+<script>
+  type Reply = { ok: boolean; message?: string; fields?: Record<string, string> };
+  const send = async (url: string, method: string, body?: unknown): Promise<Reply> => {
+    try {
+      const res = await fetch(url, {
+        method,
+        headers: body === undefined ? {} : { "content-type": "application/json" },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      return (await res.json()) as Reply;
+    } catch {
+      return { ok: false, message: "Couldn't save. Check your connection and try again." };
+    }
+  };
+  const explain = (r: Reply) => [r.message, ...Object.entries(r.fields ?? {}).map(([k, v]) => `${k}: ${v}`)].filter(Boolean).join(" · ");
+  const pad = (n: number) => String(n).padStart(2, "0");
+  // datetime-local works in the admin's own time zone; the server stores UTC.
+  const toLocal = (iso: string) => {
+    const d = new Date(iso);
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  };
+  document.querySelectorAll<HTMLInputElement>("input[data-iso]").forEach((i) => i.dataset.iso && (i.value = toLocal(i.dataset.iso)));
+
+  const list = document.querySelector<HTMLOListElement>("[data-slides]")!;
+  const field = (f: HTMLFormElement, name: string) => f.querySelector<HTMLInputElement>(`[name=${name}]`)!;
+
+  list.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const form = e.target as HTMLFormElement;
+    const row = form.closest<HTMLElement>("[data-slide]")!;
+    const status = form.querySelector<HTMLElement>("[data-status]")!;
+    const date = (name: string) => (field(form, name).value ? new Date(field(form, name).value).toISOString() : null);
+    const body = {
+      desktopImageKey: field(form, "desktopImageKey").value,
+      mobileImageKey: field(form, "mobileImageKey").value,
+      link: field(form, "link").value,
+      alt: field(form, "alt").value,
+      active: field(form, "active").checked,
+      startsAt: date("startsAt"),
+      endsAt: date("endsAt"),
+    };
+    status.textContent = "Saving…";
+    const id = row.dataset.id;
+    const r = await send(id ? `/api/hero/slides/${id}` : "/api/hero/slides", id ? "PUT" : "POST", body);
+    if (r.ok) location.reload();
+    else status.textContent = explain(r);
+  });
+
+  list.addEventListener("click", async (e) => {
+    const btn = (e.target as Element).closest<HTMLButtonElement>("button[data-move], button[data-delete]");
+    if (!btn) return;
+    const row = btn.closest<HTMLElement>("[data-slide]")!;
+    const status = row.querySelector<HTMLElement>("[data-status]")!;
+    if (btn.hasAttribute("data-delete")) {
+      if (!confirm("Delete this slide? This can't be undone.")) return;
+      const r = await send(`/api/hero/slides/${row.dataset.id}`, "DELETE");
+      if (r.ok) location.reload();
+      else status.textContent = explain(r);
+      return;
+    }
+    const ids = [...list.querySelectorAll<HTMLElement>("[data-slide][data-id]")].map((el) => Number(el.dataset.id));
+    const from = ids.indexOf(Number(row.dataset.id));
+    const to = from + Number(btn.dataset.move);
+    if (to < 0 || to >= ids.length) return;
+    [ids[from], ids[to]] = [ids[to]!, ids[from]!];
+    status.textContent = "Saving…";
+    const r = await send("/api/hero/order", "POST", { ids });
+    if (r.ok) location.reload();
+    else status.textContent = explain(r);
+  });
+
+  const settings = document.querySelector<HTMLFormElement>("[data-settings-form]")!;
+  settings.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const status = settings.querySelector<HTMLElement>("[data-status]")!;
+    status.textContent = "Saving…";
+    const r = await send("/api/hero/settings", "POST", {
+      heroInterval: Number(field(settings, "heroInterval").value),
+      heroSide: { imageKey: field(settings, "imageKey").value, link: field(settings, "link").value, alt: field(settings, "alt").value },
+    });
+    status.textContent = r.ok ? "Saved" : explain(r);
+  });
+</script>

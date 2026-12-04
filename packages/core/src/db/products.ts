@@ -234,7 +234,8 @@ const LISTING_ORDER: Record<ProductSort, string> = {
   name_desc: "p.in_stock DESC, p.name COLLATE NOCASE DESC, p.id DESC",
 };
 
-interface ListingRow {
+/** One listing row (also used by the home page, db/home.ts). */
+export interface ListingRow {
   id: number;
   slug: string;
   name: string;
@@ -249,7 +250,8 @@ interface ListingRow {
   variants: string; // JSON [[id, sku, size, color, stock], ...]
 }
 
-const LISTING_COLUMNS = `p.id, p.slug, p.name, p.price, p.compare_at_price, p.currency, p.images, p.is_hot, p.in_stock,
+/** Columns of a ListingRow; select FROM products p. */
+export const LISTING_COLUMNS = `p.id, p.slug, p.name, p.price, p.compare_at_price, p.currency, p.images, p.is_hot, p.in_stock,
   p.size_chart_id, p.created_at,
   (SELECT json_group_array(json_array(v.id, v.sku, v.size, v.color, v.stock))
      FROM product_variants v WHERE v.product_id = p.id) AS variants`;
@@ -261,7 +263,7 @@ const toListedVariant = (sku: string, size: string, color: string, stock: number
   maxQty: Math.min(Math.max(stock, 0), MAX_LINE_QTY),
 });
 
-function toListedProduct(r: ListingRow, now: Date): ListedProduct {
+export function toListedProduct(r: ListingRow, now: Date): ListedProduct {
   const variants = parseJson<[number, string, string, string, number][]>(r.variants, [])
     .sort((a, b) => a[0] - b[0])
     .map(([, sku, size, color, stock]) => toListedVariant(sku, size, color, stock));

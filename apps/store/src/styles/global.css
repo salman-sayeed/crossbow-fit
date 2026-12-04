@@ -18,6 +18,9 @@
   --color-footer-bg: #141414;
   --color-footer-text: #ededed;
   --color-footer-muted: #9a9a9a;
+  /* Floating contact button (Layout → ContactFab) only. */
+  --color-whatsapp: #25d366;
+  --color-messenger: #0866ff;
 
   --font-heading: "Montserrat", ui-sans-serif, system-ui, sans-serif;
   --font-body: "Inter", ui-sans-serif, system-ui, sans-serif;
@@ -35,6 +38,8 @@
   --radius-button: 8px;
   --shadow-card: 0 1px 2px rgb(26 26 26 / 0.06);
   --shadow-card-hover: 0 10px 24px -8px rgb(26 26 26 / 0.18);
+  /* Floating contact button: it sits over photos, so it needs to stand out. */
+  --shadow-fab: 0 4px 14px rgb(26 26 26 / 0.22);
 }
 
 @layer base {

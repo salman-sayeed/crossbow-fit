@@ -7,7 +7,14 @@ import { type Actor, type Database, nowIso, parseJson } from "./client.ts";
  * store closed. Includes blockedPhones: never send this whole object to a browser.
  */
 export async function getSettings(db: Database): Promise<Settings> {
-  const row = await db.prepare("SELECT data FROM settings WHERE id = 1").first<{ data: string }>();
+  const row = await db.prepare(SETTINGS_SQL).first<{ data: string }>();
+  return settingsFromRow(row);
+}
+
+export const SETTINGS_SQL = "SELECT data FROM settings WHERE id = 1";
+
+/** The settings row (or null) as a validated document; defaults if missing or invalid. */
+export function settingsFromRow(row: { data: string } | null | undefined): Settings {
   if (!row) return DEFAULT_SETTINGS;
   const parsed = settingsSchema.safeParse(parseJson(row.data, {}));
   if (!parsed.success) {

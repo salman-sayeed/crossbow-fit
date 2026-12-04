@@ -35,3 +35,19 @@ export const optionalText = (max: number) =>
     .transform((v) => (v ? v : undefined));
 
 export const id = z.number().int().positive();
+
+/** An image key: the file name the store serves under /images/ (R2 later). */
+export const imageKey = z
+  .string()
+  .trim()
+  .min(1)
+  .max(300)
+  .regex(/^[A-Za-z0-9][A-Za-z0-9._\/-]*$/, "Letters, numbers, dots, dashes and slashes only");
+
+/** Where a banner links to: a path on our site ("/men/all") or a full https:// link. */
+export const siteLink = z
+  .string()
+  .trim()
+  .min(1)
+  .max(300)
+  .refine((v) => /^\/(?![\/\\])\S*$/.test(v) || /^https:\/\/[^\s/]+\.\S*$/.test(v), "Use a path like /men/all or a full https:// link");

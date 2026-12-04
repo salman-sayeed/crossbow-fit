@@ -1,0 +1,12 @@
+---
+// /shop: every active product (all sections), same listing page as /men/all.
+// Home page "View all" links land here (?sort=newest, ?sort=popular).
+import { env } from "cloudflare:workers";
+import CategoryPage from "../../components/CategoryPage.astro";
+import { SHOP_SECTION, loadListing } from "../../lib/listing.ts";
+
+const result = await loadListing(env.DB, Astro.url, SHOP_SECTION, "all");
+if (result.kind === "redirect") return Astro.redirect(result.to, 302);
+if (result.kind !== "ok") throw new Error("unreachable: the full listing always exists");
+---
+<CategoryPage view={result.view} />

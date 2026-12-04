@@ -1,0 +1,23 @@
+---
+// /shop/<category>: one category across every section (home page "Shop by category").
+// /shop/all is the same as /shop.
+import { env } from "cloudflare:workers";
+import { SECTION_ALL_SLUG } from "@crossbow/core/constants";
+import CategoryPage from "../../components/CategoryPage.astro";
+import Layout from "../../layouts/Layout.astro";
+import { SHOP_SECTION, loadListing } from "../../lib/listing.ts";
+
+const slug = (Astro.params.category ?? "").toLowerCase();
+if (slug === SECTION_ALL_SLUG) return Astro.redirect(`/shop${Astro.url.search}`, 301);
+const result = /^[a-z0-9-]{1,80}$/.test(slug) ? await loadListing(env.DB, Astro.url, SHOP_SECTION, slug) : null;
+if (result?.kind === "redirect") return Astro.redirect(result.to, 302);
+if (result?.kind !== "ok") Astro.response.status = 404;
+---
+{result?.kind === "ok" ? (
+  <CategoryPage view={result.view} />
+) : (
+  <Layout title="Not found" noindex>
+    <h1 class="text-xl font-bold">Page not found</h1>
+    <p><a href="/">Back to the shop</a></p>
+  </Layout>
+)}

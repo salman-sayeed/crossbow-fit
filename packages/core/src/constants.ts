@@ -90,6 +90,13 @@ export const SECTION_ALL_SLUG = "all";
 /** Most category cards on one landing page. */
 export const MAX_SECTION_CARDS = 24;
 
+/** Home page hero: most active slides (also a trigger in migration 0012). */
+export const MAX_ACTIVE_HERO_SLIDES = 5;
+/** Home page: products in "New arrivals" and "Best selling" (phones show fewer, CSS). */
+export const HOME_SECTION_PRODUCTS = 10;
+/** Seconds between hero slides. */
+export const HERO_INTERVAL = { min: 3, max: 10, default: 5 } as const;
+
 export const PRODUCT_STATUSES = ["draft", "active", "archived"] as const;
 export type ProductStatus = (typeof PRODUCT_STATUSES)[number];
 

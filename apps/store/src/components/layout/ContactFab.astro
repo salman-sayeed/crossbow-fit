@@ -1,0 +1,156 @@
+---
+// Floating contact button, bottom-right on every page (Layout). Opens a stack
+// of round buttons above it, bottom to top: Messenger, WhatsApp, Phone (from
+// settings.contact; empty ones are left out; nothing at all if all are empty).
+// Mouse: opens on hover, closes 500 ms after the pointer leaves; click also
+// toggles. Touch: tap to open, tap × or outside to close. Esc closes.
+// Product pages (phones): sits above the BUY NOW bar. Anything marked
+// data-fab-avoid (checkout's Place order button) makes it step aside while
+// they would overlap.
+import type { PublicSettings } from "@crossbow/core/db/store";
+import { telHref, whatsappHref } from "../../lib/contact.ts";
+import Icon from "./Icon.astro";
+
+interface Props {
+  contact: PublicSettings["contact"];
+}
+const { contact } = Astro.props;
+const items = [
+  { href: contact.messenger, label: "Chat with us on Messenger", icon: "messenger", color: "bg-messenger", external: true },
+  { href: whatsappHref(contact.whatsapp), label: "Chat with us on WhatsApp", icon: "whatsapp", color: "bg-whatsapp", external: true },
+  { href: telHref(contact.phone), label: `Call us: ${contact.phone}`, icon: "phone", color: "bg-ink", external: false },
+] as const;
+const shown = items.filter((i) => i.href);
+---
+{shown.length > 0 && (
+  <div class="fab fixed right-4 z-30 md:right-6" data-fab>
+    <button
+      type="button"
+      class="fab-main flex size-14 items-center justify-center rounded-full bg-whatsapp text-bg shadow-fab"
+      aria-expanded="false"
+      aria-controls="fab-menu"
+      aria-label="Contact us"
+      data-fab-toggle
+    >
+      <Icon name="chat" size={26} class="fab-icon-open" />
+      <Icon name="close" size={26} class="fab-icon-close" />
+    </button>
+    <ul id="fab-menu" class="fab-menu absolute right-1 bottom-full mb-3 flex flex-col-reverse items-center gap-3" role="list">
+      {shown.map((i, n) => (
+        <li style={`--i: ${n}`}>
+          <a
+            href={i.href}
+            aria-label={i.label}
+            class={`flex size-12 items-center justify-center rounded-full text-bg shadow-fab ${i.color}`}
+            {...(i.external ? { target: "_blank", rel: "noopener" } : {})}
+          >
+            <Icon name={i.icon} size={24} />
+          </a>
+        </li>
+      ))}
+    </ul>
+  </div>
+)}
+
+<style>
+  @reference "../../styles/global.css";
+
+  .fab {
+    bottom: max(1rem, calc(env(safe-area-inset-bottom) + 0.5rem));
+    transition:
+      opacity 0.2s ease,
+      visibility 0.2s;
+  }
+  /* Phones on a product page: above the BUY NOW bar (BuyBox.astro, ~4.25rem). */
+  @media (width < 48rem) {
+    :global(body:has([data-bar]:not([hidden]))) .fab {
+      bottom: calc(5.25rem + env(safe-area-inset-bottom));
+    }
+  }
+  /* Stepping aside for a data-fab-avoid element. */
+  .fab[data-away] {
+    visibility: hidden;
+    opacity: 0;
+  }
+
+  .fab-main :global(.fab-icon-close),
+  .fab-main[aria-expanded="true"] :global(.fab-icon-open) {
+    display: none;
+  }
+  .fab-main[aria-expanded="true"] :global(.fab-icon-close) {
+    display: block;
+  }
+
+  /* Closed: invisible, not focusable or hoverable. Open: fade/slide in from below, one after another. */
+  .fab-menu li {
+    visibility: hidden;
+    opacity: 0;
+    translate: 0 0.75rem;
+    transition:
+      opacity 0.15s ease,
+      translate 0.15s ease,
+      visibility 0s linear 0.15s;
+  }
+  .fab[data-open] .fab-menu li {
+    visibility: visible;
+    opacity: 1;
+    translate: 0;
+    transition-delay: calc(var(--i) * 40ms);
+  }
+</style>
+
+<script>
+  const fab = document.querySelector<HTMLElement>("[data-fab]");
+  if (fab) {
+    const btn = fab.querySelector<HTMLButtonElement>("[data-fab-toggle]")!;
+    let closeTimer = 0;
+    let hoverOpenedAt = 0;
+    const isOpen = () => fab.hasAttribute("data-open");
+    const set = (open: boolean) => {
+      clearTimeout(closeTimer);
+      fab.toggleAttribute("data-open", open);
+      btn.setAttribute("aria-expanded", String(open));
+      btn.setAttribute("aria-label", open ? "Close contact options" : "Contact us");
+    };
+
+    fab.addEventListener("pointerenter", (e) => {
+      if (e.pointerType !== "mouse") return;
+      if (!isOpen()) hoverOpenedAt = Date.now();
+      set(true);
+    });
+    fab.addEventListener("pointerleave", (e) => {
+      if (e.pointerType === "mouse") closeTimer = window.setTimeout(() => set(false), 500);
+    });
+    // A click right after the hover opened it means "open", not "close".
+    btn.addEventListener("click", () => set(!isOpen() || Date.now() - hoverOpenedAt < 400));
+    document.addEventListener("pointerdown", (e) => {
+      if (isOpen() && !fab.contains(e.target as Node)) set(false);
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape" || !isOpen()) return;
+      const inside = fab.contains(document.activeElement);
+      set(false);
+      if (inside) btn.focus();
+    });
+
+    // Never cover an element marked data-fab-avoid (checkout: Place order).
+    const avoid = [...document.querySelectorAll<HTMLElement>("[data-fab-avoid]")];
+    if (avoid.length) {
+      let raf = 0;
+      const check = () => {
+        const f = fab.getBoundingClientRect(); // unchanged while hidden (opacity/visibility only)
+        const hit = avoid.some((el) => {
+          const r = el.getBoundingClientRect();
+          return r.width > 0 && r.left < f.right + 8 && r.right > f.left - 8 && r.top < f.bottom + 8 && r.bottom > f.top - 8;
+        });
+        if (hit && isOpen()) set(false);
+        fab.toggleAttribute("data-away", hit);
+      };
+      const queue = () => (cancelAnimationFrame(raf), (raf = requestAnimationFrame(check)));
+      addEventListener("scroll", queue, { passive: true });
+      addEventListener("resize", queue);
+      new ResizeObserver(queue).observe(document.body);
+      check();
+    }
+  }
+</script>

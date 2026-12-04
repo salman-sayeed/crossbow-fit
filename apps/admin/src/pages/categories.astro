@@ -6,18 +6,54 @@ import { env } from "cloudflare:workers";
 import { MAX_SECTION_CARDS, SECTIONS, type Section } from "@crossbow/core/constants";
 import { listCategories, listSectionCards } from "@crossbow/core/db/admin";
 import Base from "../layouts/Base.astro";
+import { can } from "@crossbow/core/permissions";
 import { requirePagePermission } from "../lib/auth.ts";
-const admin = requirePagePermission(Astro, "products.edit");
+const admin = requirePagePermission(Astro, "products.edit", "settings.edit");
 if (admin instanceof Response) return admin;
+// Landing page cards need products.edit; the home page row needs settings.edit.
+const canCards = can(admin, "products.edit");
+const canHome = can(admin, "settings.edit");
 
 const LABELS: Record<Section, string> = { men: "Men", women: "Women", unisex: "Unisex", accessories: "Accessories" };
 const asked = Astro.url.searchParams.get("section");
 const section: Section = (SECTIONS as readonly string[]).includes(asked ?? "") ? (asked as Section) : "men";
-const [cards, categories] = await Promise.all([listSectionCards(env.DB, section), listCategories(env.DB, { activeOnly: false })]);
+const [cards, categories] = await Promise.all([
+  canCards ? listSectionCards(env.DB, section) : Promise.resolve([]),
+  listCategories(env.DB, { activeOnly: false }),
+]);
+const homeOrder = [...categories].sort((a, b) => Number(b.showOnHome) - Number(a.showOnHome) || a.homeSortOrder - b.homeSortOrder || a.name.localeCompare(b.name));
 const onPage = new Set(cards.map((c) => c.categoryId));
 const addable = categories.filter((c) => !onPage.has(c.id));
 ---
 <Base title="Categories · Crossbow Fit Admin">
+  {canHome && (
+    <section class="mb-10 max-w-3xl">
+      <h1 class="text-xl font-bold">Home page: Shop by category</h1>
+      <p class="mt-1 text-sm text-gray-600">
+        Tick the categories for the row on the home page. Lower "Home order" shows first. A category with no active products stays hidden.
+      </p>
+      <form class="mt-4" data-home-form>
+        <table class="text-sm">
+          <thead><tr><th class="pr-4 text-left">Category</th><th class="pr-4 text-left">On home</th><th class="text-left">Home order</th></tr></thead>
+          <tbody>
+            {homeOrder.map((c) => (
+              <tr data-home-row data-category-id={c.id}>
+                <td class="pr-4">{c.name} {!c.active && <span class="text-xs text-red-700">(inactive)</span>}</td>
+                <td class="pr-4"><input type="checkbox" name="showOnHome" checked={c.showOnHome} aria-label={`Show ${c.name} on the home page`} /></td>
+                <td><input type="number" name="homeSortOrder" value={c.homeSortOrder} min="0" max="10000" step="1" class="w-20 border px-1" aria-label={`Home order of ${c.name}`} /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <div class="mt-3 flex items-center gap-3">
+          <button type="submit" class="border px-3 py-1 font-bold">Save home row</button>
+          <span role="status" class="text-sm" data-status></span>
+        </div>
+      </form>
+    </section>
+  )}
+
+  {canCards && (<>
   <h1 class="text-xl font-bold">Landing page cards</h1>
   <p class="mt-1 text-sm text-gray-600">
     The big category cards on the store's {LABELS[section]} page. Top of the list shows first.
@@ -77,10 +113,38 @@ const addable = categories.filter((c) => !onPage.has(c.id));
       <span role="status" class="text-sm" data-status></span>
     </div>
   </form>
+  </>)}
 </Base>
 
 <script>
-  const form = document.querySelector<HTMLFormElement>("[data-cards-form]")!;
+  // Home page row: send every category's tick and order (only changed ones are written).
+  const home = document.querySelector<HTMLFormElement>("[data-home-form]");
+  home?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const status = home.querySelector<HTMLElement>("[data-status]")!;
+    const categories = [...home.querySelectorAll<HTMLElement>("[data-home-row]")].map((row) => ({
+      categoryId: Number(row.dataset.categoryId),
+      showOnHome: row.querySelector<HTMLInputElement>("[name=showOnHome]")!.checked,
+      homeSortOrder: Number(row.querySelector<HTMLInputElement>("[name=homeSortOrder]")!.value) || 0,
+    }));
+    status.textContent = "Saving…";
+    try {
+      const res = await fetch("/api/categories/home", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ categories }),
+      });
+      const data = (await res.json()) as { ok: boolean; message?: string; fields?: Record<string, string> };
+      status.textContent = data.ok ? "Saved" : [data.message, ...Object.values(data.fields ?? {})].filter(Boolean).join(" · ");
+    } catch {
+      status.textContent = "Couldn't save. Check your connection and try again.";
+    }
+  });
+</script>
+
+<script>
+  const form = document.querySelector<HTMLFormElement>("[data-cards-form]");
+  if (form) {
   const list = form.querySelector<HTMLOListElement>("[data-cards]")!;
   // (HTMLSelectElement is mistyped here by the Workers types, so plain element queries.)
   const select = form.querySelector<HTMLElement>("[data-add-select]")!;
@@ -178,4 +242,5 @@ const addable = categories.filter((c) => !onPage.has(c.id));
       status.textContent = "Couldn't save. Check your connection and try again.";
     }
   });
+  }
 </script>

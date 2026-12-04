@@ -1,0 +1,37 @@
+---
+// Home page product section ("New arrivals", "Best selling"): heading, subtitle,
+// ProductCard grid and a "View all" link. Columns 2 / 3 (md) / 4 (lg) / 5 (xl);
+// it gets up to 10 products and CSS shows full rows: 6 on phones, 9 at md,
+// 8 at lg, 10 from xl. Hidden when there are no products. Needs <QuickBuy />
+// and <SizeChartModal /> once on the page.
+import type { ListedProduct } from "@crossbow/core/db/store";
+import ProductCard from "../ProductCard.astro";
+
+interface Props {
+  id: string;
+  title: string;
+  subtitle: string;
+  products: ListedProduct[];
+  viewAllHref: string;
+}
+const { id, title, subtitle, products, viewAllHref } = Astro.props;
+const sizes = "(min-width: 1536px) 280px, (min-width: 1280px) 18vw, (min-width: 1024px) 23vw, (min-width: 768px) 31vw, 46vw";
+// Which cards each width hides, so every width shows whole rows.
+const hide = (i: number) => (i >= 9 ? "max-xl:hidden" : i === 8 ? "max-md:hidden lg:max-xl:hidden" : i >= 6 ? "max-md:hidden" : undefined);
+---
+{products.length > 0 && (
+  <section aria-labelledby={id} class="mt-20 md:mt-28">
+    <h2 id={id} class="caps text-center text-xl font-bold md:text-2xl">{title}</h2>
+    <p class="mt-1.5 text-center text-sm text-muted">{subtitle}</p>
+    <ul class="mt-5 grid grid-cols-2 gap-x-3 gap-y-5 sm:gap-x-4 sm:gap-y-6 md:mt-6 md:grid-cols-3 md:gap-x-5 md:gap-y-8 lg:grid-cols-4 xl:grid-cols-5 xl:gap-x-6" role="list">
+      {products.map((p, i) => (
+        <li class={hide(i)}><ProductCard product={p} sizes={sizes} /></li>
+      ))}
+    </ul>
+    <div class="mt-8 flex justify-center md:mt-10">
+      <a href={viewAllHref} class="caps inline-flex h-11 items-center gap-2 rounded-button bg-ink px-7 text-xs text-bg transition-colors hover:bg-ink/85">
+        View all <span class="sr-only">{title.toLowerCase()}</span><span aria-hidden="true">→</span>
+      </a>
+    </div>
+  </section>
+)}

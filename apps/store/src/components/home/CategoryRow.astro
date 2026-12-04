@@ -1,0 +1,108 @@
+---
+// Home page "Shop by category": a smaller version of the landing page category
+// card in one horizontal scroll-snap row (~2.5 cards on phones, 3.5 on tablets,
+// 5 from lg). Arrows only from lg and only with more than 5 cards. No autoplay.
+// Admin: Categories page → "Home page" (show_on_home, home_sort_order).
+import type { HomeCategory } from "@crossbow/core/db/store";
+import { productImageSrcset, productImageUrl } from "../../lib/images";
+
+interface Props {
+  categories: HomeCategory[];
+}
+const { categories } = Astro.props;
+const arrows = categories.length > 5;
+const sizes = "(min-width: 1536px) 280px, (min-width: 1024px) 18vw, (min-width: 768px) 27vw, 38vw";
+---
+{categories.length > 0 && (
+  <section aria-labelledby="home-categories" class="mt-16 md:mt-24" data-cat-row>
+    <div class="relative">
+      <h2 id="home-categories" class="caps text-center text-xl font-bold md:text-2xl">Shop by category</h2>
+      {arrows && (
+        <div class="absolute right-0 bottom-0 hidden gap-2 lg:flex">
+          <button type="button" class="cat-arrow" data-cat-step="-1" aria-label="Previous categories" disabled>
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6" /></svg>
+          </button>
+          <button type="button" class="cat-arrow" data-cat-step="1" aria-label="More categories">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+          </button>
+        </div>
+      )}
+    </div>
+    <ul class="cat-track mt-4 -mx-1 -my-3 flex snap-x snap-mandatory scroll-px-1 gap-3 overflow-x-auto px-1 py-3 md:mt-6 md:gap-4 lg:gap-5" role="list" data-cat-track>
+      {categories.map((c) => (
+        <li class="min-w-0 shrink-0 basis-[calc((100%-1.5rem)/2.5)] snap-start md:basis-[calc((100%-3rem)/3.5)] lg:basis-[calc((100%-5rem)/5)]">
+          <a href={`/shop/${c.slug}`} class="landing-card group">
+            <span class="relative block aspect-[4/5] overflow-hidden rounded-button bg-line">
+              {c.image && (
+                <img
+                  src={productImageUrl(c.image.key, 400)}
+                  srcset={productImageSrcset(c.image.key)}
+                  sizes={sizes}
+                  width="400"
+                  height="500"
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                  class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                />
+              )}
+            </span>
+            <span class="flex items-center justify-between gap-2 px-0.5 pt-2.5 pb-0.5">
+              <span class="caps min-w-0 truncate text-xs font-bold md:text-sm">{c.name}</span>
+              <span aria-hidden="true" class="transition-transform duration-200 group-hover:translate-x-1">→</span>
+            </span>
+          </a>
+        </li>
+      ))}
+    </ul>
+  </section>
+)}
+
+<style>
+  @reference "../../styles/global.css";
+  .cat-track {
+    scrollbar-width: none;
+  }
+  .cat-track::-webkit-scrollbar {
+    display: none;
+  }
+  .cat-arrow {
+    display: flex;
+    width: 2.5rem;
+    height: 2.5rem;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--color-ink);
+    border-radius: 9999px;
+    transition:
+      background-color 0.2s ease,
+      color 0.2s ease;
+  }
+  .cat-arrow:hover:not(:disabled) {
+    background: var(--color-ink);
+    color: var(--color-bg);
+  }
+  .cat-arrow:disabled {
+    border-color: var(--color-line);
+    color: var(--color-line);
+  }
+</style>
+
+<script>
+  // Arrows (lg, more than 5 cards): scroll by most of a row; disabled at the ends.
+  const row = document.querySelector<HTMLElement>("[data-cat-row]");
+  const buttons = row ? [...row.querySelectorAll<HTMLButtonElement>("[data-cat-step]")] : [];
+  if (row && buttons.length) {
+    const track = row.querySelector<HTMLElement>("[data-cat-track]")!;
+    const sync = () => {
+      buttons[0]!.disabled = track.scrollLeft <= 1;
+      buttons[1]!.disabled = track.scrollLeft + track.clientWidth >= track.scrollWidth - 1;
+    };
+    for (const b of buttons) {
+      b.addEventListener("click", () => track.scrollBy({ left: Number(b.dataset.catStep) * track.clientWidth * 0.8, behavior: "smooth" }));
+    }
+    track.addEventListener("scroll", () => requestAnimationFrame(sync), { passive: true });
+    addEventListener("resize", sync);
+    sync();
+  }
+</script>

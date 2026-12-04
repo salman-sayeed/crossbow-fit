@@ -5,3 +5,4 @@ export * from "./sizeChart.ts";
 export * from "./order.ts";
 export * from "./admin.ts";
 export * from "./settings.ts";
+export * from "./home.ts";
