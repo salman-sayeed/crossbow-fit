@@ -1,0 +1,8 @@
+User-agent: *
+Disallow: /api/
+Disallow: /cart
+Disallow: /checkout
+Disallow: /order/
+Disallow: /track
+
+Sitemap: https://crossbowfit.studio/sitemap.xml

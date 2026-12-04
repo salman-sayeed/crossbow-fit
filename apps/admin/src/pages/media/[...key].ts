@@ -7,7 +7,7 @@ import { MEDIA_FILE_RE } from "@crossbow/core/media";
 export const GET: APIRoute = async ({ params, redirect }) => {
   const key = params.key ?? "";
   if (key.startsWith("dev/") && /^dev\/[a-z0-9-]+\.webp$/.test(key)) {
-    return redirect(`${env.STORE_URL ?? "https://crossbowfit.com"}/images/${key}`, 302);
+    return redirect(`${env.STORE_URL ?? "https://crossbowfit.studio"}/images/${key}`, 302);
   }
   if (!MEDIA_FILE_RE.test(key)) return new Response("Not found", { status: 404 });
   const object = await env.MEDIA.get(key);

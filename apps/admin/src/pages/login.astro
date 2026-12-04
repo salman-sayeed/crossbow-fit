@@ -3,6 +3,7 @@
 import "../styles/global.css";
 import { login, safeNext } from "../lib/login.ts";
 import { setSessionCookie } from "../lib/auth.ts";
+import AdminHead from "../components/AdminHead.astro";
 
 const next = safeNext(Astro.url.searchParams.get("next"));
 if (Astro.locals.admin) return Astro.redirect(next);
@@ -28,7 +29,8 @@ const year = new Date().getFullYear();
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex, nofollow" />
-    <title>Log in · Crossbow Fit Admin</title>
+    <title>Log in · CF Admin</title>
+    <AdminHead />
     <link rel="icon" type="image/png" href="/brand/badge-square-96.png" />
   </head>
   <body class="min-h-dvh bg-canvas">
@@ -73,7 +75,7 @@ const year = new Date().getFullYear();
               <div>
                 <label class="mb-1.5 block text-sm font-medium" for="email">Email</label>
                 <input id="email" name="email" type="email" value={email} required autocomplete="username" autofocus={!email}
-                  class="input h-11 px-3.5 text-[15px]" placeholder="you@crossbowfit.com" />
+                  class="input h-11 px-3.5 text-[15px]" placeholder="you@crossbowfit.studio" />
               </div>
               <div>
                 <label class="mb-1.5 block text-sm font-medium" for="password">Password</label>

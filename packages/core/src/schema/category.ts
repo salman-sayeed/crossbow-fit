@@ -47,3 +47,10 @@ export type SectionCardsInput = z.infer<typeof sectionCardsInput>;
 /** All categories in display order (sort_order = position). */
 export const categoryOrderInput = z.object({ ids: z.array(id).min(1).max(500) });
 export type CategoryOrderInput = z.infer<typeof categoryOrderInput>;
+
+/** Delete a category (sysadmin). moveTo is required when it still has products. */
+export const deleteCategoryInput = z.object({
+  moveTo: id.nullish().transform((v) => v ?? null),
+  confirmName: z.string().trim().min(1).max(60),
+});
+export type DeleteCategoryInput = z.infer<typeof deleteCategoryInput>;

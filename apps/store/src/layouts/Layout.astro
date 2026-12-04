@@ -48,8 +48,9 @@ const {
 
 const settings = await requestSettings(Astro.request);
 const fullTitle = exactTitle ?? (title ? `${title} · ${SITE_NAME}` : SITE_NAME);
-const canonical = new URL(canonicalPath ?? Astro.url.pathname, Astro.url).href;
-const imageUrl = new URL(image, Astro.url).href; // Open Graph needs absolute URLs
+const base = Astro.site ?? Astro.url; // always the public domain (astro.config `site`)
+const canonical = new URL(canonicalPath ?? Astro.url.pathname, base).href;
+const imageUrl = new URL(image, base).href; // Open Graph needs absolute URLs
 ---
 <!doctype html>
 <html lang="en">

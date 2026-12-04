@@ -3,6 +3,7 @@ import "../styles/global.css";
 import { env } from "cloudflare:workers";
 import { countOrdersNeedingAction } from "@crossbow/core/db/admin";
 import { type Permission, can } from "@crossbow/core/permissions";
+import AdminHead from "../components/AdminHead.astro";
 import Icon from "../components/Icon.astro";
 interface Props { title?: string; wide?: boolean }
 const { title, wide = false } = Astro.props;
@@ -30,7 +31,7 @@ const items: Item[] = [
 const visible = items.filter((l) => l.anyOf.length === 0 || l.anyOf.some((p) => can(admin, p)));
 const isActive = (href: string) => (href === "/" ? path === "/" : path === href || path.startsWith(`${href}/`));
 const badge = can(admin, "orders.view") ? await countOrdersNeedingAction(env.DB) : 0;
-const storeUrl = env.STORE_URL ?? "https://crossbowfit.com";
+const storeUrl = env.STORE_URL ?? "https://crossbowfit.studio";
 ---
 <!doctype html>
 <html lang="en">
@@ -38,7 +39,8 @@ const storeUrl = env.STORE_URL ?? "https://crossbowfit.com";
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex, nofollow" />
-    <title>{title ? `${title} · Crossbow Fit Admin` : "Crossbow Fit Admin"}</title>
+    <title>{title ? `${title} · CF Admin` : "CF Admin"}</title>
+    <AdminHead />
   </head>
   <body class="min-h-screen">
     <header class="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-line bg-bg px-3 lg:px-4">

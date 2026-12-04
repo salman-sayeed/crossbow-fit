@@ -39,6 +39,8 @@ const paymentLogos = Object.fromEntries(
 );
 
 export default defineConfig({
+  // Canonical, Open Graph, JSON-LD and sitemap URLs use this, whatever host served the request.
+  site: "https://crossbowfit.studio",
   // Old policy pages, merged into /policies. 301 so old links and search results keep working.
   redirects: {
     "/shipping-delivery": { status: 301, destination: "/policies#shipping" },

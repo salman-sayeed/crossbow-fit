@@ -51,6 +51,8 @@
   "vars": {
     "TURNSTILE_DISABLED": "true",
   },
+  // Custom domain (Cloudflare creates the DNS record and certificate on deploy).
+  "routes": [{ "pattern": "crossbowfit.studio", "custom_domain": true }],
   "assets": {
     "binding": "ASSETS",
     "directory": "./dist",

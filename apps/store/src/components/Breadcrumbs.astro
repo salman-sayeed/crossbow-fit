@@ -20,7 +20,7 @@ const jsonLd = {
     "@type": "ListItem",
     position: i + 1,
     name: c.label,
-    item: new URL(i === last ? Astro.url.pathname : (c.href ?? "/"), Astro.url).href,
+    item: new URL(i === last ? Astro.url.pathname : (c.href ?? "/"), Astro.site ?? Astro.url).href,
   })),
 };
 // "<" escaped so a label can never close the script tag.

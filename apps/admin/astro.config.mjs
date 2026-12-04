@@ -4,6 +4,7 @@ import cloudflare from "@astrojs/cloudflare";
 import tailwindcss from "@tailwindcss/vite";
 
 export default defineConfig({
+  site: "https://sysadmin.crossbowfit.studio",
   output: "server",
   // Admin sessions live in our own D1 table (see CLAUDE.md), not Astro/KV sessions.
   session: false,
