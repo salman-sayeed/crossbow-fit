@@ -813,3 +813,61 @@ export async function archiveProduct(db: Database, id: number, actor: Actor): Pr
   ]);
   return { ok: true, id };
 }
+
+// ---- admin: hard delete (sysadmin, data.delete) ----
+
+/** True when any order line uses one of the product's variants (index order_items_variant). */
+export async function productHasOrders(db: Database, id: number): Promise<boolean> {
+  const row = await db
+    .prepare("SELECT 1 AS x FROM order_items WHERE variant_id IN (SELECT id FROM product_variants WHERE product_id = ?) LIMIT 1")
+    .bind(id)
+    .first<{ x: number }>();
+  return row !== null;
+}
+
+export type DeleteProductResult =
+  | { ok: true; slug: string }
+  | { ok: false; error: "not_found" | "name_mismatch" | "has_orders" };
+
+/**
+ * Permanently delete a product: its variants, search terms (cascade) and the
+ * product row, logged as product.delete with a snapshot, in one batch. Refused
+ * when an order uses it (order history keeps the product; archive it instead):
+ * checked first, and the order_items foreign keys refuse it anyway if an order
+ * comes in meanwhile. Images in R2 (products/<id>/) are removed by the route.
+ */
+export async function deleteProduct(db: Database, id: number, input: { confirmName: string }, actor: Actor): Promise<DeleteProductResult> {
+  const product = await db
+    .prepare("SELECT id, name, slug, status, category_id, audience, price, images FROM products WHERE id = ?")
+    .bind(id)
+    .first<{ id: number; name: string; slug: string; status: ProductStatus; category_id: number; audience: string; price: number; images: string }>();
+  if (!product) return { ok: false, error: "not_found" };
+  if (input.confirmName.trim() !== product.name.trim()) return { ok: false, error: "name_mismatch" };
+  if (await productHasOrders(db, id)) return { ok: false, error: "has_orders" };
+  const { results: variants } = await db
+    .prepare("SELECT sku, size, color, stock FROM product_variants WHERE product_id = ?")
+    .bind(id)
+    .all<{ sku: string; size: string; color: string | null; stock: number }>();
+
+  const at = nowIso();
+  try {
+    await db.batch([
+      db.prepare("DELETE FROM product_variants WHERE product_id = ?").bind(id),
+      db.prepare("DELETE FROM products WHERE id = ?").bind(id),
+      logStatement(
+        db,
+        actor,
+        {
+          action: "product.delete",
+          target: `product:${id}`,
+          before: { name: product.name, slug: product.slug, status: product.status, categoryId: product.category_id, audience: product.audience, price: product.price, images: parseJson(product.images, []), variants },
+        },
+        at,
+      ),
+    ]);
+  } catch (err) {
+    if (isConstraintError(err, "FOREIGN KEY")) return { ok: false, error: "has_orders" };
+    throw err;
+  }
+  return { ok: true, slug: product.slug };
+}

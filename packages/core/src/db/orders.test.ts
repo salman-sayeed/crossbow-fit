@@ -12,7 +12,7 @@ import { blockPhone, getCustomerHistory, listBlockedPhones, unblockPhone } from 
 import { getReport, resolveReportRange } from "./reports.ts";
 import { listActivity } from "./activityLogs.ts";
 import { EXPORT_CHUNK, csvLine, exportOrdersChunk, exportProductsChunk } from "./exports.ts";
-import { createProduct } from "./products.ts";
+import { createProduct, deleteProduct, productHasOrders } from "./products.ts";
 import { updateSettings } from "./settings.ts";
 import { type TestDb, createTestDb, insertTestAdmin } from "./test-db.ts";
 
@@ -776,5 +776,44 @@ describe("activity log + export", () => {
     const products = await exportProductsChunk(db, 0);
     expect(products.rows.map((r) => r.sku)).toEqual(expect.arrayContaining(["TEE-A", "TEE-B"]));
     expect(csvLine(["a,b", 'say "hi"', "=SUM(A1)", null, 12])).toBe('"a,b","say ""hi""",\'=SUM(A1),,12\r\n');
+  });
+});
+
+describe("delete product (sysadmin)", () => {
+  it("deletes a product nobody ordered with its variants and search terms, logs a snapshot; refuses one with orders", async () => {
+    const cat = await db.prepare("SELECT id FROM categories WHERE slug = 'clothing'").first<{ id: number }>();
+    const spare = await createProduct(
+      db,
+      productInput.parse({ slug: "spare", name: "Spare Shirt", audience: "men", categoryId: cat!.id, price: 900, variants: [{ sku: "SPARE-M", size: "M", stock: 4 }] }),
+      me,
+    );
+    if (!spare.ok) throw new Error("spare");
+    expect(await productHasOrders(db, spare.id)).toBe(false);
+    expect(await deleteProduct(db, spare.id, { confirmName: "spare shirt" }, me)).toEqual({ ok: false, error: "name_mismatch" });
+    expect(await deleteProduct(db, spare.id, { confirmName: " Spare Shirt " }, me)).toEqual({ ok: true, slug: "spare" });
+    expect(await db.prepare("SELECT 1 FROM products WHERE id = ?").bind(spare.id).first()).toBeNull();
+    expect(await db.prepare("SELECT 1 FROM product_variants WHERE sku = 'SPARE-M'").first()).toBeNull();
+    expect(await db.prepare("SELECT 1 FROM product_search_terms WHERE product_id = ?").bind(spare.id).first()).toBeNull();
+    const log = await db.prepare("SELECT target, before FROM activity_logs WHERE action = 'product.delete'").first<{ target: string; before: string }>();
+    expect(log!.target).toBe(`product:${spare.id}`);
+    expect(JSON.parse(log!.before)).toMatchObject({ name: "Spare Shirt", slug: "spare", variants: [{ sku: "SPARE-M", stock: 4 }] });
+    expect(await deleteProduct(db, spare.id, { confirmName: "Spare Shirt" }, me)).toEqual({ ok: false, error: "not_found" });
+
+    // "Tee" is in earlier orders: order history keeps it.
+    await placeOrder([{ sku: "TEE-A", qty: 1 }]);
+    const tee = await db.prepare("SELECT id FROM products WHERE slug = 'tee'").first<{ id: number }>();
+    expect(await productHasOrders(db, tee!.id)).toBe(true);
+    expect(await deleteProduct(db, tee!.id, { confirmName: "Tee" }, me)).toEqual({ ok: false, error: "has_orders" });
+    expect(await db.prepare("SELECT 1 FROM products WHERE id = ?").bind(tee!.id).first()).not.toBeNull();
+  });
+
+  it("the orders check uses indexes", async () => {
+    const plan = (await db
+      .prepare("EXPLAIN QUERY PLAN SELECT 1 FROM order_items WHERE variant_id IN (SELECT id FROM product_variants WHERE product_id = ?) LIMIT 1")
+      .bind(1)
+      .all<{ detail: string }>()).results.map((r) => r.detail).join("\n");
+    expect(plan).toMatch(/order_items_variant/);
+    expect(plan).toMatch(/product_variants_product/);
+    expect(plan).not.toMatch(/^SCAN/m);
   });
 });

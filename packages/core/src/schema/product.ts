@@ -121,3 +121,7 @@ export const adminProductQuery = z.object({
   cursor: z.coerce.number().int().positive().optional().catch(undefined),
 });
 export type AdminProductQuery = z.infer<typeof adminProductQuery>;
+
+/** Permanently delete a product (sysadmin): the typed name confirms it. */
+export const deleteProductInput = z.object({ confirmName: z.string().trim().min(1).max(200) });
+export type DeleteProductInput = z.infer<typeof deleteProductInput>;

@@ -5,7 +5,16 @@
  */
 export * from "./store.ts";
 export { type Actor } from "./client.ts";
-export { createProduct, updateProduct, archiveProduct, type ProductWriteResult, type ProductWriteError } from "./products.ts";
+export {
+  createProduct,
+  updateProduct,
+  archiveProduct,
+  deleteProduct,
+  productHasOrders,
+  type DeleteProductResult,
+  type ProductWriteResult,
+  type ProductWriteError,
+} from "./products.ts";
 export {
   createSizeChart,
   updateSizeChart,
