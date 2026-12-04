@@ -56,7 +56,7 @@ const notes = o ? [...o.callNotes].reverse() : [];
         <div class="flex min-w-0 flex-col gap-4">
           <!-- Items -->
           <section class="panel">
-            <div class="panel-h">Items {canEdit && <span class="text-[11px] font-normal normal-case tracking-normal text-muted">Editable until confirmed</span>}</div>
+            <div class="panel-h">Items {canEdit && <span class="text-2xs font-normal normal-case tracking-normal text-muted">Editable until confirmed</span>}</div>
             <div class="overflow-x-auto">
               <table class="tbl" id="items">
                 <thead><tr><th>Item</th><th>SKU</th><th class="text-right">Qty</th><th class="text-right">Price</th><th class="text-right">Line</th>{canEdit && <th />}</tr></thead>
@@ -188,7 +188,7 @@ const notes = o ? [...o.callNotes].reverse() : [];
           {history && (
             <section class="panel">
               <div class="panel-h">Customer history
-                {can(admin, "orders.view_contact") && <a href={`/customers?tab=lookup&phone=${history.phone}`} class="text-[11px] font-normal normal-case tracking-normal link">All orders</a>}</div>
+                {can(admin, "orders.view_contact") && <a href={`/customers?tab=lookup&phone=${history.phone}`} class="text-2xs font-normal normal-case tracking-normal link">All orders</a>}</div>
               <div class="grid gap-3 p-4">
                 <CustomerHistory history={history} currency={o!.currency} compact />
                 <p class="rounded-sm border border-dashed border-line px-2 py-1.5 text-xs text-muted">Courier check (coming soon)</p>

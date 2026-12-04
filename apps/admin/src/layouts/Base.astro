@@ -44,7 +44,7 @@ const storeUrl = env.STORE_URL ?? "https://crossbowfit.com";
     <header class="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-line bg-bg px-3 lg:px-4">
       <button type="button" id="menu-btn" class="btn btn-sm lg:hidden" aria-controls="sidebar" aria-expanded="false" aria-label="Menu"><Icon name="menu" /></button>
       <a href="/" class="flex items-center gap-2">
-        <img src="/brand/badge-square-96.webp" alt="" width="32" height="32" class="size-8 object-contain" />
+        <img src="/brand/badge-square-96.webp" alt="" width="32" height="32" class="size-8 object-contain xl:size-9" />
         <span class="caps hidden text-xs font-bold sm:inline">Crossbow Fit Admin</span>
       </a>
       {admin && (
@@ -63,20 +63,20 @@ const storeUrl = env.STORE_URL ?? "https://crossbowfit.com";
             <li>
               {l.soon ? (
                 <span class="flex items-center gap-3 border-l-[3px] border-transparent px-4 py-2 text-side-muted opacity-60" aria-disabled="true">
-                  <Icon name={l.icon} /> {l.label} <span class="ml-auto text-[10px] uppercase">soon</span>
+                  <Icon name={l.icon} /> {l.label} <span class="ml-auto text-2xs uppercase">soon</span>
                 </span>
               ) : (
                 <a href={l.href} aria-current={isActive(l.href) ? "page" : undefined}
                   class:list={["flex items-center gap-3 border-l-[3px] px-4 py-2", isActive(l.href) ? "border-accent bg-side-active text-bg" : "border-transparent text-side-muted hover:text-bg"]}>
                   <Icon name={l.icon} /> {l.label}
-                  {l.href === "/orders" && badge > 0 && <span class="ml-auto rounded-full bg-accent px-1.5 text-[11px] font-semibold text-bg">{badge}</span>}
+                  {l.href === "/orders" && badge > 0 && <span class="ml-auto rounded-full bg-accent px-1.5 text-2xs font-semibold text-bg">{badge}</span>}
                 </a>
               )}
             </li>
           ))}
         </ul>
       </nav>
-      <main class:list={["min-w-0 flex-1 p-3 pb-24 md:p-6", !wide && "max-w-[1400px]"]}>
+      <main class:list={["min-w-0 flex-1 p-3 pb-24 md:p-6 2xl:p-8", !wide && "max-w-[100rem]"]}>
         <slot />
       </main>
     </div>
