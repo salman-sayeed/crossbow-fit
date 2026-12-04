@@ -5,7 +5,7 @@ import { categoryInput, productInput, sectionCardsInput } from "../schema/index.
 import { deleteCategory, getCategoryDeleteImpact, isDeletedCategorySlug, upsertCategory } from "./categories.ts";
 import type { Database } from "./client.ts";
 import { createProduct, listProducts } from "./products.ts";
-import { getSectionCards, listSectionCards, setSectionCards } from "./sections.ts";
+import { getSectionCards, listSectionCards, removeSectionCard, setSectionCards } from "./sections.ts";
 import { type TestDb, createTestDb, insertTestAdmin } from "./test-db.ts";
 
 let t: TestDb;
@@ -76,6 +76,22 @@ describe("section cards", () => {
     expect((await getSectionCards(db, "men")).map((c) => c.slug)).toEqual(["shirts"]);
     await save("women", []);
     expect(await getSectionCards(db, "women")).toEqual([]);
+  });
+
+  it("Remove deletes one card for good (survives a reload), leaves the others and other sections, and logs it", async () => {
+    await save("men", [{ categoryId: cat.pants! }, { categoryId: cat.shirts!, imageKey: "dev/hero.webp" }]);
+    await save("women", [{ categoryId: cat.shirts! }]); // same category on another page
+    expect(await removeSectionCard(db, { section: "men", categoryId: cat.pants! }, me)).toEqual({ ok: true });
+    // A fresh read (= the admin page after reload) no longer has it.
+    expect((await listSectionCards(db, "men")).map((c) => [c.slug, c.imageKey])).toEqual([["shirts", "dev/hero.webp"]]);
+    expect((await listSectionCards(db, "women")).map((c) => c.slug)).toEqual(["shirts"]);
+    expect(await removeSectionCard(db, { section: "men", categoryId: cat.pants! }, me)).toEqual({ ok: false, error: "not_found" });
+    const log = await db
+      .prepare("SELECT before FROM activity_logs WHERE action = 'section.cards' ORDER BY id DESC LIMIT 1")
+      .first<{ before: string }>();
+    expect(JSON.parse(log!.before)).toEqual({ removed: { categoryId: cat.pants!, imageKey: null } });
+    await save("men", [{ categoryId: cat.shirts! }]); // back to what the next tests expect
+    await save("women", []);
   });
 
   it("rejects unknown categories, duplicates, bad image keys and the reserved slug", async () => {

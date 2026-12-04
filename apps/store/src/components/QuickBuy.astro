@@ -36,7 +36,7 @@ import Icon from "./layout/Icon.astro";
 
       <div>
         <span class="caps mb-2 block text-[11px]" id="qb-qty-label">Quantity</span>
-        <div class="inline-flex items-center rounded-sm border" role="group" aria-labelledby="qb-qty-label">
+        <div class="inline-flex items-center rounded-button border border-field" role="group" aria-labelledby="qb-qty-label">
           <button type="button" class="flex size-10 items-center justify-center text-lg disabled:text-line" data-qb-dec aria-label="Decrease quantity">−</button>
           <output class="w-10 text-center tabular-nums" data-qb-qty aria-live="polite">1</output>
           <button type="button" class="flex size-10 items-center justify-center text-lg disabled:text-line" data-qb-inc aria-label="Increase quantity">+</button>
@@ -48,7 +48,7 @@ import Icon from "./layout/Icon.astro";
       <p class="mb-2 min-h-4 text-xs text-muted" data-qb-hint aria-live="polite"></p>
       <button
         type="submit"
-        class="caps flex h-12 w-full items-center justify-center gap-2 rounded-sm bg-ink text-xs text-bg disabled:cursor-not-allowed disabled:bg-line disabled:text-muted"
+        class="btn btn-primary w-full"
         data-qb-confirm
         disabled
       ></button>
@@ -126,7 +126,7 @@ import Icon from "./layout/Icon.astro";
         input.disabled = !isAvailable(value);
         const text = document.createElement("span");
         text.className =
-          "flex h-10 min-w-10 cursor-pointer items-center justify-center rounded-sm border px-3 text-sm " +
+          "flex h-10 min-w-10 cursor-pointer items-center justify-center rounded-button border px-3 text-sm " +
           "peer-checked:border-ink peer-checked:bg-ink peer-checked:text-bg " +
           "peer-disabled:cursor-not-allowed peer-disabled:text-muted peer-disabled:line-through peer-disabled:bg-line/40 " +
           "peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent";

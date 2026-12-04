@@ -1,0 +1,98 @@
+// content/*.md pages (src/content.config.ts): terms.md → /policies,
+// privacy.md → /privacy, faq.md → /faq. Server-only.
+//
+// Astro renders the markdown to HTML at build time; this file makes a few
+// changes to that HTML (no markdown plugins: Astro 7's default processor
+// doesn't run them without an extra package):
+// - A leading "# Title" is taken out and used as the page's <h1>.
+// - terms: the "##" headings about shipping/delivery, returns/exchange/refunds and
+//   terms/conditions get the ids #shipping, #returns, #terms, so old links
+//   (/shipping-delivery → /policies#shipping, …) land on the right section.
+// - faq: every "### Question" and what follows it (up to the next heading or ---)
+//   becomes <details class="faq-item"><summary><h3>…</h3></summary><div class="faq-answer">…</div></details>,
+//   grouped under the "## Section" headings; the same text feeds FAQPage JSON-LD.
+import { getEntry } from "astro:content";
+
+export type ContentPageId = "terms" | "privacy" | "faq";
+
+export interface ContentPage {
+  title?: string;
+  description?: string;
+  html: string;
+  /** "##" headings, for a table of contents. */
+  toc: { id: string; text: string }[];
+  faq: { question: string; answer: string }[];
+}
+
+const ANCHORS = [
+  { id: "shipping", re: /shipping|delivery/i },
+  { id: "returns", re: /return|exchange|refund/i },
+  { id: "terms", re: /terms|condition/i },
+];
+
+const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'", nbsp: " " };
+/** Plain text of an HTML fragment (for titles and JSON-LD). */
+export const plain = (html: string) =>
+  html
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (_, e: string) => ENTITIES[e]!)
+    .replace(/&#x([0-9a-f]+);/gi, (_, h: string) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_, d: string) => String.fromCodePoint(Number(d)))
+    .replace(/\s+/g, " ")
+    .trim();
+
+/** Pure: the HTML changes above. Exported for tests. */
+export function transformContentHtml(id: ContentPageId, input: string): Omit<ContentPage, "description"> {
+  let html = input;
+  let title: string | undefined;
+  html = html.replace(/^\s*<h1\b[^>]*>([\s\S]*?)<\/h1>\s*/, (_, inner: string) => ((title = plain(inner)), ""));
+
+  if (id === "terms") {
+    const used = new Set<string>();
+    html = html.replace(/<h2\b([^>]*)>([\s\S]*?)<\/h2>/g, (all, attrs: string, inner: string) => {
+      const a = ANCHORS.find((x) => !used.has(x.id) && x.re.test(plain(inner)));
+      if (!a) return all;
+      used.add(a.id);
+      return `<h2${attrs.replace(/\s*id="[^"]*"/, "")} id="${a.id}">${inner}</h2>`;
+    });
+  }
+
+  const faq: ContentPage["faq"] = [];
+  if (id === "faq") {
+    // Chunks that each start at a heading (h1–h3) or <hr>.
+    html = html
+      .split(/(?=<h[1-3][\s>]|<hr\b)/)
+      .map((chunk) => {
+        const m = /^<h3\b[^>]*>([\s\S]*?)<\/h3>([\s\S]*)$/.exec(chunk);
+        if (!m) return chunk;
+        const [, q, body] = m as unknown as [string, string, string];
+        const question = plain(q);
+        const answer = plain(body);
+        if (question && answer) faq.push({ question, answer });
+        return `<details class="faq-item"><summary><h3>${q}</h3></summary><div class="faq-answer">${body.trim()}</div></details>\n`;
+      })
+      .join("");
+  }
+
+  const toc = [...html.matchAll(/<h2\b[^>]*\bid="([^"]+)"[^>]*>([\s\S]*?)<\/h2>/g)].map((m) => ({ id: m[1]!, text: plain(m[2]!) }));
+  return { title, html, toc, faq };
+}
+
+const cache = new Map<ContentPageId, ContentPage | null>();
+
+/** The page, or null when its markdown file isn't there yet. Built once per Worker instance. */
+export async function loadContentPage(id: ContentPageId): Promise<ContentPage | null> {
+  if (cache.has(id)) return cache.get(id)!;
+  const entry = await getEntry("pages", id);
+  const page = entry?.rendered
+    ? (() => {
+        const t = transformContentHtml(id, entry.rendered.html);
+        return { ...t, title: entry.data.title ?? t.title, description: entry.data.description };
+      })()
+    : null;
+  cache.set(id, page);
+  return page;
+}
+
+/** JSON for a <script type="application/ld+json"> (no "</script>" can break out). */
+export const ldJson = (data: unknown) => JSON.stringify(data).replace(/</g, "\\u003c");

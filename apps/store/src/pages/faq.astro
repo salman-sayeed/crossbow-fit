@@ -1,4 +1,26 @@
 ---
-import ComingSoon from "../components/ComingSoon.astro";
+// FAQ: content/faq.md. "## Section" headings group the questions; each
+// "### Question" + its answer is a <details> accordion (lib/content.ts),
+// and the same questions go into FAQPage JSON-LD.
+import Breadcrumbs from "../components/Breadcrumbs.astro";
+import Layout from "../layouts/Layout.astro";
+import { ldJson, loadContentPage } from "../lib/content";
+
+const page = await loadContentPage("faq");
+const title = page?.title || "FAQ";
+const jsonLd = page?.faq.length
+  ? ldJson({
+      "@context": "https://schema.org",
+      "@type": "FAQPage",
+      mainEntity: page.faq.map((q) => ({ "@type": "Question", name: q.question, acceptedAnswer: { "@type": "Answer", text: q.answer } })),
+    })
+  : null;
 ---
-<ComingSoon title="FAQ" />
+<Layout title={title} description={page?.description ?? "Answers to common questions about orders, delivery, payment and returns at Crossbow Fit."}>
+  {jsonLd && <script type="application/ld+json" set:html={jsonLd} />}
+  <Breadcrumbs items={[{ label: title }]} />
+  <div class="mx-auto max-w-[720px]">
+    <h1 class="caps text-xl font-bold md:text-2xl">{title}</h1>
+    {page ? <div class="prose-cf mt-8"><Fragment set:html={page.html} /></div> : <p class="mt-3 text-muted">Coming soon.</p>}
+  </div>
+</Layout>

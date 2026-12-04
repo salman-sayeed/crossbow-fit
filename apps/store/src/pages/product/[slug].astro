@@ -113,7 +113,7 @@ const sections = product
 
       <div class="md:sticky md:top-24 md:order-2 md:self-start">
         <Breadcrumbs items={crumbs} />
-        <h1 class="caps text-lg leading-snug font-bold md:text-xl">{product.name}</h1>
+        <h1 class="font-heading text-2xl leading-tight font-bold tracking-[0.04em] uppercase md:text-[2rem]">{product.name}</h1>
 
         <p class="mt-2 text-sm">
           <span class="text-muted">Availability:</span>{" "}
@@ -122,9 +122,9 @@ const sections = product
 
         <div class="mt-4">
           <p class="flex flex-wrap items-baseline gap-x-3">
-            <span class="text-2xl font-bold tabular-nums">{formatMoney(product.price, product.currency)}</span>
+            <span class="text-[1.375rem] font-bold tabular-nums md:text-[1.75rem]">{formatMoney(product.price, product.currency)}</span>
             {save > 0 && (
-              <span class="text-base text-muted tabular-nums">
+              <span class="text-base text-muted tabular-nums md:text-xl">
                 <span class="sr-only">Regular price</span>
                 <s>{formatMoney(product.compareAtPrice!, product.currency)}</s>
               </span>

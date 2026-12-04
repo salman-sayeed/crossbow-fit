@@ -63,7 +63,7 @@ const description = `Shop ${heading.toLowerCase()} at Crossbow Fit. Cash on deli
                     type="number" name="min" inputmode="numeric" min="0" step="1"
                     value={q.min} placeholder={String(priceRange.min)}
                     data-min data-bound={priceRange.min}
-                    class="h-10 w-full rounded-sm border px-2 text-sm tabular-nums"
+                    class="field h-10 px-2 text-sm tabular-nums"
                   />
                 </label>
                 <span aria-hidden="true" class="text-muted">–</span>
@@ -73,14 +73,14 @@ const description = `Shop ${heading.toLowerCase()} at Crossbow Fit. Cash on deli
                     type="number" name="max" inputmode="numeric" min="0" step="1"
                     value={q.max} placeholder={String(priceRange.max)}
                     data-max data-bound={priceRange.max}
-                    class="h-10 w-full rounded-sm border px-2 text-sm tabular-nums"
+                    class="field h-10 px-2 text-sm tabular-nums"
                   />
                 </label>
               </div>
               <p class="mt-2 text-xs text-muted">
                 {formatMoney(priceRange.min, items[0]?.currency ?? "BDT")} – {formatMoney(priceRange.max, items[0]?.currency ?? "BDT")}
               </p>
-              <button type="submit" class="caps mt-3 h-10 w-full rounded-sm bg-ink text-[11px] text-bg max-lg:hidden">Apply</button>
+              <button type="submit" class="btn btn-secondary mt-3 w-full max-lg:hidden">Apply</button>
             </fieldset>
           )}
 
@@ -93,7 +93,7 @@ const description = `Shop ${heading.toLowerCase()} at Crossbow Fit. Cash on deli
               </label>
             ))}
             <noscript>
-              <button type="submit" class="caps mt-2 h-10 w-full rounded-sm border border-ink text-[11px] max-lg:hidden">Apply</button>
+              <button type="submit" class="btn btn-secondary mt-2 w-full max-lg:hidden">Apply</button>
             </noscript>
           </fieldset>
 
@@ -122,7 +122,7 @@ const description = `Shop ${heading.toLowerCase()} at Crossbow Fit. Cash on deli
           )}
 
           <div class="sticky bottom-0 -mx-4 border-t bg-bg p-4 lg:hidden">
-            <button type="submit" class="caps h-12 w-full rounded-sm bg-ink text-xs text-bg" data-show-results>
+            <button type="submit" class="btn btn-primary w-full" data-show-results>
               Show {countText}
             </button>
           </div>
@@ -137,7 +137,7 @@ const description = `Shop ${heading.toLowerCase()} at Crossbow Fit. Cash on deli
         <div class="flex items-center gap-2">
           <a
             href="#filter-panel"
-            class="caps flex h-10 items-center gap-2 rounded-sm border px-3 text-[11px] lg:hidden"
+            class="caps flex h-10 items-center gap-2 rounded-button border border-field px-3 text-[11px] lg:hidden"
             data-filter-open
             aria-haspopup="dialog"
           >
@@ -148,13 +148,13 @@ const description = `Shop ${heading.toLowerCase()} at Crossbow Fit. Cash on deli
           <label for="sort" class="text-xs text-muted max-sm:sr-only">Sort by</label>
           <select
             id="sort" name="sort" form="listing-filters"
-            class="h-10 rounded-sm border bg-bg pr-8 pl-2 text-sm"
+            class="field h-10 w-auto pr-8 pl-2 text-sm"
             data-sort
           >
             {PRODUCT_SORTS.map((s) => <option value={s} selected={s === q.sort}>{SORT_LABELS[s]}</option>)}
           </select>
           <noscript>
-            <button type="submit" form="listing-filters" class="caps h-10 rounded-sm border border-ink px-3 text-[11px]">Sort</button>
+            <button type="submit" form="listing-filters" class="btn btn-secondary h-10 px-3">Sort</button>
           </noscript>
         </div>
       </div>
@@ -164,7 +164,7 @@ const description = `Shop ${heading.toLowerCase()} at Crossbow Fit. Cash on deli
           {filtersActive ? (
             <>
               <p class="text-sm">No products match these filters</p>
-              <a href={clearHref} class="caps mt-4 inline-flex h-10 items-center rounded-sm bg-ink px-4 text-[11px] text-bg">Clear filters</a>
+              <a href={clearHref} class="btn btn-secondary mt-4">Clear filters</a>
             </>
           ) : (
             <p class="text-sm">No products here yet.</p>

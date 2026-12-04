@@ -3,7 +3,7 @@
 // replaces a section's whole list in one batch with its activity log.
 
 import { AUDIENCES, type Audience, type Section } from "../constants.ts";
-import type { SectionCardsInput } from "../schema/category.ts";
+import type { RemoveSectionCardInput, SectionCardsInput } from "../schema/category.ts";
 import { logStatement } from "./activityLogs.ts";
 import { type Actor, type Database, isConstraintError, nowIso, parseJson, placeholders } from "./client.ts";
 import type { ProductImage } from "./products.ts";
@@ -148,4 +148,35 @@ export async function setSectionCards(db: Database, input: SectionCardsInput, ac
     throw err;
   }
   return { ok: true, count: input.cards.length };
+}
+
+/**
+ * Remove one card from a section, at once (other cards and their unsaved edits
+ * are left alone). Deletes the row and logs it in one batch. Not on the page = not_found.
+ */
+export async function removeSectionCard(
+  db: Database,
+  input: RemoveSectionCardInput,
+  actor: Actor,
+): Promise<{ ok: true } | { ok: false; error: "not_found" }> {
+  const row = await db
+    .prepare("SELECT image_key FROM section_categories WHERE section = ? AND category_id = ?")
+    .bind(input.section, input.categoryId)
+    .first<{ image_key: string | null }>();
+  if (!row) return { ok: false, error: "not_found" };
+  const at = nowIso();
+  await db.batch([
+    db.prepare("DELETE FROM section_categories WHERE section = ? AND category_id = ?").bind(input.section, input.categoryId),
+    logStatement(
+      db,
+      actor,
+      {
+        action: "section.cards",
+        target: `section:${input.section}`,
+        before: { removed: { categoryId: input.categoryId, imageKey: row.image_key } },
+      },
+      at,
+    ),
+  ]);
+  return { ok: true };
 }

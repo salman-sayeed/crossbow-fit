@@ -44,8 +44,7 @@ const quickBuy = p.soldOut
       sizeChartId: p.sizeChartId,
       variants: p.variants,
     });
-const btn =
-  "caps flex h-10 min-w-0 items-center justify-center gap-1.5 rounded-button px-1.5 text-[11px] tracking-[0.06em] whitespace-nowrap transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
+const btn = "btn btn-sm min-w-0";
 ---
 <article
   class="card group flex h-full flex-col p-2.5 has-[[data-card-link]:focus-visible]:outline-2 has-[[data-card-link]:focus-visible]:outline-offset-2 has-[[data-card-link]:focus-visible]:outline-accent sm:p-3"
@@ -106,12 +105,12 @@ const btn =
     <div class="relative z-10 mt-auto grid grid-cols-[1fr_auto] gap-2 pt-3 @min-[12rem]:grid-cols-2">
       {p.soldOut ? (
         <>
-          <button type="button" disabled class={`${btn} cursor-not-allowed bg-line text-muted`}>Sold out</button>
+          <button type="button" disabled class={btn}>Sold out</button>
           <button
             type="button"
             disabled
             aria-label={`Add ${p.name} to bag (sold out)`}
-            class={`${btn} w-10 cursor-not-allowed border border-line text-muted @min-[12rem]:w-auto`}
+            class={`${btn} w-10 @min-[12rem]:w-auto`}
           >
             <Icon name="bag-plus" size={18} class="shrink-0 @min-[12rem]:hidden" />
             <span class="hidden @min-[12rem]:inline">Add to bag</span>
@@ -123,7 +122,7 @@ const btn =
             href={href}
             data-quick-buy="buy"
             aria-label={`Buy now: ${p.name}`}
-            class={`${btn} bg-ink text-bg hover:bg-ink/80`}
+            class={`${btn} btn-primary`}
           >
             <Icon name="bolt" size={15} class="hidden shrink-0 @min-[12rem]:block" />
             Buy now
@@ -132,7 +131,7 @@ const btn =
             href={href}
             data-quick-buy="add"
             aria-label={`Add ${p.name} to bag`}
-            class={`${btn} w-10 border border-ink bg-bg text-ink hover:bg-ink hover:text-bg @min-[12rem]:w-auto`}
+            class={`${btn} btn-secondary w-10 @min-[12rem]:w-auto`}
           >
             <Icon name="bag-plus" size={18} class="shrink-0 @min-[12rem]:hidden" />
             <span class="hidden @min-[12rem]:inline">Add to bag</span>

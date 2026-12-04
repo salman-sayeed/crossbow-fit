@@ -38,10 +38,10 @@ const trackHref = order ? `/track?no=${encodeURIComponent(order.orderNo)}` : "/t
         <p class="mt-2 text-base">Thanks, {order.firstName}! Your order is awaiting confirmation.</p>
       </div>
 
-      <div class="mt-8 rounded-sm border p-5 text-center">
+      <div class="mt-8 rounded-card border p-5 text-center">
         <p class="caps text-[11px] text-muted" id="order-no-label">Order number</p>
         <p class="mt-1 font-heading text-3xl font-bold tracking-[0.08em] tabular-nums select-all" data-order-no>{order.orderNo}</p>
-        <button type="button" class="mt-3 inline-flex h-10 items-center gap-2 rounded-sm border px-4 text-sm hover:border-ink" data-copy hidden>
+        <button type="button" class="mt-3 inline-flex h-10 items-center gap-2 rounded-button border border-field px-4 text-sm hover:border-ink" data-copy hidden>
           <Icon name="copy" size={16} />
           <span data-copy-text>Copy number</span>
         </button>
@@ -79,8 +79,8 @@ const trackHref = order ? `/track?no=${encodeURIComponent(order.orderNo)}` : "/t
       </ol>
 
       <div class="mt-10 grid gap-2">
-        <a href={trackHref} class="caps flex h-12 items-center justify-center rounded-sm bg-ink text-xs text-bg">Track your order</a>
-        <a href="/" class="caps flex h-12 items-center justify-center rounded-sm border border-ink text-xs">Continue shopping</a>
+        <a href={trackHref} class="btn btn-primary">Track your order</a>
+        <a href="/" class="btn btn-secondary">Continue shopping</a>
         {waLink && (
           <a href={waLink} target="_blank" rel="noopener" class="mt-2 flex h-11 items-center justify-center gap-2 text-sm underline underline-offset-2">
             <BrandIcon name="whatsapp" /> Questions? Message us on WhatsApp
@@ -97,8 +97,8 @@ const trackHref = order ? `/track?no=${encodeURIComponent(order.orderNo)}` : "/t
           : "We couldn't show this order here. If you placed it, you can still look it up with your order number and phone number."}
       </p>
       <div class="mt-6 flex flex-wrap gap-2">
-        <a href="/track" class="caps flex h-12 items-center rounded-sm bg-ink px-6 text-xs text-bg">Track your order</a>
-        <a href="/" class="caps flex h-12 items-center rounded-sm border border-ink px-6 text-xs">Continue shopping</a>
+        <a href="/track" class="btn btn-primary">Track your order</a>
+        <a href="/" class="btn btn-secondary">Continue shopping</a>
       </div>
     </div>
   )}

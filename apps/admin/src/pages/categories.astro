@@ -95,7 +95,7 @@ const thumb = (key: string) => (key.startsWith("dev/") ? `/media/${key}` : `/med
                 {c.categoryActive && !c.hasProducts && <span class="block text-xs text-accent">No products yet: hidden</span>}
               </span>
               <span data-dirty-dot hidden class="size-2 shrink-0 rounded-full bg-accent" title="Unsaved changes"><span class="sr-only">Unsaved changes</span></span>
-              <button type="button" class="btn btn-sm" data-remove>Remove</button>
+              <button type="button" class="btn btn-sm" data-remove data-name={c.name} aria-label={`Remove ${c.name} card`}>Remove</button>
               <button type="button" class="btn btn-sm" data-collapse-toggle aria-expanded="false" aria-controls={`card-body-${c.categoryId}`}>Edit <span aria-hidden="true">▾</span></button>
             </div>
             <div id={`card-body-${c.categoryId}`} data-collapse-body hidden class="border-t border-line p-3">
@@ -144,7 +144,7 @@ const thumb = (key: string) => (key.startsWith("dev/") ? `/media/${key}` : `/med
 </Base>
 
 <script>
-  import { api, guardUnsaved, reloadWith, report, toast } from "../lib/ui-client.ts";
+  import { api, confirmDialog, guardUnsaved, reloadWith, report, toast } from "../lib/ui-client.ts";
   import { uploaderValue } from "../lib/image-uploader.ts";
   import { initCollapsible } from "../lib/collapsible.ts";
   document.querySelectorAll<HTMLElement>("[data-collapse-group]").forEach(initCollapsible);
@@ -261,14 +261,29 @@ const thumb = (key: string) => (key.startsWith("dev/") ? `/media/${key}` : `/med
       if (report(await api(`/api/sections/${section}/cards`, { cards }))) { dirty = false; reloadWith(msg); }
     };
     ol.addEventListener("input", () => (dirty = true));
-    ol.addEventListener("click", (e) => {
+    ol.addEventListener("click", async (e) => {
       const btn = (e.target as Element).closest<HTMLButtonElement>("button[data-move], button[data-remove]");
       const li = btn?.closest<HTMLElement>("[data-card]");
       if (!btn || !li) return;
       if (btn.hasAttribute("data-remove")) {
+        // Saved at once (it used to wait for "Save cards", so a reload brought it back).
+        // Only this card is removed: unsaved edits on the other cards stay.
+        const name = btn.dataset.name ?? "this card";
+        if (!(await confirmDialog(`Remove the ${name} card from this page?`, "Remove"))) return;
+        btn.disabled = true;
+        const r = await api(`/api/sections/${section}/cards`, { categoryId: Number(li.dataset.categoryId) }, "DELETE");
+        if (!r.ok) { btn.disabled = false; toast(r.message, "error"); return; }
         li.remove();
-        dirty = true;
-        toast("Removed. Save cards to keep the change.");
+        // It can be added back from the select.
+        const sel = cardsBox.querySelector<HTMLElement & { disabled: boolean }>("[data-add-select]");
+        const opt = document.createElement("option");
+        opt.value = li.dataset.categoryId!;
+        opt.textContent = name;
+        sel?.appendChild(opt);
+        if (sel) sel.disabled = false;
+        const add = cardsBox.querySelector<HTMLButtonElement>("[data-add]");
+        if (add) add.disabled = false;
+        toast(`${name} removed.`);
         return;
       }
       const other = btn.dataset.move === "-1" ? li.previousElementSibling : li.nextElementSibling?.nextElementSibling ?? null;

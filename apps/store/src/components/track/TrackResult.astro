@@ -66,7 +66,7 @@ const lateStage = ["packed", "shipped", "delivered"].includes(order.status);
 const helpHref = whatsapp ? `${whatsapp}?text=${encodeURIComponent(`Hi, I need help with order ${order.orderNo}`)}` : "/contact";
 const helpExternal = !!whatsapp;
 const recent = JSON.stringify({ orderNo: order.orderNo, phoneLast3: order.customer.phoneMasked.slice(-3) });
-const box = "rounded-sm border p-4 md:p-5";
+const box = "rounded-card border p-4 md:p-5";
 const h2 = "caps text-xs font-semibold";
 ---
 <article class="mx-auto mt-6 max-w-3xl" aria-labelledby="track-result-title" data-track-result={recent}>
@@ -171,7 +171,7 @@ const h2 = "caps text-xs font-semibold";
   </div>
 
   <!-- 4. Order details: closed on mobile, track.ts opens it from md -->
-  <details class="group mt-4 rounded-sm border" data-track-details>
+  <details class="group mt-4 rounded-card border" data-track-details>
     <summary class="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-4 md:px-5 [&::-webkit-details-marker]:hidden">
       <span class={h2}>Order details <span class="text-muted">({order.items.reduce((n, i) => n + i.qty, 0)})</span></span>
       <span class="flex items-center gap-2 text-sm">
@@ -219,7 +219,7 @@ const h2 = "caps text-xs font-semibold";
   <!-- 6. Cancellation -->
   {(canCancel || pending) && (
     <section class="mt-6" aria-label="Cancellation" data-cancel-section>
-      <div class="rounded-sm border p-4 text-sm focus:outline-none" role="status" tabindex="-1" data-cancel-pending hidden={!pending}>
+      <div class="rounded-card border p-4 text-sm focus:outline-none" role="status" tabindex="-1" data-cancel-pending hidden={!pending}>
         Cancellation requested. Our team will contact you soon.
       </div>
       {canCancel && (
@@ -237,7 +237,7 @@ const h2 = "caps text-xs font-semibold";
   <!-- 7. Help -->
   <div class="mt-8 flex flex-col gap-3 border-t pt-6 sm:flex-row sm:items-center sm:justify-between">
     <p class="text-sm">Need help with this order?</p>
-    <a href={helpHref} target={helpExternal ? "_blank" : undefined} rel={helpExternal ? "noopener" : undefined} class="caps flex h-12 items-center justify-center gap-2 rounded-sm border border-ink px-5 text-xs">
+    <a href={helpHref} target={helpExternal ? "_blank" : undefined} rel={helpExternal ? "noopener" : undefined} class="btn btn-secondary">
       {helpExternal && <BrandIcon name="whatsapp" />} {helpExternal ? "Message us on WhatsApp" : "Contact us"}
     </a>
   </div>
@@ -254,7 +254,7 @@ const h2 = "caps text-xs font-semibold";
         </div>
         <p class="mt-2 text-sm text-muted">This sends a request to our team. We'll call you before cancelling.</p>
         <label for="cancel-reason" class="mt-5 mb-1.5 block text-sm font-medium">Reason <span class="font-normal text-muted">(optional)</span></label>
-        <select id="cancel-reason" name="reason" autofocus class="block h-12 w-full rounded-sm border bg-bg px-3 text-base">
+        <select id="cancel-reason" name="reason" autofocus class="field">
           <option value="">Choose a reason</option>
           <option value="mistake">Ordered by mistake</option>
           <option value="wrong_item">Wrong size or item</option>
@@ -263,10 +263,10 @@ const h2 = "caps text-xs font-semibold";
           <option value="other">Other</option>
         </select>
         <label for="cancel-note" class="mt-4 mb-1.5 block text-sm font-medium">Note <span class="font-normal text-muted">(optional)</span></label>
-        <textarea id="cancel-note" name="note" rows="3" maxlength="300" class="block w-full rounded-sm border bg-bg px-3 py-2 text-base"></textarea>
+        <textarea id="cancel-note" name="note" rows="3" maxlength="300" class="field field-area"></textarea>
         <div class="mt-4" data-cancel-turnstile></div>
-        <p class="mt-4 rounded-sm border-2 border-ink p-3 text-sm" role="alert" data-cancel-error hidden></p>
-        <button type="submit" class="caps mt-5 flex h-12 w-full items-center justify-center rounded-sm bg-ink text-xs text-bg aria-busy:cursor-wait aria-busy:opacity-80" data-cancel-submit>
+        <p class="mt-4 rounded-button border-2 border-ink p-3 text-sm" role="alert" data-cancel-error hidden></p>
+        <button type="submit" class="btn btn-primary mt-5 w-full aria-busy:cursor-wait aria-busy:opacity-80" data-cancel-submit>
           Send request
         </button>
       </form>

@@ -92,7 +92,7 @@ function init(root: HTMLElement) {
       const li = document.createElement("li");
       const b = document.createElement("button");
       b.type = "button";
-      b.className = "flex h-10 items-center gap-1.5 rounded-sm border px-3 text-sm tabular-nums hover:border-ink";
+      b.className = "flex h-10 items-center gap-1.5 rounded-button border px-3 text-sm tabular-nums hover:border-ink";
       b.textContent = o.orderNo;
       const hint = document.createElement("span");
       hint.className = "text-xs text-muted";

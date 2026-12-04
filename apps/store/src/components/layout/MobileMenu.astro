@@ -48,7 +48,7 @@ const actions = [
           {actions.map((a) => (
             <a
               href={a.href}
-              class="flex min-h-11 items-center justify-center gap-2 rounded-sm border px-4 text-sm font-medium"
+              class="flex min-h-11 items-center justify-center gap-2 rounded-button border px-4 text-sm font-medium"
               {...(a.external ? { target: "_blank", rel: "noopener" } : {})}
             >
               {a.brand ? <BrandIcon name={a.brand} /> : <Icon name={a.icon!} size={18} />}

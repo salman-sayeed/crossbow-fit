@@ -29,7 +29,7 @@ const hide = (i: number) => (i >= 9 ? "max-xl:hidden" : i === 8 ? "max-md:hidden
       ))}
     </ul>
     <div class="mt-8 flex justify-center md:mt-10">
-      <a href={viewAllHref} class="caps inline-flex h-11 items-center gap-2 rounded-button bg-ink px-7 text-xs text-bg transition-colors hover:bg-ink/85">
+      <a href={viewAllHref} class="btn btn-secondary">
         View all <span class="sr-only">{title.toLowerCase()}</span><span aria-hidden="true">→</span>
       </a>
     </div>

@@ -44,6 +44,10 @@ export const sectionCardsInput = z
   });
 export type SectionCardsInput = z.infer<typeof sectionCardsInput>;
 
+/** Remove one landing card (the Remove button saves at once). */
+export const removeSectionCardInput = z.object({ section: z.enum(SECTIONS), categoryId: id });
+export type RemoveSectionCardInput = z.infer<typeof removeSectionCardInput>;
+
 /** All categories in display order (sort_order = position). */
 export const categoryOrderInput = z.object({ ids: z.array(id).min(1).max(500) });
 export type CategoryOrderInput = z.infer<typeof categoryOrderInput>;

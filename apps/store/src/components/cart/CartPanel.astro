@@ -37,7 +37,7 @@ const Heading = drawer ? "h2" : "h1";
   <div class="flex flex-1 flex-col items-center justify-center gap-5 px-4 py-16 text-center" data-cart-empty hidden>
     <Icon name="bag" size={40} class="text-muted" />
     <p class="text-base">Your bag is empty</p>
-    <a href="/" class="caps flex h-12 min-w-48 items-center justify-center rounded-sm bg-ink px-6 text-xs text-bg">Start shopping</a>
+    <a href="/" class="btn btn-secondary min-w-48">Start shopping</a>
   </div>
 
   <ul class:list={["divide-y px-4", drawer && "flex-1 overflow-y-auto overscroll-contain"]} data-cart-lines aria-labelledby={`${id}-title`}></ul>
@@ -51,13 +51,13 @@ const Heading = drawer ? "h2" : "h1";
     <p class="mt-3 text-xs font-medium" data-cart-blocked hidden>Remove sold-out items to continue.</p>
     <a
       href="/checkout"
-      class="caps mt-3 flex h-12 w-full items-center justify-center rounded-sm bg-ink text-xs text-bg aria-disabled:cursor-not-allowed aria-disabled:bg-line aria-disabled:text-muted"
+      class="btn btn-primary mt-3 w-full"
       data-cart-checkout
     >Checkout</a>
     {drawer ? (
-      <button type="button" class="mt-2 h-11 w-full text-sm underline underline-offset-2" data-cart-close>Continue shopping</button>
+      <button type="button" class="btn btn-secondary mt-2 w-full" data-cart-close>Continue shopping</button>
     ) : (
-      <a href="/" class="mt-2 flex h-11 w-full items-center justify-center text-sm underline underline-offset-2">Continue shopping</a>
+      <a href="/" class="btn btn-secondary mt-2 w-full">Continue shopping</a>
     )}
   </div>
 
@@ -77,7 +77,7 @@ const Heading = drawer ? "h2" : "h1";
         <p class="text-sm leading-5 tabular-nums" data-price></p>
         <p class="mt-2 border-l-2 border-ink pl-2 text-xs leading-4 font-medium" data-notice hidden></p>
         <div class="mt-2 flex items-center justify-between gap-2" data-qty-row>
-          <div class="inline-flex items-center rounded-sm border" role="group" data-qty-group>
+          <div class="inline-flex items-center rounded-button border border-field" role="group" data-qty-group>
             <button type="button" class="flex size-9 items-center justify-center text-lg disabled:text-line" data-act="dec">−</button>
             <output class="w-8 text-center text-sm tabular-nums" data-qty></output>
             <button type="button" class="flex size-9 items-center justify-center text-lg disabled:text-line" data-act="inc">+</button>
