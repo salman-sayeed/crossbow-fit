@@ -57,7 +57,7 @@ const ticks = n <= 1 ? [0] : [0, Math.floor((n - 1) / 2), n - 1];
       <div class="panel p-4">
         <p class="text-xs text-muted">{label}</p>
         <p class="mt-1 text-xl font-semibold tabular-nums">{value}</p>
-        <p class="mt-1 text-[11px] text-muted">{hint}</p>
+        <p class="mt-1 text-2xs text-muted">{hint}</p>
       </div>
     ))}
   </div>
@@ -78,7 +78,7 @@ const ticks = n <= 1 ? [0] : [0, Math.floor((n - 1) / 2), n - 1];
               );
             })}
           </svg>
-          <div class="relative mt-1 h-4 text-[11px] text-muted">
+          <div class="relative mt-1 h-4 text-2xs text-muted">
             {ticks.map((i) => (
               <span class="absolute whitespace-nowrap" style={`left:${((i + 0.5) / n) * 100}%;transform:translateX(${i === 0 ? "-0%" : i === n - 1 ? "-100%" : "-50%"})`}>{dayLabel(r.perDay[i]!.day)}</span>
             ))}

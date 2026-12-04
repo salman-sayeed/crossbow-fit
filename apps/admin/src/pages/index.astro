@@ -30,9 +30,9 @@ const cards = dash
     <>
       <div class="mb-6 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
         {cards.map((c) => (
-          <a href={c.href} class="panel block p-4 hover:border-ink">
-            <p class="text-xs text-muted">{c.label}</p>
-            <p class:list={["mt-1 text-2xl font-semibold tabular-nums", c.hot && "text-accent"]}>{c.value}</p>
+          <a href={c.href} class="panel block p-4 hover:border-ink xl:p-5">
+            <p class="text-sm text-muted">{c.label}</p>
+            <p class:list={["mt-1 text-2xl font-semibold tabular-nums xl:text-3xl", c.hot && "text-accent"]}>{c.value}</p>
             {c.sub && <p class="text-xs text-muted tabular-nums">{c.sub} total</p>}
           </a>
         ))}

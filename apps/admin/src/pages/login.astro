@@ -1,5 +1,6 @@
 ---
-// Plain HTML form, no JavaScript.
+// Login. Works as a plain HTML form; the only script is the show/hide password toggle.
+import "../styles/global.css";
 import { login, safeNext } from "../lib/login.ts";
 import { setSessionCookie } from "../lib/auth.ts";
 
@@ -19,24 +20,92 @@ if (Astro.request.method === "POST") {
   Astro.response.status = result.error === "rate_limited" ? 429 : 401;
   message = result.error === "rate_limited" ? "Too many attempts. Wait a minute and try again." : "Wrong email or password.";
 }
+const year = new Date().getFullYear();
 ---
 <!doctype html>
 <html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
     <title>Log in · Crossbow Fit Admin</title>
+    <link rel="icon" type="image/png" href="/brand/badge-square-96.png" />
   </head>
-  <body>
-    <main style="padding:1rem">
-      <h1>Crossbow Fit Admin</h1>
-      <p>Login placeholder. Design comes later.</p>
-      <form method="post">
-        <p><label>Email <input name="email" type="email" value={email} required autocomplete="username" /></label></p>
-        <p><label>Password <input name="password" type="password" required autocomplete="current-password" /></label></p>
-        {message && <p role="alert">{message}</p>}
-        <button type="submit">Log in</button>
-      </form>
-    </main>
+  <body class="min-h-dvh bg-canvas">
+    <div class="grid min-h-dvh lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+      <!-- Brand side (desktop) -->
+      <aside class="relative hidden flex-col justify-between overflow-hidden bg-side p-12 text-side-text lg:flex xl:p-16">
+        <div class="flex items-center gap-4">
+          <img src="/brand/badge-light-120.webp" alt="" width="56" height="56" class="size-14 object-contain" />
+          <span class="caps text-lg font-bold">Crossbow Fit</span>
+        </div>
+        <div class="relative z-10 max-w-md">
+          <p class="caps mb-4 text-xs font-semibold text-accent">Admin dashboard</p>
+          <h1 class="font-heading text-4xl leading-tight font-bold xl:text-5xl">Orders, products and customers in one place.</h1>
+          <p class="mt-5 text-base text-side-muted">Confirm orders, verify payments, keep stock right and see how the store is doing.</p>
+        </div>
+        <p class="relative z-10 text-sm text-side-muted">© {year} Crossbow Fit · Staff only</p>
+        <img src="/brand/badge-light-240.webp" alt="" aria-hidden="true" width="240" height="240"
+          class="pointer-events-none absolute -right-24 -bottom-24 size-[28rem] object-contain opacity-[0.06]" />
+      </aside>
+
+      <!-- Form side -->
+      <main class="flex items-center justify-center px-5 py-12 sm:px-8">
+        <div class="w-full max-w-[26rem]">
+          <div class="mb-8 flex flex-col items-center text-center lg:hidden">
+            <img src="/brand/badge-square-96.webp" alt="" width="72" height="72" class="mb-3 size-18 object-contain" />
+            <span class="caps text-lg font-bold">Crossbow Fit</span>
+            <span class="caps mt-1 text-2xs text-muted">Admin dashboard</span>
+          </div>
+
+          <div class="panel p-7 sm:p-9">
+            <h2 class="font-heading text-2xl font-bold">Welcome back</h2>
+            <p class="mt-1 mb-7 text-[15px] text-muted">Log in with your staff account.</p>
+
+            {message && (
+              <p role="alert" class="mb-5 flex items-start gap-2 rounded-md border border-accent/30 bg-accent/5 px-3.5 py-2.5 text-sm text-accent">
+                <svg viewBox="0 0 24 24" class="mt-0.5 size-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="M12 8v4M12 16h.01" /></svg>
+                {message}
+              </p>
+            )}
+
+            <form method="post" class="flex flex-col gap-5">
+              <div>
+                <label class="mb-1.5 block text-sm font-medium" for="email">Email</label>
+                <input id="email" name="email" type="email" value={email} required autocomplete="username" autofocus={!email}
+                  class="input h-11 px-3.5 text-[15px]" placeholder="you@crossbowfit.com" />
+              </div>
+              <div>
+                <label class="mb-1.5 block text-sm font-medium" for="password">Password</label>
+                <div class="relative">
+                  <input id="password" name="password" type="password" required autocomplete="current-password" autofocus={!!email}
+                    class="input h-11 pr-16 pl-3.5 text-[15px]" />
+                  <button type="button" id="pw-toggle" hidden aria-controls="password" aria-pressed="false"
+                    class="absolute inset-y-0 right-0 px-3.5 text-xs font-semibold text-muted hover:text-ink">Show</button>
+                </div>
+              </div>
+              <button type="submit" class="btn btn-primary mt-1 h-11 w-full text-[15px]">Log in</button>
+            </form>
+          </div>
+
+          <p class="mt-6 text-center text-sm text-muted">Forgot your password? Ask an admin to reset it.</p>
+        </div>
+      </main>
+    </div>
+
+    <script>
+      const input = document.getElementById("password") as HTMLInputElement | null;
+      const toggle = document.getElementById("pw-toggle");
+      if (input && toggle) {
+        toggle.hidden = false;
+        toggle.addEventListener("click", () => {
+          const show = input.type === "password";
+          input.type = show ? "text" : "password";
+          toggle.textContent = show ? "Hide" : "Show";
+          toggle.setAttribute("aria-pressed", String(show));
+          input.focus();
+        });
+      }
+    </script>
   </body>
 </html>
