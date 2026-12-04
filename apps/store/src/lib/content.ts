@@ -94,5 +94,26 @@ export async function loadContentPage(id: ContentPageId): Promise<ContentPage | 
   return page;
 }
 
+/**
+ * The first `n` FAQ questions with their answer as HTML (/contact "Quick answers").
+ * Reads "### Question" items, or, when the file uses "**Question?**" paragraphs
+ * followed by the answer, those.
+ */
+export function faqPreview(page: ContentPage | null, n: number): { question: string; answerHtml: string }[] {
+  if (!page) return [];
+  if (page.faq.length) return page.faq.slice(0, n).map((q) => ({ question: q.question, answerHtml: escapeHtml(q.answer) }));
+  const out: { question: string; answerHtml: string }[] = [];
+  for (const m of page.html.matchAll(/<p>\s*<strong>([\s\S]*?)<\/strong>\s*(?:<br\s*\/?>)?([\s\S]*?)<\/p>/g)) {
+    const question = plain(m[1]!);
+    const answerHtml = m[2]!.trim();
+    if (!question.endsWith("?") || !answerHtml) continue;
+    out.push({ question, answerHtml });
+    if (out.length === n) break;
+  }
+  return out;
+}
+
+const escapeHtml = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
 /** JSON for a <script type="application/ld+json"> (no "</script>" can break out). */
 export const ldJson = (data: unknown) => JSON.stringify(data).replace(/</g, "\\u003c");

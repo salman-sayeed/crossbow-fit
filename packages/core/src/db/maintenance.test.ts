@@ -26,7 +26,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   // activity_logs are append-only (trigger): tests count their own rows by action instead.
-  await db.batch([db.prepare("DELETE FROM sessions"), db.prepare("DELETE FROM phone_checks")]);
+  await db.batch([db.prepare("DELETE FROM sessions"), db.prepare("DELETE FROM phone_checks"), db.prepare("DELETE FROM contact_messages")]);
 });
 
 const count = async (table: string) => (await db.prepare(`SELECT count(*) AS n FROM ${table}`).first<{ n: number }>())!.n;
@@ -84,8 +84,24 @@ describe("cleanupExpired", () => {
     await expect(db.prepare("DELETE FROM activity_logs WHERE action = 'test'").run()).rejects.toThrow(/append-only/);
   });
 
+  it("deletes contact messages done > 30 days ago and any > 90 days old", async () => {
+    const add = (name: string, status: string, created: string, doneAt: string | null) =>
+      db
+        .prepare("INSERT INTO contact_messages (name, phone, topic, message, status, created_at, done_at) VALUES (?, '01712345678', 'other', 'hello there', ?, ?, ?)")
+        .bind(name, status, created, doneAt);
+    await db.batch([
+      add("old-new", "new", ago(91 * DAY), null),
+      add("recent-new", "new", ago(89 * DAY), null),
+      add("done-long-ago", "done", ago(60 * DAY), ago(31 * DAY)),
+      add("done-recently", "done", ago(60 * DAY), ago(29 * DAY)),
+    ]);
+    expect(await cleanupExpired(db, NOW)).toMatchObject({ contactMessages: 2 });
+    const { results } = await db.prepare("SELECT name FROM contact_messages ORDER BY name").all<{ name: string }>();
+    expect(results.map((r) => r.name)).toEqual(["done-recently", "recent-new"]);
+  });
+
   it("returns zeros when there is nothing to delete", async () => {
-    expect(await cleanupExpired(db, NOW)).toEqual({ sessions: 0, phoneChecks: 0, activityLogs: 0, more: false });
+    expect(await cleanupExpired(db, NOW)).toEqual({ sessions: 0, phoneChecks: 0, activityLogs: 0, contactMessages: 0, more: false });
   });
 
   it(

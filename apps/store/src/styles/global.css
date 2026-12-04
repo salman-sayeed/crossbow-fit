@@ -29,6 +29,8 @@
   /* Floating contact button (Layout → ContactFab) only. */
   --color-whatsapp: #25d366;
   --color-messenger: #0866ff;
+  /* "Open now" badge on /contact. */
+  --color-success: #157f3b;
 
   --font-heading: "Montserrat", ui-sans-serif, system-ui, sans-serif;
   --font-body: "Inter", ui-sans-serif, system-ui, sans-serif;
@@ -154,6 +156,20 @@
     cursor: not-allowed;
     opacity: 0.45;
     translate: none;
+  }
+}
+/* Secondary button on a dark band (/about closing): white outline, white text. */
+@utility btn-on-dark {
+  border-color: #fff;
+  background-color: transparent;
+  color: #fff;
+  @media (hover: hover) {
+    &:hover:not(:disabled, [aria-disabled="true"]) {
+      background-color: rgb(255 255 255 / 0.1);
+    }
+  }
+  &:focus-visible {
+    outline-color: #fff;
   }
 }
 /* Compact size for the two buttons inside a product card. */

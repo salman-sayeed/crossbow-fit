@@ -47,3 +47,4 @@ export { validateCart, type ValidatedCartLine } from "./cart.ts";
 export { validateCoupon, validateCouponForCart, type CouponCheck, type CouponRejection } from "./coupons.ts";
 export { getSitemapEntries, type SitemapEntries } from "./sitemap.ts";
 export { getSettings, getPublicSettings, type PublicSettings } from "./settings.ts";
+export { createContactMessage, type NewContactMessage } from "./contactMessages.ts";

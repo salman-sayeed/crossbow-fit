@@ -152,3 +152,10 @@ export {
   PRODUCT_EXPORT_COLUMNS,
   type ExportCursor,
 } from "./exports.ts";
+export {
+  listContactMessages,
+  countNewContactMessages,
+  setContactMessageStatus,
+  type ContactMessage,
+  type ListContactMessagesOptions,
+} from "./contactMessages.ts";
