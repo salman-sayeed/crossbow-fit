@@ -8,6 +8,9 @@ export interface Category {
   slug: string;
   sortOrder: number;
   active: boolean;
+  /** Home page "Shop by category" row. */
+  showOnHome: boolean;
+  homeSortOrder: number;
 }
 
 interface CategoryRow {
@@ -16,7 +19,11 @@ interface CategoryRow {
   slug: string;
   sort_order: number;
   active: number;
+  show_on_home: number;
+  home_sort_order: number;
 }
+
+const COLUMNS = "id, name, slug, sort_order, active, show_on_home, home_sort_order";
 
 const toCategory = (r: CategoryRow): Category => ({
   id: r.id,
@@ -24,6 +31,8 @@ const toCategory = (r: CategoryRow): Category => ({
   slug: r.slug,
   sortOrder: r.sort_order,
   active: r.active === 1,
+  showOnHome: r.show_on_home === 1,
+  homeSortOrder: r.home_sort_order,
 });
 
 /** Categories in display order. The store passes activeOnly (the default). */
@@ -31,7 +40,7 @@ export async function listCategories(db: Database, opts: { activeOnly?: boolean 
   const activeOnly = opts.activeOnly ?? true;
   const { results } = await db
     .prepare(
-      `SELECT id, name, slug, sort_order, active FROM categories
+      `SELECT ${COLUMNS} FROM categories
        ${activeOnly ? "WHERE active = 1" : ""}
        ORDER BY sort_order, name`,
     )
@@ -47,7 +56,7 @@ export type UpsertCategoryResult = { ok: true; category: Category } | { ok: fals
 export async function upsertCategory(db: Database, input: CategoryInput, actor: Actor): Promise<UpsertCategoryResult> {
   const at = nowIso();
   const before = input.id
-    ? await db.prepare("SELECT id, name, slug, sort_order, active FROM categories WHERE id = ?").bind(input.id).first<CategoryRow>()
+    ? await db.prepare(`SELECT ${COLUMNS} FROM categories WHERE id = ?`).bind(input.id).first<CategoryRow>()
     : null;
   if (input.id && !before) return { ok: false, error: "not_found" };
 
@@ -75,7 +84,7 @@ export async function upsertCategory(db: Database, input: CategoryInput, actor: 
   }
 
   const row = await db
-    .prepare("SELECT id, name, slug, sort_order, active FROM categories WHERE slug = ?")
+    .prepare(`SELECT ${COLUMNS} FROM categories WHERE slug = ?`)
     .bind(input.slug)
     .first<CategoryRow>();
   return { ok: true, category: toCategory(row!) };

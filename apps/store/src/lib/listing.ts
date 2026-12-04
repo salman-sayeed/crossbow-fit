@@ -10,24 +10,30 @@ import { type ListingCategory, type ProductListing, listProducts } from "@crossb
 import { type ListingQuery, parseListingQuery } from "@crossbow/core/schema";
 
 export interface ListingSection {
-  id: Section;
+  /** "shop" = every section (/shop). */
+  id: Section | "shop";
   /** "/men" (the landing page) */
   basePath: string;
   /** "Men" */
   label: string;
-  /** Unset for accessories: it's a set of categories, not an audience. */
+  /** Heading and sidebar link of the full listing: "All men". */
+  allLabel: string;
+  /** Unset for accessories and shop: not an audience. */
   audience?: Audience;
 }
 
-export const SECTION_CONFIG: Record<Section, ListingSection> = {
-  men: { id: "men", basePath: "/men", label: "Men", audience: "men" },
-  women: { id: "women", basePath: "/women", label: "Women", audience: "women" },
-  unisex: { id: "unisex", basePath: "/unisex", label: "Unisex", audience: "unisex" },
-  accessories: { id: "accessories", basePath: "/accessories", label: "Accessories" },
+export const SECTION_CONFIG: Record<Section, ListingSection & { id: Section }> = {
+  men: { id: "men", basePath: "/men", label: "Men", allLabel: "All men", audience: "men" },
+  women: { id: "women", basePath: "/women", label: "Women", allLabel: "All women", audience: "women" },
+  unisex: { id: "unisex", basePath: "/unisex", label: "Unisex", allLabel: "All unisex", audience: "unisex" },
+  accessories: { id: "accessories", basePath: "/accessories", label: "Accessories", allLabel: "All accessories" },
 };
 
-/** /men/all */
-export const allPath = (section: ListingSection) => `${section.basePath}/${SECTION_ALL_SLUG}`;
+/** /shop: every active product, /shop/<category> for one category (home page links). */
+export const SHOP_SECTION: ListingSection = { id: "shop", basePath: "/shop", label: "Shop", allLabel: "All products" };
+
+/** /men/all; /shop is itself the full listing. */
+export const allPath = (section: ListingSection) => (section.id === "shop" ? section.basePath : `${section.basePath}/${SECTION_ALL_SLUG}`);
 
 /** Query keys of the listing. A landing page that gets them is an old /men?… link: send it to /men/all. */
 const LISTING_KEYS = ["min", "max", "stock", "sort", "page"];
@@ -67,7 +73,7 @@ export async function loadListing(db: D1Database, url: URL, section: ListingSect
   const wantsAll = categorySlug === SECTION_ALL_SLUG;
   const listing = await listProducts(db, {
     audience: section.audience,
-    onlySection: section.audience ? undefined : section.id,
+    onlySection: section.id === "accessories" ? section.id : undefined,
     categorySlug: wantsAll ? undefined : categorySlug,
     minPrice: query.min,
     maxPrice: query.max,
@@ -93,7 +99,7 @@ export async function loadListing(db: D1Database, url: URL, section: ListingSect
   // Category links keep sort and availability; price and page start over (other range).
   const linkTo = (p: string) => buildHref(p, { min: undefined, max: undefined, stock: query.stock, sort: query.sort, page: 1 });
   const categoryLinks = [
-    { label: `All ${section.label.toLowerCase()}`, href: linkTo(allPath(section)), current: !category },
+    { label: section.allLabel, href: linkTo(allPath(section)), current: !category },
     ...categories.map((c) => ({
       label: c.name,
       href: linkTo(`${section.basePath}/${c.slug}`),

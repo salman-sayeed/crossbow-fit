@@ -1,13 +1,58 @@
 ---
+// Home page: hero (carousel + side image), "Shop by category", "New arrivals",
+// "Best selling". Everything comes from one getHomePage batch.
 import { env } from "cloudflare:workers";
-import { listActiveProducts } from "@crossbow/core/db/store";
+import { getHomePage } from "@crossbow/core/db/store";
+import QuickBuy from "../components/QuickBuy.astro";
+import SizeChartModal from "../components/SizeChartModal.astro";
+import CategoryRow from "../components/home/CategoryRow.astro";
+import Hero from "../components/home/Hero.astro";
+import HomeProducts from "../components/home/HomeProducts.astro";
 import Layout from "../layouts/Layout.astro";
-import ProductList from "../components/ProductList.astro";
-const featured = await listActiveProducts(env.DB, { featured: true, limit: 12 });
+import { telHref } from "../lib/contact.ts";
+import { requestSettings } from "../lib/settings.ts";
+
+const [home, settings] = await Promise.all([getHomePage(env.DB), requestSettings(Astro.request)]);
+const site = new URL("/", Astro.url).href;
+const { contact, socials } = settings;
+const organization = {
+  "@context": "https://schema.org",
+  "@type": "Organization",
+  name: "Crossbow Fit",
+  url: site,
+  logo: new URL("/icon-512.png", site).href,
+  description: "Retro-inspired clothing, made in Bangladesh.",
+  ...(contact.email ? { email: contact.email } : {}),
+  ...(contact.address ? { address: { "@type": "PostalAddress", streetAddress: contact.address, addressCountry: "BD" } } : {}),
+  ...(contact.phone
+    ? { contactPoint: { "@type": "ContactPoint", telephone: telHref(contact.phone).slice(4), contactType: "customer service", areaServed: "BD" } }
+    : {}),
+  sameAs: [socials.facebook, socials.instagram, socials.tiktok].filter(Boolean),
+};
+const ld = JSON.stringify(organization).replace(/</g, "\\u003c");
 ---
-<Layout>
-  <h1 class="text-xl font-bold">Crossbow Fit</h1>
-  <p>Home page placeholder. Design comes later.</p>
-  <h2>Featured</h2>
-  <ProductList products={featured} />
+<Layout
+  fullTitle="Crossbow Fit | Retro-inspired clothing, made in Bangladesh"
+  description="Retro-inspired T-shirts, shirts, hoodies and more, made in Bangladesh. Shop men, women and unisex. Cash on delivery all over Bangladesh."
+>
+  <h1 class="sr-only">Crossbow Fit: retro-inspired clothing, made in Bangladesh</h1>
+  <Hero slides={home.slides} side={home.heroSide} interval={home.heroInterval} />
+  <CategoryRow categories={home.categories} />
+  <HomeProducts
+    id="home-new"
+    title="New arrivals"
+    subtitle="Fresh from the latest drop."
+    products={home.newArrivals}
+    viewAllHref="/shop?sort=newest"
+  />
+  <HomeProducts
+    id="home-best"
+    title="Best selling"
+    subtitle="What everyone's wearing right now."
+    products={home.bestSelling}
+    viewAllHref="/shop?sort=popular"
+  />
+  <QuickBuy />
+  <SizeChartModal />
+  <script type="application/ld+json" set:html={ld} />
 </Layout>

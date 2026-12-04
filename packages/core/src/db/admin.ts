@@ -17,6 +17,18 @@ export {
 export { listSectionCards, setSectionCards, type AdminSectionCard, type SetSectionCardsResult } from "./sections.ts";
 export { upsertCategory, type UpsertCategoryResult } from "./categories.ts";
 export {
+  listHeroSlides,
+  createHeroSlide,
+  updateHeroSlide,
+  deleteHeroSlide,
+  reorderHeroSlides,
+  setHomeCategories,
+  type AdminHeroSlide,
+  type HeroSlideWriteResult,
+  type ReorderHeroResult,
+  type SetHomeCategoriesResult,
+} from "./home.ts";
+export {
   listOrders,
   getOrder,
   updateOrderStatus,

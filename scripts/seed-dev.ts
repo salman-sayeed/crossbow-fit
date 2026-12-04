@@ -1,6 +1,7 @@
 // Sample data for LOCAL development only: 5 categories, 17 products with
-// variants (two colour-sibling groups), 2 size charts, a settings document, and 4:5 placeholder images
-// (solid tiles with the product name) until R2 upload exists.
+// variants (two colour-sibling groups), 2 size charts, a settings document, 3 home page
+// hero slides + side image, and placeholder images (solid tiles with the product name)
+// until R2 upload exists.
 // Safe to run again (skips what exists; images are only written if missing).
 //
 //   pnpm seed:dev
@@ -14,7 +15,7 @@ import { join } from "node:path";
 import opentype from "opentype.js";
 import sharp from "sharp";
 import { searchTerms } from "../packages/core/src/utils/search.ts";
-import { categoryInput, couponInput, productInput, settingsSchema, sizeChartInput } from "../packages/core/src/schema/index.ts";
+import { categoryInput, couponInput, heroSlideInput, productInput, settingsSchema, sizeChartInput } from "../packages/core/src/schema/index.ts";
 import { ROOT, describe, exec, lit, targetFromArgs } from "./lib/d1.ts";
 
 if (process.argv.includes("--remote")) {
@@ -230,8 +231,41 @@ async function placeholder(slug: string, name: string, tile: string): Promise<nu
   return 4;
 }
 
+/** Home page banner placeholder (one file, no sizes): a tile with a title. */
+async function banner(file: string, w: number, h: number, title: string, tile: string): Promise<number> {
+  const out = join(IMAGES, file);
+  if (existsSync(out)) return 0;
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}">` +
+    `<rect width="${w}" height="${h}" fill="${tile}"/>` +
+    `<path fill="#FFFFFF" fill-opacity="0.92" d="${titlePaths(title, w, Math.round(w / 16), h / 2)}"/></svg>`;
+  await sharp(Buffer.from(svg)).webp({ quality: 80 }).toFile(out);
+  return 1;
+}
+
+// Hero slides: desktop 1800×1000 (the carousel is ~1.8:1 on wide screens), phone 800×1000 (4:5).
+const heroSlides = [
+  { n: 1, title: "New drop", tile: "#2B2B2B", link: "/shop?sort=newest", alt: "New drop: shop the latest arrivals" },
+  { n: 2, title: "Retro essentials", tile: "#8C2F39", link: "/men", alt: "Retro essentials for men" },
+  { n: 3, title: "Cash on delivery", tile: "#3E5C76", link: "/women", alt: "Shop women's clothing, cash on delivery all over Bangladesh" },
+].map((s) => ({
+  ...s,
+  input: heroSlideInput.parse({
+    desktopImageKey: `dev/hero-${s.n}-desktop.webp`,
+    mobileImageKey: `dev/hero-${s.n}-mobile.webp`,
+    link: s.link,
+    alt: s.alt,
+  }),
+}));
+const heroSide = { imageKey: "dev/hero-side.webp", link: "/accessories", alt: "Accessories: caps and bags" };
+
 mkdirSync(IMAGES, { recursive: true });
 let written = 0;
+for (const s of heroSlides) {
+  written += await banner(`hero-${s.n}-desktop.webp`, 1800, 1000, s.title, s.tile);
+  written += await banner(`hero-${s.n}-mobile.webp`, 800, 1000, s.title, s.tile);
+}
+written += await banner("hero-side.webp", 640, 800, "Accessories", "#5B6B47");
 for (const { product: p, tile } of products) {
   written += await placeholder(p.slug, p.name, tile);
   if (p.groupKey) for (const view of EXTRA_VIEWS) written += await placeholder(`${p.slug}-${view}`, `${p.name} ${view}`, tile);
@@ -245,12 +279,15 @@ const settings = settingsSchema.parse({
   announcements: ["Cash on delivery all over Bangladesh"],
   contact: {
     phone: "+880 1895 681526",
+    whatsapp: "+880 1895 681526",
+    messenger: "https://m.me/crossbowfit", // placeholder page name
     email: "getcrossbow@gmail.com",
     address: "West Kafrul, Agargaon, Dhaka 1207",
     mapUrl: "https://maps.app.goo.gl/9oka1ZL5PWhXBoD9A",
   },
   paymentMethods: { cod: true, bkash: true, nagad: true, bank: false, card: false },
   blockedPhones: [],
+  heroSide,
 });
 
 const now = new Date().toISOString();
@@ -319,6 +356,32 @@ statements.push(
    ON CONFLICT (id) DO NOTHING`,
 );
 
+// Home page: an existing local settings row gets the side image if it has none.
+statements.push(
+  `UPDATE settings SET data = json_set(data, '$.heroSide', json(${lit(JSON.stringify(heroSide))}))
+   WHERE id = 1 AND COALESCE(json_extract(data, '$.heroSide.imageKey'), '') = ''`,
+);
+// Floating contact button: WhatsApp and Messenger for an existing local row that has none.
+statements.push(
+  `UPDATE settings SET data = json_set(data, '$.contact.whatsapp', ${lit(settings.contact.whatsapp)}, '$.contact.messenger', ${lit(settings.contact.messenger)})
+   WHERE id = 1 AND COALESCE(json_extract(data, '$.contact.whatsapp'), '') = '' AND COALESCE(json_extract(data, '$.contact.messenger'), '') = ''`,
+);
+// Hero slides (skipped if that image is already used by a slide).
+for (const { input: h } of heroSlides) {
+  statements.push(
+    `INSERT INTO hero_slides (desktop_image_key, mobile_image_key, link, alt, sort_order, active, created_at)
+     SELECT ${lit(h.desktopImageKey)}, ${lit(h.mobileImageKey)}, ${lit(h.link)}, ${lit(h.alt)},
+       (SELECT COALESCE(MAX(sort_order) + 1, 0) FROM hero_slides), 1, ${lit(now)}
+     WHERE NOT EXISTS (SELECT 1 FROM hero_slides WHERE desktop_image_key = ${lit(h.desktopImageKey)})`,
+  );
+}
+// "Shop by category": every seeded category, in category order (only if none is chosen yet).
+statements.push(
+  `UPDATE categories SET show_on_home = 1, home_sort_order = sort_order
+   WHERE slug IN (${categories.map((c) => lit(c.slug)).join(", ")})
+     AND NOT EXISTS (SELECT 1 FROM categories WHERE show_on_home = 1)`,
+);
+
 // Dev coupons: WELCOME10 = 10% off (at most 200), FLAT100 = 100 off from a 1,000 subtotal.
 const coupons = [
   couponInput.parse({ code: "WELCOME10", type: "percent", value: 10, maxDiscount: 200 }),
@@ -336,6 +399,6 @@ for (const c of coupons) {
 exec(target, statements);
 console.log(
   `Seeded ${categories.length} categories, ${sizeCharts.length} size charts, ${products.length} products, ` +
-    `${coupons.length} coupons and default settings ` +
+    `${coupons.length} coupons, ${heroSlides.length} hero slides and default settings ` +
     `(existing rows were left alone). Wrote ${written} placeholder images.`,
 );

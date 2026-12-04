@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { DEFAULT_CURRENCY, DELIVERY_ZONES, type PaymentMethod } from "../constants.ts";
-import { amount, bdPhone, currency } from "./common.ts";
+import { DEFAULT_CURRENCY, DELIVERY_ZONES, HERO_INTERVAL, type PaymentMethod } from "../constants.ts";
+import { amount, bdPhone, currency, imageKey, siteLink } from "./common.ts";
 
 const optionalPhone = z.union([z.literal(""), bdPhone]).default("");
 const optionalUrl = z.union([z.literal(""), z.url({ protocol: /^https?$/ }).max(300)]).default("");
@@ -81,12 +81,31 @@ export const settingsSchema = z.object({
     .max(300)
     .default("Usually delivered in 1–2 days inside Dhaka and 3–5 days outside Dhaka."),
   blockedPhones: z.array(bdPhone).max(5_000).default([]),
+  /** Home page hero: seconds between slides. */
+  heroInterval: z.number().int().min(HERO_INTERVAL.min).max(HERO_INTERVAL.max).default(HERO_INTERVAL.default),
+  /** Home page hero: the image beside the carousel (desktop only). Empty imageKey = none. */
+  heroSide: z
+    .object({
+      imageKey: z.union([z.literal(""), imageKey]).default(""),
+      link: z.union([z.literal(""), siteLink]).default(""),
+      alt: z.string().trim().max(200).default(""),
+    })
+    .superRefine((v, ctx) => {
+      if (!v.imageKey) return;
+      if (!v.link) ctx.addIssue({ code: "custom", path: ["link"], message: "Add a link for the side image" });
+      if (!v.alt) ctx.addIssue({ code: "custom", path: ["alt"], message: "Describe the side image" });
+    })
+    .default({ imageKey: "", link: "", alt: "" }),
 });
 export type Settings = z.infer<typeof settingsSchema>;
 
 /** Admin edit: any subset of top-level fields. */
 export const settingsPatch = settingsSchema.partial();
 export type SettingsPatch = z.infer<typeof settingsPatch>;
+
+/** Admin → Hero page: the two home page settings it edits. */
+export const heroSettingsInput = settingsSchema.pick({ heroInterval: true, heroSide: true }).required();
+export type HeroSettingsInput = z.infer<typeof heroSettingsInput>;
 
 /**
  * Used when no settings row exists yet. The store stays closed until an
