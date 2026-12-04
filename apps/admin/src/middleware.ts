@@ -13,8 +13,11 @@ export const onRequest = defineMiddleware(async (ctx, next) => {
 
   // CSRF: writes must come from our own pages. (Plus sameSite=lax cookies and JSON-only APIs.)
   if (!SAFE_METHODS.has(request.method)) {
+    // In production only ADMIN_ORIGIN may write (not a workers.dev copy). Local dev: same origin is enough.
     const origin = request.headers.get("origin");
-    if (origin !== url.origin) {
+    const local = ["localhost", "127.0.0.1"].includes(url.hostname);
+    const allowed = origin === url.origin && (local || !env.ADMIN_ORIGIN || origin === env.ADMIN_ORIGIN);
+    if (!allowed) {
       return isApi ? error(403, "bad_origin", "Cross-site request blocked.") : new Response("Cross-site request blocked.", { status: 403 });
     }
   }

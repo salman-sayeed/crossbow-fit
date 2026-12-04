@@ -5,8 +5,8 @@ Read [CLAUDE.md](CLAUDE.md) for business rules, schema and permissions.
 
 | Path | What | Local URL |
 | --- | --- | --- |
-| `apps/store` | Public storefront (crossbowfit.com) | http://localhost:4321 |
-| `apps/admin` | Admin dashboard (admin.crossbowfit.com) | http://localhost:4322 |
+| `apps/store` | Public storefront (crossbowfit.studio) | http://localhost:4321 |
+| `apps/admin` | Admin dashboard (sysadmin.crossbowfit.studio) | http://localhost:4322 |
 | `packages/core` | Shared code: db, schemas, permissions, utils | – |
 
 ## Requirements
@@ -165,7 +165,7 @@ Same for admin (`cd apps/admin`, port 4322).
 **On Cloudflare:** do the one-time D1 setup under Deploy, deploy, then:
 
 ```bash
-curl -s https://crossbow-fit-store.<your-subdomain>.workers.dev/api/health
+curl -s https://crossbowfit.studio/api/health
 cd apps/store && pnpm exec wrangler tail    # live logs if it says "down"
 ```
 

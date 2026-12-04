@@ -14,6 +14,9 @@
 // and into apps/store/public/ (browsers look for these at the root):
 //   apple-touch-icon.png (180), icon-512.png      crossbow on white
 //   favicon.svg, favicon-32.png                   "CF" monogram, Montserrat 700
+// and into apps/admin/public/:
+//   favicon.svg, favicon-32.png                   white "CF" on #141414 + red dot
+//   apple-touch-icon.png (180), icon-{192,512}.png  white crossbow on #141414 + red dot
 //
 // sharp and opentype.js are root dev dependencies. They run here in Node only,
 // never in the Workers apps. Re-run after the source PNG changes.
@@ -226,11 +229,10 @@ for (const s of [180, 512]) {
 
 // "CF" monogram. The letters are converted to SVG paths so the favicon doesn't
 // depend on Montserrat being available where it's shown.
-{
+/** "CF" in Montserrat 700 as SVG path data, centred in a size×size box (optionally shifted). */
+function cfPath(size: number, fontSize: number, dx = 0, dy = 0): string {
   const woff = readFileSync(MONTSERRAT_700);
   const font = opentype.parse(woff.buffer.slice(woff.byteOffset, woff.byteOffset + woff.byteLength));
-  const size = 32;
-  const fontSize = 17;
   const text = "CF";
   const tracking = 0.04 * fontSize; // a little air between the letters
   const glyphs = font.stringToGlyphs(text);
@@ -238,13 +240,19 @@ for (const s of [180, 512]) {
   const advance = glyphs.reduce((sum, g) => sum + (g.advanceWidth ?? 0) * scale, 0) + tracking * (glyphs.length - 1);
   // Centre on the cap height, not the em box, so the letters sit in the middle.
   const capHeight = (font.tables.os2?.sCapHeight ?? font.unitsPerEm * 0.7) * scale;
-  let x = (size - advance) / 2;
-  const baseline = (size + capHeight) / 2;
+  let x = (size - advance) / 2 + dx;
+  const baseline = (size + capHeight) / 2 + dy;
   let d = "";
   for (const g of glyphs) {
     d += g.getPath(x, baseline, fontSize).toPathData(2);
     x += (g.advanceWidth ?? 0) * scale + tracking;
   }
+  return d;
+}
+
+{
+  const size = 32;
+  const d = cfPath(size, 17);
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}">` +
     `<rect width="${size}" height="${size}" rx="2" fill="${BG}"/>` +
@@ -256,6 +264,59 @@ for (const s of [180, 512]) {
   const pngFile = join(PUBLIC, "favicon-32.png");
   await sharp(Buffer.from(svg), { density: 72 * 4 }).resize(32, 32).png({ compressionLevel: 9 }).toFile(pngFile);
   note(pngFile);
+}
+
+// 7. Admin icons (apps/admin/public/): white crossbow on footer-bg #141414, rounded,
+// with a small red dot top right, so admin tabs never look like the store's.
+{
+  const ADMIN_PUBLIC = join(ROOT, "apps/admin/public");
+  const DARK = { r: 0x14, g: 0x14, b: 0x14, alpha: 1 };
+  const white = await sharp(crossbow).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  for (let i = 0; i < white.data.length; i += 4) white.data[i] = white.data[i + 1] = white.data[i + 2] = 255;
+  const whiteBow = await sharp(white.data, { raw: { width: white.info.width, height: white.info.height, channels: 4 } }).png().toBuffer();
+
+  /** size px, corner radius, crossbow share of the side, dot diameter. */
+  async function adminIcon(size: number, radius: number, inner: number, dot: number) {
+    const fit = Math.round(size * inner);
+    const bow = await sharp(whiteBow).resize({ width: fit, height: fit, fit: "inside", kernel: "lanczos3" }).png().toBuffer();
+    const frame = Buffer.from(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}">` +
+        `<rect width="${size}" height="${size}" rx="${radius}" fill="#141414"/></svg>`,
+    );
+    const m = Math.round(size * 0.08);
+    const red = Buffer.from(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}">` +
+        `<circle cx="${size - m - dot / 2}" cy="${m + dot / 2}" r="${dot / 2}" fill="#D0002F"/></svg>`,
+    );
+    return sharp({ create: { width: size, height: size, channels: 4, background: clear } })
+      .composite([{ input: frame }, { input: bow, gravity: "centre" }, { input: red }])
+      .png({ compressionLevel: 9 })
+      .toBuffer();
+  }
+
+  // At 32px the crossbow is a few grey lines, so the small favicon is a white "CF"
+  // monogram (vector) with the red dot; the crossbow is kept for the big icons.
+  const cf =
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">` +
+    `<rect width="32" height="32" rx="6" fill="#141414"/>` +
+    `<path fill="#FFFFFF" d="${cfPath(32, 14, -1.5, 1.5)}"/>` +
+    `<circle cx="26" cy="6" r="3.5" fill="#D0002F"/></svg>\n`;
+  const fSvg = join(ADMIN_PUBLIC, "favicon.svg");
+  writeFileSync(fSvg, cf);
+  note(fSvg);
+  const f32 = join(ADMIN_PUBLIC, "favicon-32.png");
+  await sharp(Buffer.from(cf), { density: 72 * 4 }).resize(32, 32).png({ compressionLevel: 9 }).toFile(f32);
+  note(f32);
+  // apple-touch-icon: full square (iOS rounds it), more margin.
+  const touch = await sharp(await adminIcon(180, 0, 0.62, 24)).flatten({ background: DARK }).png({ compressionLevel: 9 }).toBuffer();
+  const fTouch = join(ADMIN_PUBLIC, "apple-touch-icon.png");
+  writeFileSync(fTouch, touch);
+  note(fTouch);
+  for (const s of [192, 512]) {
+    const file = join(ADMIN_PUBLIC, `icon-${s}.png`);
+    writeFileSync(file, await sharp(await adminIcon(s, 0, 0.62, Math.round(s / 7.5))).flatten({ background: DARK }).png({ compressionLevel: 9 }).toBuffer());
+    note(file);
+  }
 }
 
 console.log(`Trimmed badge: ${tmeta.width}×${tmeta.height}px`);

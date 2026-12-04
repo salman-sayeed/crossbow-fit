@@ -50,7 +50,7 @@ const badges = product ? productBadges({ ...product, soldOut }) : { off: 0, stat
 const save = product?.compareAtPrice && product.compareAtPrice > product.price ? product.compareAtPrice - product.price : 0;
 const savePercent = product ? discountPercent(product.price, product.compareAtPrice) : 0;
 const canonicalPath = product ? `/product/${product.slug}` : undefined;
-const pageUrl = canonicalPath ? new URL(canonicalPath, Astro.url).href : "";
+const pageUrl = canonicalPath ? new URL(canonicalPath, Astro.site ?? Astro.url).href : "";
 const wa = whatsappHref(settings.contact.whatsapp);
 const waHref = product && wa ? `${wa}?text=${encodeURIComponent(`Hi, I'm asking about ${product.name} (${pageUrl})`)}` : "";
 const siblings = product && product.siblings.length > 1 ? product.siblings : [];
@@ -64,7 +64,7 @@ function metaDescription(text: string, max = 155): string | undefined {
   const cut = flat.slice(0, max);
   return `${cut.slice(0, cut.lastIndexOf(" ") > 80 ? cut.lastIndexOf(" ") : max).replace(/[\s,.;:–-]+$/, "")}…`;
 }
-const canonicalUrl = canonicalPath ? new URL(canonicalPath, Astro.url).href : "";
+const canonicalUrl = canonicalPath ? new URL(canonicalPath, Astro.site ?? Astro.url).href : "";
 const firstImage = product?.images[0];
 const jsonLd = product
   ? JSON.stringify({
@@ -73,7 +73,7 @@ const jsonLd = product
       name: product.name,
       ...(product.description ? { description: product.description } : {}),
       ...(product.images.length
-        ? { image: product.images.map((img) => new URL(productImageUrl(img.key, 1200), Astro.url).href) }
+        ? { image: product.images.map((img) => new URL(productImageUrl(img.key, 1200), Astro.site ?? Astro.url).href) }
         : {}),
       ...(product.colorName ? { color: product.colorName } : {}),
       category: product.category.name,

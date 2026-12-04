@@ -2,6 +2,7 @@
 // /shop/<category>: one category across every section (home page "Shop by category").
 // /shop/all is the same as /shop.
 import { env } from "cloudflare:workers";
+import { isDeletedCategorySlug } from "@crossbow/core/db/store";
 import { SECTION_ALL_SLUG } from "@crossbow/core/constants";
 import CategoryPage from "../../components/CategoryPage.astro";
 import Layout from "../../layouts/Layout.astro";
@@ -11,6 +12,8 @@ const slug = (Astro.params.category ?? "").toLowerCase();
 if (slug === SECTION_ALL_SLUG) return Astro.redirect(`/shop${Astro.url.search}`, 301);
 const result = /^[a-z0-9-]{1,80}$/.test(slug) ? await loadListing(env.DB, Astro.url, SHOP_SECTION, slug) : null;
 if (result?.kind === "redirect") return Astro.redirect(result.to, 302);
+// A deleted category's old links go to the section page.
+if (result?.kind === "not_found" && (await isDeletedCategorySlug(env.DB, slug))) return Astro.redirect("/shop", 301);
 if (result?.kind !== "ok") Astro.response.status = 404;
 ---
 {result?.kind === "ok" ? (

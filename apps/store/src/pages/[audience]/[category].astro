@@ -2,6 +2,7 @@
 // /men/all, /men/t-shirts, /women/shirts, /accessories/caps, … Static routes
 // (/product/…, /order/…, /api/…) win over this one, so only the four sections land here.
 import { env } from "cloudflare:workers";
+import { isDeletedCategorySlug } from "@crossbow/core/db/store";
 import { SECTIONS, type Section } from "@crossbow/core/constants";
 import CategoryPage from "../../components/CategoryPage.astro";
 import Layout from "../../layouts/Layout.astro";
@@ -12,6 +13,8 @@ const section = (SECTIONS as readonly string[]).includes(id) ? SECTION_CONFIG[id
 const slug = (Astro.params.category ?? "").toLowerCase();
 const result = section && /^[a-z0-9-]{1,80}$/.test(slug) ? await loadListing(env.DB, Astro.url, section, slug) : null;
 if (result?.kind === "redirect") return Astro.redirect(result.to, 302);
+// A deleted category's old links go to the section page.
+if (result?.kind === "not_found" && (await isDeletedCategorySlug(env.DB, slug))) return Astro.redirect(section!.basePath, 301);
 if (result?.kind !== "ok") Astro.response.status = 404;
 ---
 {result?.kind === "ok" ? (

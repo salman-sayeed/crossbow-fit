@@ -15,7 +15,14 @@ export {
   type AttachSizeChartResult,
 } from "./sizeCharts.ts";
 export { listSectionCards, setSectionCards, type AdminSectionCard, type SetSectionCardsResult } from "./sections.ts";
-export { upsertCategory, type UpsertCategoryResult } from "./categories.ts";
+export {
+  upsertCategory,
+  deleteCategory,
+  getCategoryDeleteImpact,
+  type UpsertCategoryResult,
+  type DeleteCategoryResult,
+  type CategoryDeleteImpact,
+} from "./categories.ts";
 export {
   listAdminProducts,
   getAdminProduct,

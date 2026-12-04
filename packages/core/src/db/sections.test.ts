@@ -2,7 +2,7 @@
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { categoryInput, productInput, sectionCardsInput } from "../schema/index.ts";
-import { upsertCategory } from "./categories.ts";
+import { deleteCategory, getCategoryDeleteImpact, isDeletedCategorySlug, upsertCategory } from "./categories.ts";
 import type { Database } from "./client.ts";
 import { createProduct, listProducts } from "./products.ts";
 import { getSectionCards, listSectionCards, setSectionCards } from "./sections.ts";
@@ -112,5 +112,41 @@ describe("section cards", () => {
       expect(cards).toMatch(/SEARCH p USING INDEX products_listing \(status=\? AND audience=\? AND category_id=\?\)/);
       expect(cards).not.toMatch(/^SCAN (p|sc)\b/m);
     }
+  });
+});
+
+describe("delete category", () => {
+  it("needs the name and a target while it has products, then moves, cleans up and logs in one go", async () => {
+    await save("unisex", [{ categoryId: cat.bags!, imageKey: "dev/bag.webp" }, { categoryId: cat.caps! }]);
+    await db.prepare("UPDATE categories SET show_on_home = 1 WHERE id = ?").bind(cat.bags!).run();
+    expect(await getCategoryDeleteImpact(db, cat.bags!)).toMatchObject({
+      products: 1,
+      onHome: true,
+      sectionCards: expect.arrayContaining([{ section: "unisex", imageKey: "dev/bag.webp" }, { section: "accessories", imageKey: null }]),
+    });
+
+    expect(await deleteCategory(db, cat.bags!, { moveTo: null, confirmName: "BAGS" }, me)).toEqual({ ok: false, error: "needs_target" });
+    expect(await deleteCategory(db, cat.bags!, { moveTo: cat.caps!, confirmName: "bags" }, me)).toEqual({ ok: false, error: "name_mismatch" });
+    expect(await deleteCategory(db, cat.bags!, { moveTo: cat.bags!, confirmName: "BAGS" }, me)).toEqual({ ok: false, error: "bad_target" });
+    expect(await deleteCategory(db, cat.bags!, { moveTo: cat.caps!, confirmName: "BAGS" }, me)).toEqual({ ok: true, moved: 1 });
+
+    expect(await getCategoryDeleteImpact(db, cat.bags!)).toBeNull();
+    expect((await listProducts(db, { categorySlug: "caps" })).items.map((p) => p.slug).sort()).toEqual(["bag", "cap"]);
+    expect((await listSectionCards(db, "unisex")).map((c) => c.slug)).toEqual(["caps"]);
+    expect(await isDeletedCategorySlug(db, "bags")).toBe(true);
+    expect(await isDeletedCategorySlug(db, "caps")).toBe(false);
+    const log = await db.prepare("SELECT target, after FROM activity_logs WHERE action = 'category.delete'").first<{ target: string; after: string }>();
+    expect(log).toEqual({ target: "category:bags", after: JSON.stringify({ movedTo: "caps" }) });
+  });
+
+  it("deletes an empty category with a simple confirm; counts and cards use indexes", async () => {
+    const r = await upsertCategory(db, { name: "Empty", slug: "empty", sortOrder: 0, active: true }, me);
+    if (!r.ok) throw new Error("setup");
+    expect(await deleteCategory(db, r.category.id, { moveTo: null, confirmName: "Empty" }, me)).toEqual({ ok: true, moved: 0 });
+
+    const plan = async (sql: string, ...params: (string | number)[]) =>
+      (await db.prepare(`EXPLAIN QUERY PLAN ${sql}`).bind(...params).all<{ detail: string }>()).results.map((x) => x.detail).join("\n");
+    expect(await plan("SELECT COUNT(*) FROM products WHERE category_id = ?", 1)).toMatch(/USING COVERING INDEX products_category/);
+    expect(await plan("SELECT section FROM section_categories WHERE section IN ('men','women','unisex','accessories') AND category_id = ?", 1)).toMatch(/USING PRIMARY KEY/);
   });
 });

@@ -26,7 +26,7 @@ export {
   type RelatedProductsInput,
 } from "./products.ts";
 export { getSizeChart, type SizeChart } from "./sizeCharts.ts";
-export { listCategories, type Category } from "./categories.ts";
+export { listCategories, isDeletedCategorySlug, type Category } from "./categories.ts";
 export { getSectionCards, type SectionCard } from "./sections.ts";
 export { getHomePage, type HomePage, type HeroSlide, type HomeCategory } from "./home.ts";
 export {
@@ -45,4 +45,5 @@ export {
 } from "./orders.ts";
 export { validateCart, type ValidatedCartLine } from "./cart.ts";
 export { validateCoupon, validateCouponForCart, type CouponCheck, type CouponRejection } from "./coupons.ts";
+export { getSitemapEntries, type SitemapEntries } from "./sitemap.ts";
 export { getSettings, getPublicSettings, type PublicSettings } from "./settings.ts";

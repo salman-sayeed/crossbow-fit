@@ -31,9 +31,13 @@
   ],
   // Daily cleanup (src/worker.ts): 21:00 UTC = 03:00 Dhaka.
   // Public store address for the "View store" link and invoices.
+  // ADMIN_ORIGIN: the only origin allowed to send writes in production (CSRF check in middleware.ts).
   "vars": {
-    "STORE_URL": "https://crossbowfit.com",
+    "STORE_URL": "https://crossbowfit.studio",
+    "ADMIN_ORIGIN": "https://sysadmin.crossbowfit.studio",
   },
+  // Custom domain (Cloudflare creates the DNS record and certificate on deploy).
+  "routes": [{ "pattern": "sysadmin.crossbowfit.studio", "custom_domain": true }],
   "triggers": {
     "crons": ["0 21 * * *"],
   },

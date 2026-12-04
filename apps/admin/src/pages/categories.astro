@@ -13,6 +13,8 @@ if (admin instanceof Response) return admin;
 // The list and landing cards need products.edit; the home page row needs settings.edit.
 const canCards = can(admin, "products.edit");
 const canHome = can(admin, "settings.edit");
+// Permanent delete is sysadmin only (data.delete); admins deactivate instead.
+const canDelete = can(admin, "data.delete");
 
 const LABELS: Record<Section, string> = { men: "Men", women: "Women", unisex: "Unisex", accessories: "Accessories" };
 const asked = Astro.url.searchParams.get("section");
@@ -23,6 +25,8 @@ const [cards, categories] = await Promise.all([
 ]);
 const onPage = new Set(cards.map((c) => c.categoryId));
 const addable = categories.filter((c) => !onPage.has(c.id));
+// Small preview for the collapsed rows (dev/ seed keys are static files).
+const thumb = (key: string) => (key.startsWith("dev/") ? `/media/${key}` : `/media/${key.replace(/\.webp$/, "-400.webp")}`);
 ---
 <Base title="Categories">
   <div class="mb-4 flex items-center justify-between"><h1 class="caps text-base font-bold">Categories</h1></div>
@@ -44,6 +48,7 @@ const addable = categories.filter((c) => !onPage.has(c.id));
                     <button type="button" class="btn btn-sm" data-cat-move="-1" disabled={i === 0} aria-label={`Move ${c.name} up`}>↑</button>
                     <button type="button" class="btn btn-sm" data-cat-move="1" disabled={i === categories.length - 1} aria-label={`Move ${c.name} down`}>↓</button>
                     <button type="button" class="btn btn-sm btn-primary" data-cat-save>Save</button>
+                    {canDelete && <button type="button" class="btn btn-sm btn-danger" data-cat-delete data-name={c.name} aria-label={`Delete ${c.name}`}>Delete</button>}
                   </td>
                 </tr>
               ))}
@@ -72,23 +77,36 @@ const addable = categories.filter((c) => !onPage.has(c.id));
         ))}
       </nav>
       <p class="px-4 pt-3 text-xs text-muted">The big category cards on the store's {LABELS[section]} page, top first, up to {MAX_SECTION_CARDS}. No image = the category's newest product photo.</p>
-      <ol class="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4" data-cards>
+      <div class="p-4" data-collapse-group>
+      {cards.length > 1 && <div class="mb-2 flex justify-end"><button type="button" class="link text-sm" data-collapse-all>Expand all</button></div>}
+      <ol class="space-y-2" data-cards>
         {cards.map((c, i) => (
-          <li class="rounded-md border border-line p-3" data-card data-category-id={c.categoryId}>
-            <p class="mb-2 flex items-center gap-2"><strong>{c.name}</strong><span class="text-xs text-muted">/{c.slug}</span></p>
-            {!c.categoryActive && <p class="mb-1 text-xs text-accent">Category inactive: hidden</p>}
-            {c.categoryActive && !c.hasProducts && <p class="mb-1 text-xs text-accent">No products yet: hidden</p>}
-            <ImageUploader id={`card-${c.categoryId}`} scope="categories" owner={c.categoryId} aspect="4:5" altText={false} label="Card image" value={c.imageKey ? [{ key: c.imageKey }] : []} />
-            <div class="mt-2 flex gap-1">
-              <button type="button" class="btn btn-sm" data-move="-1" disabled={i === 0} aria-label={`Move ${c.name} up`}>←</button>
-              <button type="button" class="btn btn-sm" data-move="1" disabled={i === cards.length - 1} aria-label={`Move ${c.name} down`}>→</button>
-              <button type="button" class="btn btn-sm ml-auto" data-remove>Remove</button>
+          <li class="rounded-md border border-line" data-card data-category-id={c.categoryId} data-collapse-item>
+            <div class="flex cursor-pointer items-center gap-3 px-3 py-2" data-collapse-head>
+              <span class="flex flex-col">
+                <button type="button" class="btn btn-sm px-1.5 py-0" data-move="-1" disabled={i === 0} aria-label={`Move ${c.name} up`}>↑</button>
+                <button type="button" class="btn btn-sm px-1.5 py-0" data-move="1" disabled={i === cards.length - 1} aria-label={`Move ${c.name} down`}>↓</button>
+              </span>
+              {c.imageKey ? <img src={thumb(c.imageKey)} alt="" width="40" height="50" loading="lazy" class="h-[50px] w-10 shrink-0 rounded-sm border border-line object-cover" />
+                : <span class="flex h-[50px] w-10 shrink-0 items-center justify-center rounded-sm border border-dashed border-line text-2xs text-muted" title="Newest product photo">auto</span>}
+              <span class="min-w-0 flex-1">
+                <span class="flex items-center gap-2"><strong class="truncate text-sm">{c.name}</strong><span class="text-xs text-muted">/{c.slug}</span></span>
+                {!c.categoryActive && <span class="block text-xs text-accent">Category inactive: hidden</span>}
+                {c.categoryActive && !c.hasProducts && <span class="block text-xs text-accent">No products yet: hidden</span>}
+              </span>
+              <span data-dirty-dot hidden class="size-2 shrink-0 rounded-full bg-accent" title="Unsaved changes"><span class="sr-only">Unsaved changes</span></span>
+              <button type="button" class="btn btn-sm" data-remove>Remove</button>
+              <button type="button" class="btn btn-sm" data-collapse-toggle aria-expanded="false" aria-controls={`card-body-${c.categoryId}`}>Edit <span aria-hidden="true">▾</span></button>
+            </div>
+            <div id={`card-body-${c.categoryId}`} data-collapse-body hidden class="border-t border-line p-3">
+              <ImageUploader id={`card-${c.categoryId}`} scope="categories" owner={c.categoryId} aspect="4:5" altText={false} label="Card image" value={c.imageKey ? [{ key: c.imageKey }] : []} />
             </div>
           </li>
         ))}
       </ol>
+      </div>
       {cards.length === 0 && <p class="px-4 pb-3 text-sm text-muted">No cards: the store shows "No categories yet" with a link to all products.</p>}
-      <div class="flex flex-wrap items-center gap-2 border-t border-line p-3">
+      <div class="sticky bottom-0 flex flex-wrap items-center gap-2 border-t border-line bg-bg p-3">
         <select class="input w-auto" data-add-select aria-label="Category to add" disabled={addable.length === 0 || cards.length >= MAX_SECTION_CARDS}>
           {addable.map((c) => <option value={c.id}>{c.name}{c.active ? "" : " (inactive)"}</option>)}
         </select>
@@ -97,11 +115,39 @@ const addable = categories.filter((c) => !onPage.has(c.id));
       </div>
     </section>
   )}
+
+  {canDelete && (
+    <dialog id="cat-delete" class="m-auto w-[min(92vw,28rem)] rounded-md border border-line p-0" aria-labelledby="cat-delete-h">
+      <form method="dialog" class="grid gap-3 p-4" data-del-form>
+        <h2 id="cat-delete-h" class="caps text-sm font-bold">Delete <span data-del-name></span>?</h2>
+        <p class="text-sm" data-del-loading>Checking what uses it…</p>
+        <ul class="list-disc pl-5 text-sm" data-del-impact hidden></ul>
+        <div data-del-move hidden>
+          <label class="label" for="cat-delete-move">Move its products to</label>
+          <select id="cat-delete-move" class="input" data-del-target>
+            <option value="">Choose a category…</option>
+            {categories.map((c) => <option value={c.id}>{c.name}{c.active ? "" : " (inactive)"}</option>)}
+          </select>
+        </div>
+        <p class="text-xs text-muted">This can't be undone. Its landing cards, home row entry and card images are removed; old links go to the section page.</p>
+        <div>
+          <label class="label" for="cat-delete-confirm">Type <strong data-del-name></strong> to confirm</label>
+          <input id="cat-delete-confirm" class="input" autocomplete="off" data-del-confirm />
+        </div>
+        <div class="flex justify-end gap-2">
+          <button value="cancel" class="btn" formnovalidate>Cancel</button>
+          <button type="button" class="btn border-accent bg-accent text-bg disabled:opacity-40" data-del-ok disabled>DELETE</button>
+        </div>
+      </form>
+    </dialog>
+  )}
 </Base>
 
 <script>
   import { api, guardUnsaved, reloadWith, report, toast } from "../lib/ui-client.ts";
   import { uploaderValue } from "../lib/image-uploader.ts";
+  import { initCollapsible } from "../lib/collapsible.ts";
+  document.querySelectorAll<HTMLElement>("[data-collapse-group]").forEach(initCollapsible);
 
   let dirty = false;
   guardUnsaved(() => dirty);
@@ -133,6 +179,8 @@ const addable = categories.filter((c) => !onPage.has(c.id));
             sortOrder: id ? all.indexOf(tr) : all.length,
           });
           if (report(r)) { dirty = false; reloadWith(id ? "Category saved." : "Category added."); }
+        } else if (btn.hasAttribute("data-cat-delete")) {
+          await openDelete(Number(tr.dataset.cat), btn.dataset.name!);
         } else if (btn.dataset.catMove) {
           const ids = rows().map((r) => Number(r.dataset.cat));
           const from = ids.indexOf(Number(tr.dataset.cat));
@@ -145,6 +193,58 @@ const addable = categories.filter((c) => !onPage.has(c.id));
         btn.disabled = false;
       }
     });
+  }
+
+  // ---- delete (sysadmin) ----
+  async function openDelete(id: number, name: string) {
+    const dlg = document.getElementById("cat-delete") as HTMLDialogElement | null;
+    if (!dlg) return;
+    const $ = <T extends Element>(sel: string) => dlg.querySelector<T>(sel)!;
+    const impactList = $<HTMLUListElement>("[data-del-impact]");
+    const loading = $<HTMLElement>("[data-del-loading]");
+    const moveBox = $<HTMLElement>("[data-del-move]");
+    // HTMLSelectElement trips astro check here (see data-add-select below): typed by what we use.
+    const target = $<HTMLElement & { value: string; options: HTMLOptionsCollection }>("[data-del-target]");
+    const confirmInput = $<HTMLInputElement>("[data-del-confirm]");
+    const ok = $<HTMLButtonElement>("[data-del-ok]");
+    dlg.querySelectorAll("[data-del-name]").forEach((el) => (el.textContent = name));
+    impactList.hidden = true;
+    moveBox.hidden = true;
+    loading.hidden = false;
+    loading.textContent = "Checking what uses it…";
+    confirmInput.value = "";
+    target.value = "";
+    for (const o of target.options) o.hidden = o.value === String(id);
+    let products = -1;
+    const update = () => {
+      ok.disabled = products < 0 || confirmInput.value.trim() !== name.trim() || (products > 0 && !target.value);
+    };
+    confirmInput.oninput = update;
+    target.onchange = update;
+    update();
+    dlg.showModal();
+
+    const r = await api<{ impact: { products: number; sectionCards: { section: string }[]; onHome: boolean } }>(`/api/categories/${id}`, undefined, "GET");
+    if (!r.ok) { loading.textContent = r.message; return; }
+    const { impact } = r;
+    products = impact.products;
+    const items = [
+      `${impact.products} product${impact.products === 1 ? "" : "s"}${impact.products ? " (moved to the category you choose)" : ""}`,
+      impact.sectionCards.length ? `Landing cards on: ${impact.sectionCards.map((c) => c.section).join(", ")}` : "No landing cards",
+      impact.onHome ? "On the home page \"Shop by category\" row" : "Not on the home page row",
+    ];
+    impactList.replaceChildren(...items.map((t) => Object.assign(document.createElement("li"), { textContent: t })));
+    loading.hidden = true;
+    impactList.hidden = false;
+    moveBox.hidden = products === 0;
+    update();
+
+    ok.onclick = async () => {
+      ok.disabled = true;
+      const res = await api<{ moved: number }>(`/api/categories/${id}`, { moveTo: target.value ? Number(target.value) : null, confirmName: confirmInput.value }, "DELETE");
+      if (res.ok) { dirty = false; dlg.close(); reloadWith(res.moved ? `Deleted. ${res.moved} products moved.` : "Category deleted."); }
+      else { toast(res.message, "error"); update(); }
+    };
   }
 
   // ---- landing cards ----
@@ -174,6 +274,7 @@ const addable = categories.filter((c) => !onPage.has(c.id));
       const other = btn.dataset.move === "-1" ? li.previousElementSibling : li.nextElementSibling?.nextElementSibling ?? null;
       if (btn.dataset.move === "-1" && !other) return;
       ol.insertBefore(li, other);
+      li.querySelector<HTMLElement>("[data-dirty-dot]")!.hidden = false;
       dirty = true;
     });
     cardsBox.querySelector("[data-add]")?.addEventListener("click", () => {
