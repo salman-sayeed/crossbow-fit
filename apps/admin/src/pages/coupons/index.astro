@@ -1,0 +1,45 @@
+---
+import { env } from "cloudflare:workers";
+import { COUPON_STATUSES, type CouponStatus, couponStatus, listCoupons } from "@crossbow/core/db/admin";
+import { DEFAULT_CURRENCY } from "@crossbow/core/constants";
+import { formatMoney } from "@crossbow/core/utils/money";
+import Base from "../../layouts/Base.astro";
+import { requirePagePermission } from "../../lib/auth.ts";
+import { COUPON_STATUS_CLASS } from "../../lib/coupons.ts";
+import { fmtDay } from "../../lib/orders-ui.ts";
+const admin = await requirePagePermission(Astro, "coupons.manage");
+if (admin instanceof Response) return admin;
+const s = Astro.url.searchParams.get("status");
+const status = (COUPON_STATUSES as readonly string[]).includes(s ?? "") ? (s as CouponStatus) : undefined;
+const now = new Date();
+const coupons = await listCoupons(env.DB, { status, now });
+const money = (n: number) => formatMoney(n, DEFAULT_CURRENCY);
+---
+<Base title="Coupons">
+  <div class="mb-4 flex items-center justify-between"><h1 class="caps text-base font-bold">Coupons</h1><a href="/coupons/new" class="btn btn-primary">New coupon</a></div>
+  <nav class="mb-3 flex flex-wrap gap-1" aria-label="Filter by status">
+    <a href="/coupons" class:list={["btn btn-sm", !status && "btn-primary"]}>All</a>
+    {COUPON_STATUSES.map((st) => <a href={`/coupons?status=${st}`} class:list={["btn btn-sm capitalize", status === st && "btn-primary"]}>{st}</a>)}
+  </nav>
+  <section class="panel overflow-x-auto">
+    {coupons.length === 0 ? <p class="px-4 py-10 text-center text-muted">{status ? `No ${status} coupons.` : "No coupons yet."}</p> : (
+      <table class="tbl">
+        <thead><tr><th>Code</th><th>Type</th><th class="text-right">Value</th><th class="text-right">Min order</th><th class="text-right">Used / limit</th><th>Valid</th><th>Status</th></tr></thead>
+        <tbody>{coupons.map((c) => {
+          const st = couponStatus(c, now);
+          return (
+            <tr>
+              <td><a href={`/coupons/${encodeURIComponent(c.code)}`} class="link font-mono font-medium">{c.code}</a></td>
+              <td class="capitalize">{c.type}</td>
+              <td class="text-right tabular-nums">{c.type === "percent" ? `${c.value}%` : money(c.value)}{c.maxDiscount ? <span class="text-muted"> (max {money(c.maxDiscount)})</span> : null}</td>
+              <td class="text-right tabular-nums">{c.minSubtotal ? money(c.minSubtotal) : "—"}</td>
+              <td class="text-right tabular-nums">{c.usedCount} / {c.usageLimit ?? "∞"}</td>
+              <td class="whitespace-nowrap text-muted">{c.startsAt ? fmtDay(c.startsAt) : "Now"} → {c.endsAt ? fmtDay(c.endsAt) : "no end"}</td>
+              <td><span class:list={["pill", COUPON_STATUS_CLASS[st]]}>{st}</span></td>
+            </tr>
+          );
+        })}</tbody>
+      </table>
+    )}
+  </section>
+</Base>

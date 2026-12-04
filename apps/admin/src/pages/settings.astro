@@ -1,10 +1,216 @@
 ---
+// Settings in tabs. General + Contact & social need settings.edit; Delivery and
+// Payments are sysadmin only (settings.delivery / settings.payments) and hidden for others.
+// Each tab saves its own fields (POST /api/settings/<tab>), logged as settings.<tab>.
+import { env } from "cloudflare:workers";
+import { getLastChanges, getSettings } from "@crossbow/core/db/admin";
+import { can } from "@crossbow/core/permissions";
+import { SETTINGS_TABS, SETTINGS_TAB_IDS } from "@crossbow/core/schema";
 import Base from "../layouts/Base.astro";
 import { requirePagePermission } from "../lib/auth.ts";
+import { fmtDate } from "../lib/orders-ui.ts";
 const admin = await requirePagePermission(Astro, "settings.edit");
 if (admin instanceof Response) return admin;
+
+const tabs = SETTINGS_TAB_IDS.filter((t) => can(admin, SETTINGS_TABS[t].permission));
+const asked = Astro.url.searchParams.get("tab");
+const tab = tabs.find((t) => t === asked) ?? tabs[0]!;
+const [s, changes] = await Promise.all([getSettings(env.DB), getLastChanges(env.DB, tabs.map((t) => `settings.${t}`))]);
+const PAY_LABEL = { cod: "Cash on delivery", bkash: "bKash", nagad: "Nagad", bank: "Bank transfer (footer badge only)", card: "Card (footer badge only)" } as const;
 ---
-<Base title="Settings · Crossbow Fit Admin">
-  <h1 class="text-xl font-bold">Settings</h1>
-  <p>Settings placeholder. Design comes later.</p>
+<Base title="Settings">
+  <h1 class="caps mb-3 text-base font-bold">Settings</h1>
+  <div class="mb-4 flex gap-1 overflow-x-auto border-b border-line" role="tablist">
+    {tabs.map((t) => (
+      <button type="button" role="tab" id={`tab-${t}`} aria-controls={`panel-${t}`} aria-selected={t === tab ? "true" : "false"} data-tab={t}
+        class="-mb-px border-b-2 border-transparent px-3 py-2 text-sm whitespace-nowrap text-muted hover:text-ink aria-selected:border-accent aria-selected:font-semibold aria-selected:text-ink">{SETTINGS_TABS[t].label}</button>
+    ))}
+  </div>
+
+  {tabs.map((t) => {
+    const c = changes[`settings.${t}`];
+    return (
+      <form role="tabpanel" id={`panel-${t}`} aria-labelledby={`tab-${t}`} hidden={t !== tab} data-settings={t} class="flex max-w-3xl flex-col gap-4" novalidate>
+        <p class="text-xs text-muted">{c ? `Last changed by ${c.by ?? "unknown"} · ${fmtDate(c.at)}` : "Not changed yet."}</p>
+
+        {t === "general" && (
+          <>
+            <section class="panel grid gap-2 p-4">
+              <label class="flex items-center gap-2 text-sm font-medium"><input type="checkbox" name="storeOpen" checked={s.storeOpen} /> Store open (taking orders)</label>
+              <p class="text-xs text-muted">When closed, checkout shows a "not taking orders right now" message and no order can be placed.</p>
+            </section>
+            <section class="panel">
+              <div class="panel-h">Announcement bar <button type="button" class="btn btn-sm" data-ann-add>+ Add</button></div>
+              <ol class="grid gap-2 p-4" data-ann-list>
+                {s.announcements.map((a) => (
+                  <li class="flex gap-1" data-ann>
+                    <input class="input" value={a} maxlength="200" aria-label="Announcement" />
+                    <button type="button" class="btn btn-sm" data-ann-move="-1" aria-label="Move up">↑</button>
+                    <button type="button" class="btn btn-sm" data-ann-move="1" aria-label="Move down">↓</button>
+                    <button type="button" class="btn btn-sm btn-danger" data-ann-remove aria-label="Remove">✕</button>
+                  </li>
+                ))}
+              </ol>
+              <p class="px-4 pb-3 text-xs text-muted">Up to 10 messages, shown in this order. None = no bar.</p>
+            </section>
+          </>
+        )}
+
+        {t === "contact" && (
+          <>
+            <section class="panel grid gap-3 p-4 sm:grid-cols-2">
+              <div><label class="label" for="c-phone">Phone</label><input id="c-phone" name="contact.phone" value={s.contact.phone} class="input" placeholder="+880 1895 681526" inputmode="tel" /></div>
+              <div><label class="label" for="c-wa">WhatsApp</label><input id="c-wa" name="contact.whatsapp" value={s.contact.whatsapp} class="input" placeholder="+880 1895 681526" inputmode="tel" /></div>
+              <div><label class="label" for="c-ms">Messenger link</label><input id="c-ms" name="contact.messenger" value={s.contact.messenger} class="input" placeholder="https://m.me/crossbowfit" type="url" /></div>
+              <div><label class="label" for="c-email">Email</label><input id="c-email" name="contact.email" value={s.contact.email} class="input" type="email" /></div>
+              <div class="sm:col-span-2"><label class="label" for="c-addr">Address</label><input id="c-addr" name="contact.address" value={s.contact.address} maxlength="200" class="input" /></div>
+              <div class="sm:col-span-2"><label class="label" for="c-map">Map link</label><input id="c-map" name="contact.mapUrl" value={s.contact.mapUrl} class="input" type="url" placeholder="https://maps.google.com/…" /></div>
+            </section>
+            <section class="panel grid gap-3 p-4 sm:grid-cols-3">
+              <div><label class="label" for="s-fb">Facebook</label><input id="s-fb" name="socials.facebook" value={s.socials.facebook} class="input" type="url" placeholder="https://facebook.com/…" /></div>
+              <div><label class="label" for="s-ig">Instagram</label><input id="s-ig" name="socials.instagram" value={s.socials.instagram} class="input" type="url" placeholder="https://instagram.com/…" /></div>
+              <div><label class="label" for="s-tt">TikTok</label><input id="s-tt" name="socials.tiktok" value={s.socials.tiktok} class="input" type="url" placeholder="https://tiktok.com/@…" /></div>
+            </section>
+            <p class="text-xs text-muted">Empty fields are hidden on the store. Links must start with https://.</p>
+          </>
+        )}
+
+        {t === "delivery" && (
+          <>
+            <section class="panel">
+              <div class="panel-h">Delivery zones</div>
+              <table class="tbl">
+                <thead><tr><th>Label (shown at checkout)</th><th class="w-32">Charge</th></tr></thead>
+                <tbody>{s.deliveryZones.map((z) => (
+                  <tr data-zone={z.id}>
+                    <td><input class="input" name="label" value={z.label} maxlength="80" aria-label={`Label for ${z.id}`} /><span class="text-xs text-muted">{z.id}</span></td>
+                    <td><input class="input" name="charge" type="number" min="0" step="1" value={z.charge} aria-label={`Charge for ${z.id}`} /></td>
+                  </tr>
+                ))}</tbody>
+              </table>
+              <p class="px-4 py-3 text-xs text-muted">The zone comes from the district: Dhaka city / outside the city, Gazipur and Narayanganj = suburb, the rest = outside Dhaka.</p>
+            </section>
+            <section class="panel p-4">
+              <label class="label" for="d-note">Delivery note (product page)</label>
+              <textarea id="d-note" name="deliveryNote" rows="2" maxlength="300" class="input">{s.deliveryNote}</textarea>
+            </section>
+          </>
+        )}
+
+        {t === "payments" && (
+          <>
+            <section class="panel grid gap-3 p-4 sm:grid-cols-2">
+              <div><label class="label" for="p-bkash">bKash number</label><input id="p-bkash" name="paymentNumbers.bkash" value={s.paymentNumbers.bkash} class="input" inputmode="tel" placeholder="017XXXXXXXX" /></div>
+              <div><label class="label" for="p-nagad">Nagad number</label><input id="p-nagad" name="paymentNumbers.nagad" value={s.paymentNumbers.nagad} class="input" inputmode="tel" placeholder="017XXXXXXXX" /></div>
+              <p class="text-xs text-muted sm:col-span-2">Customers send money to these numbers. bKash/Nagad are offered at checkout only when switched on below and a number is set.</p>
+            </section>
+            <section class="panel grid gap-2 p-4">
+              {(Object.keys(PAY_LABEL) as (keyof typeof PAY_LABEL)[]).map((m) => (
+                <label class="flex items-center gap-2 text-sm"><input type="checkbox" name={`paymentMethods.${m}`} checked={s.paymentMethods[m]} /> {PAY_LABEL[m]}</label>
+              ))}
+            </section>
+          </>
+        )}
+
+        <div class="sticky bottom-0 z-10 -mx-3 flex items-center gap-2 border-t border-line bg-bg px-3 py-2.5 md:-mx-6 md:px-6">
+          <span class="text-sm text-muted" data-dirty hidden>Unsaved changes</span>
+          <button type="submit" class="btn btn-primary ml-auto">Save {SETTINGS_TABS[t].label.toLowerCase()}</button>
+        </div>
+      </form>
+    );
+  })}
+
+  <template id="ann-tpl">
+    <li class="flex gap-1" data-ann>
+      <input class="input" maxlength="200" aria-label="Announcement" />
+      <button type="button" class="btn btn-sm" data-ann-move="-1" aria-label="Move up">↑</button>
+      <button type="button" class="btn btn-sm" data-ann-move="1" aria-label="Move down">↓</button>
+      <button type="button" class="btn btn-sm btn-danger" data-ann-remove aria-label="Remove">✕</button>
+    </li>
+  </template>
 </Base>
+
+<script>
+  import { api, guardUnsaved, reloadWith, report, toast } from "../lib/ui-client.ts";
+
+  const forms = [...document.querySelectorAll<HTMLFormElement>("form[data-settings]")];
+  const dirty = new Set<string>();
+  guardUnsaved(() => dirty.size > 0);
+  const markDirty = (f: HTMLFormElement) => {
+    dirty.add(f.dataset.settings!);
+    f.querySelector<HTMLElement>("[data-dirty]")!.hidden = false;
+  };
+
+  // Tabs (keep the tab in the URL so a reload lands on it)
+  const tabButtons = [...document.querySelectorAll<HTMLButtonElement>("[data-tab]")];
+  tabButtons.forEach((b) =>
+    b.addEventListener("click", () => {
+      for (const o of tabButtons) {
+        o.setAttribute("aria-selected", String(o === b));
+        document.getElementById(`panel-${o.dataset.tab}`)!.hidden = o !== b;
+      }
+      const u = new URL(location.href);
+      u.searchParams.set("tab", b.dataset.tab!);
+      history.replaceState(null, "", u);
+    }),
+  );
+
+  // Announcements: add / remove / reorder
+  const annList = document.querySelector<HTMLOListElement>("[data-ann-list]");
+  const tpl = document.getElementById("ann-tpl") as HTMLTemplateElement;
+  document.querySelector("[data-ann-add]")?.addEventListener("click", () => {
+    if (!annList) return;
+    if (annList.children.length >= 10) return toast("At most 10 announcements.", "error");
+    annList.appendChild(tpl.content.cloneNode(true));
+    annList.lastElementChild?.querySelector("input")?.focus();
+    markDirty(annList.closest("form")!);
+  });
+  annList?.addEventListener("click", (e) => {
+    const btn = (e.target as Element).closest<HTMLButtonElement>("[data-ann-move], [data-ann-remove]");
+    if (!btn) return;
+    const li = btn.closest("li")!;
+    if (btn.hasAttribute("data-ann-remove")) li.remove();
+    else if (btn.dataset.annMove === "-1") { if (li.previousElementSibling) annList.insertBefore(li, li.previousElementSibling); }
+    else if (li.nextElementSibling) annList.insertBefore(li.nextElementSibling, li);
+    markDirty(annList.closest("form")!);
+  });
+
+  // Build each tab's body from its fields. "a.b" names become nested objects.
+  const val = (f: HTMLFormElement, name: string) => f.querySelector<HTMLInputElement>(`[name="${name}"]`)!;
+  const nested = (f: HTMLFormElement, group: string, keys: string[], kind: "text" | "check") =>
+    Object.fromEntries(keys.map((k) => [k, kind === "check" ? val(f, `${group}.${k}`).checked : val(f, `${group}.${k}`).value.trim()]));
+  const bodies: Record<string, (f: HTMLFormElement) => unknown> = {
+    general: (f) => ({
+      storeOpen: val(f, "storeOpen").checked,
+      announcements: [...f.querySelectorAll<HTMLInputElement>("[data-ann] input")].map((i) => i.value.trim()).filter(Boolean),
+    }),
+    contact: (f) => ({
+      contact: nested(f, "contact", ["phone", "whatsapp", "messenger", "email", "address", "mapUrl"], "text"),
+      socials: nested(f, "socials", ["facebook", "instagram", "tiktok"], "text"),
+    }),
+    delivery: (f) => ({
+      deliveryZones: [...f.querySelectorAll<HTMLElement>("[data-zone]")].map((row) => ({
+        id: row.dataset.zone,
+        label: row.querySelector<HTMLInputElement>("[name=label]")!.value.trim(),
+        charge: Number(row.querySelector<HTMLInputElement>("[name=charge]")!.value),
+      })),
+      deliveryNote: f.querySelector<HTMLTextAreaElement>("[name=deliveryNote]")!.value.trim(),
+    }),
+    payments: (f) => ({
+      paymentNumbers: nested(f, "paymentNumbers", ["bkash", "nagad"], "text"),
+      paymentMethods: nested(f, "paymentMethods", ["cod", "bkash", "nagad", "bank", "card"], "check"),
+    }),
+  };
+
+  for (const f of forms) {
+    f.addEventListener("input", () => markDirty(f));
+    f.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const t = f.dataset.settings!;
+      const r = await api(`/api/settings/${t}`, bodies[t]!(f));
+      if (!report(r)) return;
+      dirty.delete(t);
+      reloadWith("Settings saved.");
+    });
+  }
+</script>

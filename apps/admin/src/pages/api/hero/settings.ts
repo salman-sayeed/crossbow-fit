@@ -5,7 +5,7 @@ import { error, fieldErrors, json, readJson } from "@crossbow/core/http";
 import { heroSettingsInput } from "@crossbow/core/schema";
 import { requirePermission } from "../../../lib/auth.ts";
 
-/** POST /api/hero/settings  { heroInterval, heroSide: { imageKey, link, alt } }  (settings.edit). Logged as settings.update. */
+/** POST /api/hero/settings  { heroInterval, heroSide: { imageKey, link, alt } }  (settings.edit). Logged as settings.homepage. */
 export const POST: APIRoute = async (ctx) => {
   const admin = requirePermission(ctx, "settings.edit");
   if (admin instanceof Response) return admin;
@@ -13,6 +13,6 @@ export const POST: APIRoute = async (ctx) => {
   if (!body.ok) return body.response;
   const parsed = heroSettingsInput.safeParse(body.data);
   if (!parsed.success) return error(400, "invalid_input", "Check the fields", { fields: fieldErrors(parsed.error) });
-  await updateSettings(env.DB, parsed.data, admin);
+  await updateSettings(env.DB, parsed.data, admin, "settings.homepage");
   return json({ ok: true });
 };

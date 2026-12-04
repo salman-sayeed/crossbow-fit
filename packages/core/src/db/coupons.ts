@@ -81,7 +81,44 @@ export async function validateCoupon(db: Database, code: string, subtotal: numbe
   return checkCoupon(await getCouponByCode(db, code), subtotal);
 }
 
-// ---- admin (no UI yet) ----
+// ---- admin ----
+
+export const COUPON_STATUSES = ["active", "scheduled", "expired", "disabled"] as const;
+export type CouponStatus = (typeof COUPON_STATUSES)[number];
+
+/** Admin list pill. Used up counts as expired. Pure. */
+export function couponStatus(c: Coupon, now = new Date()): CouponStatus {
+  if (!c.active) return "disabled";
+  const at = now.toISOString();
+  if (c.endsAt && at >= c.endsAt) return "expired";
+  if (c.usageLimit != null && c.usedCount >= c.usageLimit) return "expired";
+  if (c.startsAt && at < c.startsAt) return "scheduled";
+  return "active";
+}
+
+/** SQL for each status, same rules as couponStatus(). */
+const STATUS_SQL: Record<CouponStatus, string> = {
+  disabled: "active = 0",
+  expired: "active = 1 AND ((ends_at IS NOT NULL AND ends_at <= ?) OR (usage_limit IS NOT NULL AND used_count >= usage_limit))",
+  scheduled:
+    "active = 1 AND starts_at > ? AND (ends_at IS NULL OR ends_at > ?) AND (usage_limit IS NULL OR used_count < usage_limit)",
+  active:
+    "active = 1 AND (starts_at IS NULL OR starts_at <= ?) AND (ends_at IS NULL OR ends_at > ?) AND (usage_limit IS NULL OR used_count < usage_limit)",
+};
+
+/**
+ * Admin coupon list, newest first (rowid order, no extra index needed).
+ * The coupons table stays small (a few hundred rows at most); capped at 500.
+ */
+export async function listCoupons(db: Database, opts: { status?: CouponStatus; now?: Date } = {}): Promise<Coupon[]> {
+  const now = (opts.now ?? new Date()).toISOString();
+  const where = opts.status ? `WHERE ${STATUS_SQL[opts.status]}` : "";
+  const sql = `SELECT * FROM coupons ${where} ORDER BY id DESC LIMIT 500`;
+  const binds = Array<string>(sql.split("?").length - 1).fill(now);
+  const stmt = db.prepare(sql).bind(...binds);
+  const { results } = await stmt.all<CouponRow>();
+  return results.map(toCoupon);
+}
 
 export type CouponWriteResult = { ok: true; coupon: Coupon } | { ok: false; error: "not_found" | "code_taken" | "invalid" };
 

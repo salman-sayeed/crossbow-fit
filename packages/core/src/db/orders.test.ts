@@ -6,8 +6,12 @@ import { checkoutInput, couponInput, productInput } from "../schema/index.ts";
 import { upsertCategory } from "./categories.ts";
 import type { Database } from "./client.ts";
 import { validateCart } from "./cart.ts";
-import { createCoupon, deactivateCoupon, getCouponByCode, validateCoupon } from "./coupons.ts";
+import { couponStatus, createCoupon, deactivateCoupon, getCouponByCode, listCoupons, updateCoupon, validateCoupon } from "./coupons.ts";
 import { countOrdersNeedingAction, editOrderItems, getOrderDashboard, markCodCollected, setCourier, createOrder, getOrderForTracking, getPlacedOrder, listOrders, requestCancellation, resolveCancelRequest, shortenAddress, updateOrderStatus, getOrder } from "./orders.ts";
+import { blockPhone, getCustomerHistory, listBlockedPhones, unblockPhone } from "./customers.ts";
+import { getReport, resolveReportRange } from "./reports.ts";
+import { listActivity } from "./activityLogs.ts";
+import { EXPORT_CHUNK, csvLine, exportOrdersChunk, exportProductsChunk } from "./exports.ts";
 import { createProduct } from "./products.ts";
 import { updateSettings } from "./settings.ts";
 import { type TestDb, createTestDb, insertTestAdmin } from "./test-db.ts";
@@ -358,6 +362,34 @@ describe("coupons", () => {
     const r = await createOrder(db, checkout([{ sku: "TEE-A", qty: 1 }], { couponCode: "WELCOME10" }));
     expect(r).toMatchObject({ ok: false, error: "coupon_invalid" });
   });
+
+  it("status: active / scheduled / expired / disabled, same in SQL and in code", async () => {
+    const now = new Date();
+    const day = 86_400_000;
+    const iso = (ms: number) => new Date(now.getTime() + ms).toISOString();
+    await createCoupon(db, couponInput.parse({ code: "LATER", type: "fixed", value: 10, startsAt: iso(day) }), me);
+    await createCoupon(db, couponInput.parse({ code: "PAST", type: "fixed", value: 10, endsAt: iso(-day) }), me);
+    await createCoupon(db, couponInput.parse({ code: "USEDUP", type: "fixed", value: 10, usageLimit: 1 }), me);
+    await db.prepare("UPDATE coupons SET used_count = 1 WHERE code = 'USEDUP'").run();
+    const all = await listCoupons(db);
+    const byCode = Object.fromEntries(all.map((c) => [c.code, couponStatus(c, now)]));
+    expect(byCode).toMatchObject({ LATER: "scheduled", PAST: "expired", USEDUP: "expired", WELCOME10: "disabled", FLAT100: "active" });
+    for (const status of ["active", "scheduled", "expired", "disabled"] as const) {
+      const codes = (await listCoupons(db, { status, now })).map((c) => c.code).sort();
+      expect(codes).toEqual(all.filter((c) => byCode[c.code] === status).map((c) => c.code).sort());
+    }
+  });
+
+  it("update keeps the code, logs before/after, and lists orders that used it", async () => {
+    const r = await updateCoupon(db, "FLAT100", { value: 120 }, me);
+    expect(r).toMatchObject({ ok: true, coupon: { code: "FLAT100", value: 120 } });
+    const log = await db.prepare("SELECT before, after FROM activity_logs WHERE action = 'coupon.update' ORDER BY id DESC").first<{ before: string; after: string }>();
+    expect(JSON.parse(log!.before).value).toBe(100);
+    expect(JSON.parse(log!.after).value).toBe(120);
+    const { orders } = await listOrders(db, { couponCode: "flat100" });
+    expect(orders.length).toBeGreaterThan(0);
+    expect((await listOrders(db, { couponCode: "WELCOME10" })).orders).toEqual([]);
+  });
 });
 
 // ---- tracking (customer) ----
@@ -613,5 +645,136 @@ describe("admin order tools", () => {
     expect((await updateOrderStatus(db, no, { status: "shipped" }, me)).ok).toBe(true);
     expect(await markCodCollected(db, no, me)).toEqual({ ok: true });
     expect(await markCodCollected(db, no, me)).toEqual({ ok: false, error: "not_allowed" });
+  });
+});
+
+// ---- customers (history, blocked phones) ----
+
+describe("customers", () => {
+  const phone = "01811111111";
+
+  it("history counts by status and spend from delivered orders; risky over 50% returned/cancelled", async () => {
+    const a = await placeOrder([{ sku: "TEE-A", qty: 1 }], phone);
+    const b = await placeOrder([{ sku: "TEE-A", qty: 1 }], phone);
+    const c = await placeOrder([{ sku: "TEE-A", qty: 1 }], "01822222222", phone); // alt phone counts too
+    await move(a, "confirmed", "packed", "shipped", "delivered");
+    await move(b, "cancelled");
+    let h = await getCustomerHistory(db, "+8801811111111");
+    const total = Number((await orderRow(a)).total);
+    expect(h).toMatchObject({ phone, total: 3, delivered: 1, cancelled: 1, returned: 0, totalSpent: total, blocked: null, risky: false });
+    await move(c, "cancelled");
+    h = await getCustomerHistory(db, phone);
+    expect(h).toMatchObject({ cancelled: 2, risky: true });
+    expect(await getCustomerHistory(db, "123")).toBeNull();
+  });
+
+  it("blocked numbers are rejected at checkout; unblock lets them order again; both logged", async () => {
+    expect(await blockPhone(db, me, "01933333333", "Fake orders")).toEqual({ ok: true });
+    expect(await blockPhone(db, me, "+8801933333333", "again")).toEqual({ ok: false, error: "already_blocked" });
+    expect(await blockPhone(db, me, "12", "")).toEqual({ ok: false, error: "invalid_phone" });
+    const input = checkout([{ sku: "TEE-A", qty: 1 }]);
+    input.customer.phone = "01933333333";
+    expect(await createOrder(db, input)).toEqual({ ok: false, error: "blocked" });
+    expect((await getCustomerHistory(db, "01933333333"))!).toMatchObject({ blocked: { reason: "Fake orders" }, risky: true });
+    expect((await listBlockedPhones(db))[0]).toMatchObject({ phone: "01933333333", reason: "Fake orders" });
+    expect(await unblockPhone(db, me, "01933333333")).toEqual({ ok: true });
+    expect(await unblockPhone(db, me, "01933333333")).toEqual({ ok: false, error: "not_found" });
+    expect((await createOrder(db, { ...input, idempotencyKey: crypto.randomUUID() })).ok).toBe(true);
+    const logs = await db.prepare("SELECT action FROM activity_logs WHERE target = 'phone:01933333333' ORDER BY id").all<{ action: string }>();
+    expect(logs.results.map((l) => l.action)).toEqual(["customer.block", "customer.unblock"]);
+  });
+
+  it("history query uses the phone indexes", async () => {
+    const plan = await db
+      .prepare("EXPLAIN QUERY PLAN SELECT count(*) FROM orders WHERE id IN (SELECT id FROM orders WHERE customer_phone = ? UNION SELECT id FROM orders WHERE customer_alt_phone = ?)")
+      .bind(phone, phone)
+      .all<{ detail: string }>();
+    const text = plan.results.map((r) => r.detail).join(" | ");
+    expect(text).toContain("orders_customer_phone");
+    expect(text).toContain("orders_customer_alt_phone");
+  });
+});
+
+describe("reports", () => {
+  it("resolves Dhaka-day ranges; bad custom input falls back to 7 days", () => {
+    const now = new Date("2026-03-15T20:00:00Z"); // 16 Mar 02:00 in Dhaka
+    expect(resolveReportRange({ range: "today" }, now)).toMatchObject({ fromDay: "2026-03-16", from: "2026-03-15T18:00:00.000Z", to: "2026-03-16T18:00:00.000Z", days: ["2026-03-16"] });
+    expect(resolveReportRange({}, now)).toMatchObject({ id: "7d", fromDay: "2026-03-10", toDay: "2026-03-16" });
+    expect(resolveReportRange({ range: "month" }, now).days).toHaveLength(16);
+    expect(resolveReportRange({ range: "custom", from: "2026-02-01", to: "2026-02-28" }, now)).toMatchObject({ id: "custom", invalid: false });
+    expect(resolveReportRange({ range: "custom", from: "2026-03-01", to: "2026-02-01" }, now)).toMatchObject({ id: "7d", invalid: true });
+    expect(resolveReportRange({ range: "custom", from: "2024-01-01", to: "2026-01-01" }, now).invalid).toBe(true);
+  });
+
+  it("aggregates cards, days, products, sections and payment methods", async () => {
+    const day = resolveReportRange({ range: "today" });
+    const before = await getReport(db, day);
+    const a = await placeOrder([{ sku: "TEE-A", qty: 2 }]);
+    const b = await placeOrder([{ sku: "TEE-B", qty: 1 }]);
+    await placeOrder([{ sku: "TEE-A", qty: 1 }]); // placed: not a sale
+    await move(a, "confirmed", "packed", "shipped", "delivered");
+    await move(b, "cancelled");
+    const r = await getReport(db, day);
+    const total = Number((await orderRow(a)).total);
+    expect(r.orders - before.orders).toBe(3);
+    expect(r.delivered - before.delivered).toBe(1);
+    expect(r.cancelled - before.cancelled).toBe(1);
+    expect(r.revenue - before.revenue).toBe(total);
+    expect(r.perDay).toHaveLength(1);
+    expect(r.perDay[0]!.orders).toBe(r.orders);
+    const tee = (x: typeof r) => x.topProducts.find((p) => p.name === "Tee")?.units ?? 0;
+    expect(tee(r) - tee(before)).toBe(2);
+    expect(r.bySection.find((s) => s.section === "unisex")!.sales).toBeGreaterThanOrEqual(1000);
+    expect(r.byPayment.find((p) => p.method === "cod")!.orders).toBeGreaterThanOrEqual(3);
+    expect(r.cancellationRate).toBeCloseTo(r.cancelled / r.orders);
+  });
+
+  it("range queries use the created_at index", async () => {
+    const plan = await db
+      .prepare("EXPLAIN QUERY PLAN SELECT i.product_id, sum(i.qty) FROM orders o JOIN order_items i ON i.order_id = o.id WHERE o.created_at >= ? AND o.created_at < ? AND o.status IN ('confirmed','delivered') GROUP BY i.product_id")
+      .bind("2026-01-01", "2026-02-01")
+      .all<{ detail: string }>();
+    const text = plan.results.map((r) => r.detail).join(" | ");
+    expect(text).toMatch(/orders_(status_)?created/);
+    expect(text).toContain("order_items_order");
+    expect(text).not.toMatch(/SCAN o\b(?! USING)/);
+  });
+});
+
+describe("activity log + export", () => {
+  it("lists newest first with keyset pages and filters by person, action prefix and date", async () => {
+    const a = await placeOrder([{ sku: "TEE-A", qty: 1 }]);
+    await move(a, "confirmed", "cancelled");
+    const first = await listActivity(db, { action: "order.", limit: 1 });
+    expect(first.rows).toHaveLength(1);
+    expect(first.rows[0]!.target).toBe(`order:${a}`);
+    expect(first.rows[0]!.adminName).toBeTruthy();
+    const second = await listActivity(db, { action: "order.", limit: 1, before: first.next! });
+    expect(second.rows[0]!.id).toBeLessThan(first.rows[0]!.id);
+    expect((await listActivity(db, { person: 1, action: "order.status" })).rows.every((r) => r.adminId === 1 && r.action.startsWith("order.status"))).toBe(true);
+    expect((await listActivity(db, { person: "none" })).rows.every((r) => r.adminId === null)).toBe(true);
+    expect((await listActivity(db, { from: "2999-01-01T00:00:00.000Z" })).rows).toHaveLength(0);
+    expect(typeof first.rows[0]!.after).toBe("object");
+  });
+
+  it("log queries use an index for each filter", async () => {
+    const plan = async (where: string, ...b: unknown[]) =>
+      (await db.prepare(`EXPLAIN QUERY PLAN SELECT id FROM activity_logs l WHERE ${where} ORDER BY l.at DESC, l.id DESC LIMIT 51`).bind(...b).all<{ detail: string }>()).results.map((r) => r.detail).join(" | ");
+    expect(await plan("l.action >= ? AND l.action < ?", "order.", "order/")).toContain("activity_logs_action");
+    expect(await plan("l.admin_id = ?", 1)).toContain("activity_logs_admin");
+    expect(await plan("l.at <= ? AND (l.at < ? OR l.id < ?)", "x", "x", 9)).toContain("activity_logs_at");
+  });
+
+  it("exports orders in a range by keyset chunks and products per variant; CSV escapes", async () => {
+    const range = resolveReportRange({ range: "today" });
+    const { rows, next } = await exportOrdersChunk(db, range, null);
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.length < EXPORT_CHUNK ? next : "skip").toBe(rows.length < EXPORT_CHUNK ? null : "skip");
+    expect(String(rows[0]!.items)).toMatch(/TEE-[AB] ×\d/);
+    const after = await exportOrdersChunk(db, range, { at: String(rows.at(-1)!.created_at), id: Number(rows.at(-1)!._id) });
+    expect(after.rows).toHaveLength(0);
+    const products = await exportProductsChunk(db, 0);
+    expect(products.rows.map((r) => r.sku)).toEqual(expect.arrayContaining(["TEE-A", "TEE-B"]));
+    expect(csvLine(["a,b", 'say "hi"', "=SUM(A1)", null, 12])).toBe('"a,b","say ""hi""",\'=SUM(A1),,12\r\n');
   });
 });

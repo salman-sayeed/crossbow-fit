@@ -15,14 +15,37 @@ export const PERMISSIONS = [
   "settings.edit",
   "reports.view",
   "logs.view",
+  "coupons.manage",
   // sysadmin-only
   "admins.manage",
   "data.delete",
   "data.export",
+  "settings.payments", // bKash/Nagad numbers, payment method toggles
+  "settings.delivery", // delivery zones, charges, delivery note
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
-export const SYSADMIN_ONLY_PERMISSIONS = ["admins.manage", "data.delete", "data.export"] as const satisfies readonly Permission[];
+export const SYSADMIN_ONLY_PERMISSIONS = [
+  "admins.manage",
+  "data.delete",
+  "data.export",
+  "settings.payments",
+  "settings.delivery",
+] as const satisfies readonly Permission[];
+
+/** Admins (and the sysadmin) only: a mod never has these, even if stored in their list. */
+export const ADMIN_ONLY_PERMISSIONS = [
+  "mods.manage",
+  "settings.edit",
+  "reports.view",
+  "logs.view",
+  "coupons.manage",
+] as const satisfies readonly Permission[];
+
+/** What can be ticked for a mod. */
+export const MOD_PERMISSIONS = PERMISSIONS.filter(
+  (p) => !(SYSADMIN_ONLY_PERMISSIONS as readonly string[]).includes(p) && !(ADMIN_ONLY_PERMISSIONS as readonly string[]).includes(p),
+);
 
 export const MOD_PRESETS = {
   order_handler: {
@@ -50,6 +73,10 @@ export function isSysadminOnly(perm: Permission): boolean {
   return (SYSADMIN_ONLY_PERMISSIONS as readonly string[]).includes(perm);
 }
 
+export function isModPermission(perm: Permission): boolean {
+  return (MOD_PERMISSIONS as readonly string[]).includes(perm);
+}
+
 /** Can this user do `perm`? Server-side check; hiding buttons is only cosmetic. */
 export function can(user: PermissionSubject | null | undefined, perm: Permission): boolean {
   if (!user || !user.active) return false;
@@ -59,7 +86,7 @@ export function can(user: PermissionSubject | null | undefined, perm: Permission
     case "admin":
       return !isSysadminOnly(perm);
     case "mod":
-      return !isSysadminOnly(perm) && user.permissions.includes(perm);
+      return isModPermission(perm) && user.permissions.includes(perm);
     default:
       return false;
   }
@@ -67,11 +94,11 @@ export function can(user: PermissionSubject | null | undefined, perm: Permission
 
 /**
  * Can `granter` give `perm` to a mod?
- * Needs mods.manage, must hold the permission themselves, and sysadmin-only
- * permissions can never be given to a mod.
+ * Needs mods.manage (admins only), must hold the permission themselves, and
+ * only mod permissions (MOD_PERMISSIONS) can be given.
  */
 export function canGrant(granter: PermissionSubject | null | undefined, perm: Permission): boolean {
-  if (isSysadminOnly(perm)) return false;
+  if (!isModPermission(perm)) return false;
   return can(granter, "mods.manage") && can(granter, perm);
 }
 
@@ -79,7 +106,7 @@ export function canGrant(granter: PermissionSubject | null | undefined, perm: Pe
  * Can `actor` change (edit, disable, change role/permissions, delete) the account `target`?
  * - Nobody can change the sysadmin (the database enforces this too).
  * - Changing an admin needs admins.manage (sysadmin only).
- * - Changing a mod needs mods.manage.
+ * - Changing a mod needs mods.manage (admins only; mods never manage the team).
  * - Nobody changes their own role/permissions/active state here.
  */
 export function canManageAdmin(

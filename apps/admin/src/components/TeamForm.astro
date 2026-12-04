@@ -1,0 +1,122 @@
+---
+// Add / edit a team member. Admin role only for the sysadmin; mods get grouped
+// permission checkboxes (only what the actor may grant) and presets.
+// The temporary password (new member, reset) is shown once in a dialog.
+import type { Admin } from "@crossbow/core/db/admin";
+import { MOD_PRESETS, can, canGrant } from "@crossbow/core/permissions";
+import { PERMISSION_GROUPS } from "../lib/team-ui.ts";
+interface Props { actor: Admin; member: Admin | null }
+const { actor, member } = Astro.props;
+const canAdmins = can(actor, "admins.manage");
+const role = member?.role ?? "mod";
+const has = new Set(member?.permissions ?? []);
+---
+<form id="team-form" class="flex max-w-3xl flex-col gap-4" data-id={member?.id ?? ""}>
+  <section class="panel grid gap-3 p-4 sm:grid-cols-2">
+    <div><label class="label" for="t-name">Name</label><input id="t-name" name="name" required minlength="2" maxlength="60" value={member?.name ?? ""} class="input" /></div>
+    <div><label class="label" for="t-email">Email</label><input id="t-email" name="email" type="email" required maxlength="120" value={member?.email ?? ""} class="input" autocomplete="off" /></div>
+    <div><label class="label" for="t-role">Role</label>
+      <select id="t-role" name="role" class="input">
+        <option value="mod" selected={role === "mod"}>Mod (only the ticked permissions)</option>
+        {canAdmins && <option value="admin" selected={role === "admin"}>Admin (everything except sysadmin-only)</option>}
+      </select></div>
+    {!member && <p class="self-end pb-2 text-xs text-muted">A temporary password is made for them and shown once. They choose their own at first login.</p>}
+  </section>
+
+  <section class="panel" data-perms hidden={role !== "mod"}>
+    <div class="panel-h">Permissions
+      <span class="flex gap-1">{Object.entries(MOD_PRESETS).map(([key, p]) => <button type="button" class="btn btn-sm" data-preset={p.permissions.join(" ")} disabled={!p.permissions.every((x) => canGrant(actor, x))}>{p.label}</button>)}</span>
+    </div>
+    <div class="grid gap-4 p-4 sm:grid-cols-3">
+      {PERMISSION_GROUPS.map((g) => (
+        <fieldset>
+          <legend class="label">{g.label}</legend>
+          {g.items.map(([perm, label]) => (
+            <label class="flex items-start gap-2 py-0.5 text-sm"><input type="checkbox" name="perm" value={perm} checked={has.has(perm)} disabled={!canGrant(actor, perm)} class="mt-1" /> {label}</label>
+          ))}
+        </fieldset>
+      ))}
+    </div>
+    <p class="px-4 pb-3 text-xs text-muted">Mods never get team, settings, homepage, coupons, reports, logs, delete or export.</p>
+  </section>
+
+  <div class="sticky bottom-0 z-10 -mx-3 flex flex-wrap items-center gap-2 border-t border-line bg-bg px-3 py-2.5 md:-mx-6 md:px-6">
+    {member && (
+      <>
+        <button type="button" class="btn" data-reset>Reset password</button>
+        <button type="button" class:list={["btn", member.active && "btn-danger"]} data-active={member.active ? "0" : "1"}>{member.active ? "Disable" : "Enable"}</button>
+      </>
+    )}
+    <span id="dirty-note" class="text-sm text-muted" hidden>Unsaved changes</span>
+    <button type="submit" class="btn btn-primary ml-auto">{member ? "Save" : "Add member"}</button>
+  </div>
+</form>
+
+<dialog id="temp-pw" class="rounded-lg border border-line p-5" aria-labelledby="temp-pw-h">
+  <h2 id="temp-pw-h" class="mb-2 font-semibold">Temporary password</h2>
+  <p class="mb-3 text-sm text-muted">Give it to them privately. It won't be shown again. They must change it when they log in.</p>
+  <div class="mb-4 flex items-center gap-2"><code class="rounded-sm border border-line bg-canvas px-3 py-1.5 text-base" data-pw></code><button type="button" class="btn btn-sm" data-copy-pw>Copy</button></div>
+  <form method="dialog" class="text-right"><button class="btn btn-primary">Done</button></form>
+</dialog>
+
+<script>
+  import { api, confirmDialog, guardUnsaved, reloadWith, report, toast } from "../lib/ui-client.ts";
+
+  const form = document.getElementById("team-form") as HTMLFormElement | null;
+  if (form) {
+    const id = form.dataset.id;
+    const perms = form.querySelector<HTMLElement>("[data-perms]")!;
+    const boxes = [...form.querySelectorAll<HTMLInputElement>("input[name=perm]")];
+    const note = document.getElementById("dirty-note")!;
+    let dirty = false;
+    guardUnsaved(() => dirty);
+    const roleOf = () => String(new FormData(form).get("role"));
+    form.addEventListener("input", () => { dirty = true; note.hidden = false; perms.hidden = roleOf() !== "mod"; });
+
+    form.querySelectorAll<HTMLButtonElement>("[data-preset]").forEach((b) =>
+      b.addEventListener("click", () => {
+        const set = new Set(b.dataset.preset!.split(" "));
+        for (const x of boxes) if (!x.disabled) x.checked = set.has(x.value);
+        dirty = true; note.hidden = false;
+      }),
+    );
+
+    const showPassword = (pw: string, then: () => void) => {
+      const dlg = document.getElementById("temp-pw") as HTMLDialogElement;
+      dlg.querySelector("[data-pw]")!.textContent = pw;
+      dlg.querySelector("[data-copy-pw]")!.addEventListener("click", async () => {
+        try { await navigator.clipboard.writeText(pw); toast("Copied"); } catch { toast("Couldn't copy", "error"); }
+      });
+      dlg.addEventListener("close", then, { once: true });
+      dlg.showModal();
+    };
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const f = new FormData(form);
+      const body = {
+        name: String(f.get("name") ?? "").trim(),
+        email: String(f.get("email") ?? "").trim(),
+        role: roleOf(),
+        permissions: roleOf() === "mod" ? boxes.filter((b) => b.checked).map((b) => b.value) : [],
+      };
+      const r = await api<{ id: number; tempPassword: string }>(id ? `/api/team/${id}` : "/api/team", body, id ? "PUT" : "POST");
+      if (!report(r) || !r.ok) return;
+      dirty = false;
+      if (id) reloadWith("Saved.");
+      else showPassword(r.tempPassword, () => { sessionStorage.setItem("cbf_flash", "Member added."); location.href = "/team"; });
+    });
+
+    form.querySelector("[data-reset]")?.addEventListener("click", async () => {
+      if (!(await confirmDialog("Make a new temporary password? Their current password stops working and they're logged out.", "Reset password"))) return;
+      const r = await api<{ tempPassword: string }>(`/api/team/${id}`, { action: "reset_password" });
+      if (report(r) && r.ok) showPassword(r.tempPassword, () => reloadWith("Password reset."));
+    });
+
+    form.querySelector<HTMLButtonElement>("[data-active]")?.addEventListener("click", async (e) => {
+      const active = (e.currentTarget as HTMLButtonElement).dataset.active === "1";
+      if (!active && !(await confirmDialog("Disable this account? They are logged out everywhere and can't log in.", "Disable"))) return;
+      if (report(await api(`/api/team/${id}`, { action: "set_active", active }))) { dirty = false; reloadWith(active ? "Enabled." : "Disabled."); }
+    });
+  }
+</script>

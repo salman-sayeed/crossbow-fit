@@ -1,10 +1,102 @@
 ---
+// Activity log (logs.view): newest first, keyset pages of 50, filters in the URL. Read-only (append-only table).
+import { env } from "cloudflare:workers";
+import { listActivity, listActivityPeople } from "@crossbow/core/db/admin";
 import Base from "../layouts/Base.astro";
 import { requirePagePermission } from "../lib/auth.ts";
+import { ACTION_GROUPS, dhakaDayIso, diffLines, targetHref } from "../lib/logs.ts";
+import { fmtDate } from "../lib/orders-ui.ts";
 const admin = await requirePagePermission(Astro, "logs.view");
 if (admin instanceof Response) return admin;
+
+const q = Astro.url.searchParams;
+const personQ = q.get("person") ?? "";
+const person = personQ === "none" ? "none" : /^\d{1,9}$/.test(personQ) ? Number(personQ) : undefined;
+const action = (q.get("action") ?? "").trim().toLowerCase().replace(/[^a-z_.]/g, "").slice(0, 40);
+const fromDay = q.get("from") ?? "";
+const toDay = q.get("to") ?? "";
+const cursor = /^(\d{4}-\d{2}-\d{2}T[\d:.]+Z)~(\d{1,12})$/.exec(q.get("before") ?? "");
+
+const [people, page] = await Promise.all([
+  listActivityPeople(env.DB),
+  listActivity(env.DB, {
+    person,
+    action: action || undefined,
+    from: dhakaDayIso(fromDay),
+    to: dhakaDayIso(toDay, 1),
+    before: cursor ? { at: cursor[1]!, id: Number(cursor[2]) } : undefined,
+  }),
+]);
+const filtered = person !== undefined || !!action || !!fromDay || !!toDay;
+const nextUrl = (() => {
+  if (!page.next) return null;
+  const u = new URLSearchParams(q);
+  u.set("before", `${page.next.at}~${page.next.id}`);
+  return `/logs?${u}`;
+})();
+const firstUrl = (() => { const u = new URLSearchParams(q); u.delete("before"); return `/logs${u.size ? `?${u}` : ""}`; })();
+const who = (r: (typeof page.rows)[number]) =>
+  r.adminName ?? (r.adminId === null ? ((r.after as { actor?: string } | null)?.actor === "customer" ? "Customer" : "System") : `#${r.adminId}`);
 ---
-<Base title="Activity log · Crossbow Fit Admin">
-  <h1 class="text-xl font-bold">Activity log</h1>
-  <p>Activity log placeholder. Design comes later.</p>
+<Base title="Activity log" wide>
+  <h1 class="caps mb-3 text-base font-bold">Activity log</h1>
+
+  <form method="get" class="panel mb-4 flex flex-wrap items-end gap-2 p-3">
+    <div><label class="label" for="l-person">Person</label>
+      <select id="l-person" name="person" class="input py-1">
+        <option value="">Everyone</option>
+        {people.map((p) => <option value={p.id} selected={person === p.id}>{p.name}</option>)}
+        <option value="none" selected={person === "none"}>Customer / system</option>
+      </select></div>
+    <div><label class="label" for="l-action">Action</label>
+      <input id="l-action" name="action" value={action} list="l-actions" maxlength="40" placeholder="order. or order.status" class="input w-48 py-1" />
+      <datalist id="l-actions">{ACTION_GROUPS.map(([v, label]) => <option value={v}>{label}</option>)}</datalist></div>
+    <div><label class="label" for="l-from">From</label><input id="l-from" type="date" name="from" value={fromDay} class="input py-1" /></div>
+    <div><label class="label" for="l-to">To</label><input id="l-to" type="date" name="to" value={toDay} class="input py-1" /></div>
+    <button class="btn btn-sm btn-primary">Filter</button>
+    {filtered && <a href="/logs" class="btn btn-sm">Clear</a>}
+  </form>
+
+  <section class="panel overflow-x-auto">
+    {page.rows.length === 0 ? <p class="px-4 py-10 text-center text-muted">No activity{filtered && " for these filters"}.</p> : (
+      <table class="tbl">
+        <thead><tr><th>When</th><th>Who</th><th>Action</th><th>Target</th><th>Changes</th></tr></thead>
+        <tbody>{page.rows.map((r) => {
+          const href = targetHref(r.target);
+          const lines = diffLines(r.before, r.after);
+          const changed = lines.filter((l) => l.changed);
+          return (
+            <tr class="align-top">
+              <td class="whitespace-nowrap tabular-nums">{fmtDate(r.at)}</td>
+              <td class="whitespace-nowrap">{who(r)}</td>
+              <td><code class="text-xs">{r.action}</code></td>
+              <td class="whitespace-nowrap">{href ? <a href={href} class="link">{r.target}</a> : r.target}</td>
+              <td class="min-w-64">
+                {lines.length === 0 ? <span class="text-muted">—</span> : (
+                  <details>
+                    <summary class="cursor-pointer text-muted">{changed.length ? changed.map((l) => l.key).slice(0, 4).join(", ") + (changed.length > 4 ? ` +${changed.length - 4}` : "") : "details"}</summary>
+                    <table class="mt-2 w-full text-xs">
+                      <thead><tr class="text-left text-muted"><th class="pr-2 font-medium">Field</th><th class="pr-2 font-medium">Before</th><th class="font-medium">After</th></tr></thead>
+                      <tbody>{lines.map((l) => (
+                        <tr class:list={["border-t border-line", !l.changed && "text-muted"]}>
+                          <td class="py-1 pr-2 font-mono">{l.key}</td>
+                          <td class="max-w-80 py-1 pr-2 break-all"><span class:list={[l.changed && "text-accent"]}>{l.before}</span></td>
+                          <td class="max-w-80 py-1 break-all"><span class:list={[l.changed && "font-semibold"]}>{l.after}</span></td>
+                        </tr>
+                      ))}</tbody>
+                    </table>
+                  </details>
+                )}
+              </td>
+            </tr>
+          );
+        })}</tbody>
+      </table>
+    )}
+  </section>
+  <div class="mt-3 flex items-center gap-2 text-sm">
+    {cursor && <a href={firstUrl} class="btn btn-sm">Newest</a>}
+    {nextUrl && <a href={nextUrl} class="btn btn-sm ml-auto">Older →</a>}
+  </div>
+  <p class="mt-3 text-xs text-muted">The log can't be edited or deleted. Entries older than about a year are removed by the daily cleanup.</p>
 </Base>

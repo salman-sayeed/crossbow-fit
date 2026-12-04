@@ -18,12 +18,14 @@ const items: Item[] = [
   { href: "/categories", label: "Categories", icon: "grid", anyOf: ["products.edit", "settings.edit"] },
   { href: "/size-charts", label: "Size charts", icon: "ruler", anyOf: ["products.edit"] },
   { href: "/hero", label: "Homepage", icon: "image", anyOf: ["settings.edit"] },
-  { href: "#", label: "Coupons", icon: "ticket", anyOf: ["settings.edit"], soon: true },
-  { href: "#", label: "Settings", icon: "cog", anyOf: ["settings.edit"], soon: true },
-  { href: "#", label: "Team", icon: "users", anyOf: ["mods.manage", "admins.manage"], soon: true },
-  { href: "#", label: "Customers", icon: "user", anyOf: ["customers.block", "customers.check"], soon: true },
-  { href: "#", label: "Reports", icon: "chart", anyOf: ["reports.view"], soon: true },
-  { href: "#", label: "Activity log", icon: "list", anyOf: ["logs.view"], soon: true },
+  { href: "/coupons", label: "Coupons", icon: "ticket", anyOf: ["coupons.manage"] },
+  { href: "/settings", label: "Settings", icon: "cog", anyOf: ["settings.edit"] },
+  { href: "/team", label: "Team", icon: "users", anyOf: ["mods.manage", "admins.manage"] },
+  { href: "/account", label: "My account", icon: "user", anyOf: [] },
+  { href: "/customers", label: "Customers", icon: "user", anyOf: ["customers.block", "customers.check"] },
+  { href: "/reports", label: "Reports", icon: "chart", anyOf: ["reports.view"] },
+  { href: "/logs", label: "Activity log", icon: "list", anyOf: ["logs.view"] },
+  { href: "/export", label: "Export", icon: "download", anyOf: ["data.export"] },
 ];
 const visible = items.filter((l) => l.anyOf.length === 0 || l.anyOf.some((p) => can(admin, p)));
 const isActive = (href: string) => (href === "/" ? path === "/" : path === href || path.startsWith(`${href}/`));
@@ -47,7 +49,7 @@ const storeUrl = env.STORE_URL ?? "https://crossbowfit.com";
       </a>
       {admin && (
         <div class="ml-auto flex items-center gap-2 text-sm">
-          <span class="hidden font-medium sm:inline">{admin.name}</span>
+          <a href="/account" class="hidden font-medium hover:underline sm:inline" title="My account">{admin.name}</a>
           <span class="pill border-ink">{admin.role}</span>
           <a href={storeUrl} target="_blank" rel="noopener" class="btn btn-sm">View store</a>
           <form method="post" action="/logout"><button type="submit" class="btn btn-sm">Log out</button></form>

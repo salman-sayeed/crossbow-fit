@@ -1,0 +1,117 @@
+---
+// Customers: look up a phone (customers.check) and blocked numbers (customers.block).
+import { env } from "cloudflare:workers";
+import { DEFAULT_CURRENCY } from "@crossbow/core/constants";
+import { getCustomerHistory, listBlockedPhones, listOrders } from "@crossbow/core/db/admin";
+import { can } from "@crossbow/core/permissions";
+import Base from "../layouts/Base.astro";
+import CustomerHistory from "../components/CustomerHistory.astro";
+import OrdersTable from "../components/OrdersTable.astro";
+import { requirePagePermission } from "../lib/auth.ts";
+import { summaryForViewer } from "../lib/contact.ts";
+import { fmtDate } from "../lib/orders-ui.ts";
+const admin = await requirePagePermission(Astro, "customers.check", "customers.block");
+if (admin instanceof Response) return admin;
+const canCheck = can(admin, "customers.check");
+const canBlock = can(admin, "customers.block");
+const tabs = [...(canCheck ? [["lookup", "Phone lookup"] as const] : []), ...(canBlock ? [["blocked", "Blocked numbers"] as const] : [])];
+const asked = Astro.url.searchParams.get("tab");
+const tab = tabs.find(([t]) => t === asked)?.[0] ?? tabs[0]![0];
+const q = (Astro.url.searchParams.get("phone") ?? "").trim().slice(0, 20);
+
+const [history, blocked] = await Promise.all([
+  canCheck && q ? getCustomerHistory(env.DB, q) : Promise.resolve(null),
+  canBlock && tab === "blocked" ? listBlockedPhones(env.DB) : Promise.resolve([]),
+]);
+const orders = history && can(admin, "orders.view") ? (await listOrders(env.DB, { phone: history.phone, pageSize: 50 })).orders.map((o) => summaryForViewer(o, admin)) : [];
+---
+<Base title="Customers">
+  <h1 class="caps mb-3 text-base font-bold">Customers</h1>
+  <nav class="mb-4 flex gap-1 border-b border-line" aria-label="Customers sections">
+    {tabs.map(([t, label]) => (
+      <a href={`/customers?tab=${t}`} aria-current={t === tab ? "page" : undefined}
+        class:list={["-mb-px border-b-2 px-3 py-2 text-sm whitespace-nowrap", t === tab ? "border-accent font-semibold text-ink" : "border-transparent text-muted hover:text-ink"]}>{label}</a>
+    ))}
+  </nav>
+
+  {tab === "lookup" && (
+    <div class="flex max-w-5xl flex-col gap-4">
+      <form method="get" class="panel flex flex-wrap items-end gap-2 p-4">
+        <input type="hidden" name="tab" value="lookup" />
+        <div><label class="label" for="c-q">Phone number</label><input id="c-q" name="phone" value={q} required inputmode="tel" maxlength="20" placeholder="017XXXXXXXX" class="input w-56" /></div>
+        <button class="btn btn-primary">Look up</button>
+      </form>
+      {q && !history && <p class="panel p-4 text-sm text-accent">Enter a valid Bangladesh mobile number.</p>}
+      {history && (
+        <>
+          <section class="panel">
+            <div class="panel-h">{history.phone}
+              {canBlock && !history.blocked && <button type="button" class="btn btn-sm btn-danger" data-block={history.phone}>Block number</button>}
+              {canBlock && history.blocked && <button type="button" class="btn btn-sm" data-unblock={history.phone}>Unblock</button>}
+            </div>
+            <div class="p-4"><CustomerHistory history={history} currency={DEFAULT_CURRENCY} /></div>
+          </section>
+          {can(admin, "orders.view") && (
+            <section class="panel">
+              <div class="panel-h">Orders <span class="text-muted">main or alt phone, newest first{orders.length === 50 && " (latest 50)"}</span></div>
+              <OrdersTable orders={orders} empty="No orders with this number." />
+            </section>
+          )}
+          <section class="panel p-4 text-sm text-muted"><p class="font-medium text-ink">Courier check</p><p>Coming soon: delivery success rate from the couriers for this number.</p></section>
+        </>
+      )}
+    </div>
+  )}
+
+  {tab === "blocked" && (
+    <div class="flex max-w-4xl flex-col gap-4">
+      <form class="panel flex flex-wrap items-end gap-2 p-4" data-block-form>
+        <div><label class="label" for="b-phone">Phone number</label><input id="b-phone" name="phone" required inputmode="tel" maxlength="20" placeholder="017XXXXXXXX" class="input w-48" /></div>
+        <div class="min-w-48 flex-1"><label class="label" for="b-reason">Reason</label><input id="b-reason" name="reason" maxlength="200" placeholder="Fake orders, refused twice…" class="input" /></div>
+        <button class="btn btn-primary">Block</button>
+      </form>
+      <p class="text-xs text-muted">A blocked number can't place orders. Checkout only says "Please contact us to place this order".</p>
+      <section class="panel overflow-x-auto">
+        {blocked.length === 0 ? <p class="px-4 py-10 text-center text-muted">No blocked numbers.</p> : (
+          <table class="tbl">
+            <thead><tr><th>Phone</th><th>Reason</th><th>Blocked by</th><th>When</th><th></th></tr></thead>
+            <tbody>{blocked.map((b) => (
+              <tr>
+                <td class="tabular-nums">{canCheck ? <a href={`/customers?tab=lookup&phone=${b.phone}`} class="link">{b.phone}</a> : b.phone}</td>
+                <td>{b.reason || <span class="text-muted">—</span>}</td>
+                <td>{b.blockedBy ?? <span class="text-muted">—</span>}</td>
+                <td class="whitespace-nowrap">{fmtDate(b.blockedAt)}</td>
+                <td class="text-right"><button type="button" class="btn btn-sm" data-unblock={b.phone}>Unblock</button></td>
+              </tr>
+            ))}</tbody>
+          </table>
+        )}
+      </section>
+    </div>
+  )}
+</Base>
+
+<script>
+  import { api, confirmDialog, reloadWith, report } from "../lib/ui-client.ts";
+
+  const block = async (phone: string, reason: string) => {
+    if (report(await api("/api/customers/block", { phone, reason }))) reloadWith("Number blocked.");
+  };
+  document.querySelector<HTMLFormElement>("[data-block-form]")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget as HTMLFormElement);
+    void block(String(f.get("phone") ?? ""), String(f.get("reason") ?? ""));
+  });
+  document.querySelectorAll<HTMLButtonElement>("[data-block]").forEach((b) =>
+    b.addEventListener("click", () => {
+      const reason = window.prompt("Reason for blocking (optional)") ;
+      if (reason !== null) void block(b.dataset.block!, reason);
+    }),
+  );
+  document.querySelectorAll<HTMLButtonElement>("[data-unblock]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      if (!(await confirmDialog(`Unblock ${b.dataset.unblock}? They can place orders again.`, "Unblock", false))) return;
+      if (report(await api("/api/customers/block", { phone: b.dataset.unblock }, "DELETE"))) reloadWith("Number unblocked.");
+    }),
+  );
+</script>

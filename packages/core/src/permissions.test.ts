@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MOD_PRESETS, PERMISSIONS, type PermissionSubject, SYSADMIN_ONLY_PERMISSIONS, can, canGrant, canManageAdmin } from "./permissions.ts";
+import { ADMIN_ONLY_PERMISSIONS, MOD_PERMISSIONS, MOD_PRESETS, PERMISSIONS, type PermissionSubject, SYSADMIN_ONLY_PERMISSIONS, can, canGrant, canManageAdmin } from "./permissions.ts";
 
 const sysadmin: PermissionSubject = { role: "sysadmin", permissions: [], active: true };
 const admin: PermissionSubject = { role: "admin", permissions: [], active: true };
@@ -30,6 +30,23 @@ describe("can", () => {
     expect(can(sneaky, "data.export")).toBe(false);
   });
 
+  it("mod can never use admin-only (team, settings, reports, logs, coupons), even if stored", () => {
+    const sneaky: PermissionSubject = { role: "mod", permissions: [...PERMISSIONS], active: true };
+    for (const p of ADMIN_ONLY_PERMISSIONS) expect(can(sneaky, p)).toBe(false);
+    for (const p of MOD_PERMISSIONS) expect(can(sneaky, p)).toBe(true);
+  });
+
+  it("payment numbers and delivery zones are sysadmin only", () => {
+    for (const p of ["settings.payments", "settings.delivery", "data.delete", "data.export", "admins.manage"] as const) {
+      expect(can(sysadmin, p)).toBe(true);
+      expect(can(admin, p)).toBe(false);
+    }
+  });
+
+  it("admin has coupons, settings, reports, logs and mods", () => {
+    for (const p of ADMIN_ONLY_PERMISSIONS) expect(can(admin, p)).toBe(true);
+  });
+
   it("admin role ignores a stored permissions list", () => {
     expect(can({ role: "admin", permissions: ["admins.manage"], active: true }, "admins.manage")).toBe(false);
   });
@@ -49,7 +66,14 @@ describe("can", () => {
 describe("canGrant", () => {
   it("admin can grant normal permissions", () => {
     expect(canGrant(admin, "orders.view")).toBe(true);
-    expect(canGrant(admin, "settings.edit")).toBe(true);
+    expect(canGrant(admin, "products.edit")).toBe(true);
+  });
+
+  it("nobody can grant admin-only permissions to a mod", () => {
+    for (const p of ADMIN_ONLY_PERMISSIONS) {
+      expect(canGrant(sysadmin, p)).toBe(false);
+      expect(canGrant(admin, p)).toBe(false);
+    }
   });
 
   it("nobody can grant sysadmin-only permissions to a mod", () => {
@@ -63,10 +87,9 @@ describe("canGrant", () => {
     expect(canGrant(orderMod, "orders.view")).toBe(false);
   });
 
-  it("a mod with mods.manage can only grant what they have", () => {
-    expect(canGrant(modManager, "orders.view")).toBe(true);
-    expect(canGrant(modManager, "mods.manage")).toBe(true);
-    expect(canGrant(modManager, "products.edit")).toBe(false);
+  it("a mod can't grant anything, even with mods.manage stored", () => {
+    expect(canGrant(modManager, "orders.view")).toBe(false);
+    expect(canGrant(modManager, "mods.manage")).toBe(false);
   });
 
   it("inactive granter can't grant", () => {
@@ -99,16 +122,15 @@ describe("canManageAdmin", () => {
     expect(canManageAdmin(modMgr, { id: 9, role: "admin" })).toBe(false);
   });
 
-  it("mods.manage is needed to change mods", () => {
+  it("only sysadmin and admins change mods", () => {
     expect(canManageAdmin(sys, { id: 9, role: "mod" })).toBe(true);
     expect(canManageAdmin(adm, { id: 9, role: "mod" })).toBe(true);
-    expect(canManageAdmin(modMgr, { id: 9, role: "mod" })).toBe(true);
+    expect(canManageAdmin(modMgr, { id: 9, role: "mod" })).toBe(false);
     expect(canManageAdmin(plainMod, { id: 9, role: "mod" })).toBe(false);
   });
 
   it("nobody manages their own account here", () => {
     expect(canManageAdmin(adm, { id: 2, role: "admin" })).toBe(false);
-    expect(canManageAdmin(modMgr, { id: 3, role: "mod" })).toBe(false);
   });
 
   it("inactive or missing actor can't", () => {

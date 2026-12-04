@@ -1,0 +1,25 @@
+---
+import { env } from "cloudflare:workers";
+import { getTeamMember } from "@crossbow/core/db/admin";
+import { canManageAdmin } from "@crossbow/core/permissions";
+import Base from "../../layouts/Base.astro";
+import TeamForm from "../../components/TeamForm.astro";
+import { requirePagePermission } from "../../lib/auth.ts";
+import { intParam } from "../../lib/route.ts";
+const admin = await requirePagePermission(Astro, "mods.manage", "admins.manage");
+if (admin instanceof Response) return admin;
+const id = intParam(Astro.params.id);
+const found = id ? await getTeamMember(env.DB, id) : null;
+// The sysadmin, yourself and anyone you can't manage: no edit page at all.
+const member = found && canManageAdmin(admin, found) ? found : null;
+if (!member) Astro.response.status = 404;
+---
+<Base title={member?.name ?? "Not found"}>
+  {!member ? <div class="panel p-6"><h1 class="mb-2 font-semibold">Team member not found</h1><a href="/team" class="link">Back</a></div> : (
+    <>
+      <div class="mb-4 flex items-center gap-2"><a href="/team" class="text-muted hover:text-ink">Team /</a><h1 class="caps text-base font-bold">{member.name}</h1>
+        {!member.active && <span class="pill border-line bg-canvas text-muted">disabled</span>}</div>
+      <TeamForm actor={admin} member={member} />
+    </>
+  )}
+</Base>

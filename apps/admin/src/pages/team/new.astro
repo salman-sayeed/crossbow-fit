@@ -1,0 +1,11 @@
+---
+import Base from "../../layouts/Base.astro";
+import TeamForm from "../../components/TeamForm.astro";
+import { requirePagePermission } from "../../lib/auth.ts";
+const admin = await requirePagePermission(Astro, "mods.manage", "admins.manage");
+if (admin instanceof Response) return admin;
+---
+<Base title="Add team member">
+  <div class="mb-4 flex items-center gap-2"><a href="/team" class="text-muted hover:text-ink">Team /</a><h1 class="caps text-base font-bold">New</h1></div>
+  <TeamForm actor={admin} member={null} />
+</Base>

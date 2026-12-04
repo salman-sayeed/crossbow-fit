@@ -5,6 +5,7 @@ import { error } from "@crossbow/core/http";
 import { SESSION_COOKIE, clearSessionCookie, isPublicPath, sessionSecret } from "./lib/auth.ts";
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+const PASSWORD_CHANGE_PATHS = new Set(["/account", "/api/account/password", "/logout"]);
 
 export const onRequest = defineMiddleware(async (ctx, next) => {
   const { request, url, cookies, locals } = ctx;
@@ -30,6 +31,12 @@ export const onRequest = defineMiddleware(async (ctx, next) => {
     if (isApi) return error(401, "unauthorized", "Please log in.");
     const nextPath = url.pathname + url.search;
     return ctx.redirect(`/login${nextPath !== "/" ? `?next=${encodeURIComponent(nextPath)}` : ""}`, 302);
+  }
+
+  // A password someone else set (new member, reset): choose your own before anything else.
+  if (locals.admin?.mustChangePassword && !PASSWORD_CHANGE_PATHS.has(url.pathname.replace(/\/+$/, ""))) {
+    if (isApi) return error(403, "password_change_required", "Choose a new password first (My account).");
+    return ctx.redirect("/account", 302);
   }
 
   const response = await next();

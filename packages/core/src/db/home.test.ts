@@ -1,7 +1,7 @@
 // Home page data (getHomePage), hero slides and the category row against a real local D1.
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { heroSlideInput, homeCategoriesInput, productInput } from "../schema/index.ts";
+import { SETTINGS_TABS, heroSlideInput, homeCategoriesInput, productInput } from "../schema/index.ts";
 import { upsertCategory } from "./categories.ts";
 import type { Database } from "./client.ts";
 import {
@@ -15,7 +15,7 @@ import {
   updateHeroSlide,
 } from "./home.ts";
 import { createProduct } from "./products.ts";
-import { updateSettings } from "./settings.ts";
+import { getLastChanges, updateSettings } from "./settings.ts";
 import { type TestDb, createTestDb, insertTestAdmin } from "./test-db.ts";
 
 let t: TestDb;
@@ -130,6 +130,38 @@ describe("getHomePage", () => {
     expect((await updateHeroSlide(db, inactive.id, slide(4, { active: true }), me)).ok).toBe(true);
     const actions = (await db.prepare("SELECT action FROM activity_logs WHERE action LIKE 'hero.%'").all<{ action: string }>()).results.map((r) => r.action);
     expect(new Set(actions)).toEqual(new Set(["hero.create", "hero.reorder", "hero.delete", "hero.update"]));
+  });
+
+  it("hides New arrivals / Best selling when switched off", async () => {
+    await updateSettings(db, { homeSections: { newArrivals: false, bestSelling: true } }, me);
+    let home = await getHomePage(db);
+    expect(home.homeSections).toEqual({ newArrivals: false, bestSelling: true });
+    expect(home.newArrivals).toEqual([]);
+    await updateSettings(db, { homeSections: { newArrivals: true, bestSelling: false } }, me);
+    home = await getHomePage(db);
+    expect(home.bestSelling).toEqual([]);
+    expect(home.newArrivals.length).toBeGreaterThan(0);
+    await updateSettings(db, { homeSections: { newArrivals: true, bestSelling: true } }, me);
+  });
+
+  it("settings tabs: logs only the changed fields; last change per tab", async () => {
+    expect((await getLastChanges(db, ["settings.general"]))["settings.general"]).toBeNull();
+    await updateSettings(db, { storeOpen: true, announcements: ["Hi"] }, me, "settings.general");
+    const log = await db.prepare("SELECT before, after FROM activity_logs WHERE action = 'settings.general'").first<{ before: string; after: string }>();
+    expect(Object.keys(JSON.parse(log!.after)).sort()).toEqual(["announcements", "storeOpen"]);
+    const last = await getLastChanges(db, ["settings.general", "settings.payments"]);
+    expect(last["settings.general"]).toMatchObject({ by: expect.any(String), at: expect.any(String) });
+    expect(last["settings.payments"]).toBeNull();
+    const plan = await db.prepare("EXPLAIN QUERY PLAN SELECT at FROM activity_logs WHERE action = ? ORDER BY at DESC LIMIT 1").bind("x").all<{ detail: string }>();
+    expect(plan.results.map((r) => r.detail).join(" ")).toContain("activity_logs_action");
+  });
+
+  it("settings tab inputs: delivery/payments need the sysadmin permissions", () => {
+    expect(SETTINGS_TABS.delivery.permission).toBe("settings.delivery");
+    expect(SETTINGS_TABS.payments.permission).toBe("settings.payments");
+    expect(SETTINGS_TABS.contact.input.safeParse({ contact: { phone: "abc" }, socials: {} }).success).toBe(false);
+    expect(SETTINGS_TABS.contact.input.safeParse({ contact: {}, socials: { facebook: "javascript:alert(1)" } }).success).toBe(false);
+    expect(SETTINGS_TABS.contact.input.safeParse({ contact: { phone: "+880 1895 681526" }, socials: { facebook: "https://facebook.com/x" } }).success).toBe(true);
   });
 
   it("schema: links and dates", () => {

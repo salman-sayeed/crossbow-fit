@@ -25,10 +25,13 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  await db.batch([db.prepare("DELETE FROM sessions"), db.prepare("DELETE FROM phone_checks"), db.prepare("DELETE FROM activity_logs")]);
+  // activity_logs are append-only (trigger): tests count their own rows by action instead.
+  await db.batch([db.prepare("DELETE FROM sessions"), db.prepare("DELETE FROM phone_checks")]);
 });
 
 const count = async (table: string) => (await db.prepare(`SELECT count(*) AS n FROM ${table}`).first<{ n: number }>())!.n;
+const countLogs = async (action: string) =>
+  (await db.prepare("SELECT count(*) AS n FROM activity_logs WHERE action = ?").bind(action).first<{ n: number }>())!.n;
 
 async function addSession(id: string, expiresAt: string) {
   await db.prepare("INSERT INTO sessions (id, admin_id, expires_at, created_at) VALUES (?, 1, ?, ?)").bind(id, expiresAt, ago(DAY)).run();
@@ -72,7 +75,13 @@ describe("cleanupExpired", () => {
     await addLog(ago(364 * DAY));
     await addLog(ago(1 * DAY));
     expect((await cleanupExpired(db, NOW)).activityLogs).toBe(2);
-    expect(await count("activity_logs")).toBe(2);
+    expect(await countLogs("test")).toBe(2);
+  });
+
+  it("activity logs can't be edited or deleted (except by the yearly cleanup)", async () => {
+    await addLog(new Date().toISOString());
+    await expect(db.prepare("UPDATE activity_logs SET action = 'x' WHERE action = 'test'").run()).rejects.toThrow(/append-only/);
+    await expect(db.prepare("DELETE FROM activity_logs WHERE action = 'test'").run()).rejects.toThrow(/append-only/);
   });
 
   it("returns zeros when there is nothing to delete", async () => {
@@ -96,7 +105,7 @@ describe("cleanupExpired", () => {
       expect(first).toMatchObject({ activityLogs: CLEANUP_MAX_ROWS_PER_TABLE, more: true });
       const second = await cleanupExpired(db, NOW);
       expect(second).toMatchObject({ activityLogs: extra, more: false });
-      expect(await count("activity_logs")).toBe(0);
+      expect(await countLogs("bulk")).toBe(0);
     },
     30_000,
   );

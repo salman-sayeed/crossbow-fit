@@ -31,6 +31,8 @@ export interface HomePage {
   /** null = no side image set. */
   heroSide: Settings["heroSide"] | null;
   heroInterval: number;
+  /** Which product sections show (settings.homeSections). A hidden one comes back empty. */
+  homeSections: Settings["homeSections"];
   /** Categories with show_on_home and at least one active product, in home order. */
   categories: HomeCategory[];
   /** Newest first, in stock first. */
@@ -133,9 +135,10 @@ export async function getHomePage(db: Database, opts: { now?: Date } = {}): Prom
     })),
     heroSide: settings.heroSide.imageKey ? settings.heroSide : null,
     heroInterval: settings.heroInterval,
+    homeSections: settings.homeSections,
     categories,
-    newArrivals: newest.slice(0, HOME_SECTION_PRODUCTS),
-    bestSelling,
+    newArrivals: settings.homeSections.newArrivals ? newest.slice(0, HOME_SECTION_PRODUCTS) : [],
+    bestSelling: settings.homeSections.bestSelling ? bestSelling : [],
   };
 }
 

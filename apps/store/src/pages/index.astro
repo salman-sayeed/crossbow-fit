@@ -38,20 +38,20 @@ const ld = JSON.stringify(organization).replace(/</g, "\\u003c");
   <h1 class="sr-only">Crossbow Fit: retro-inspired clothing, made in Bangladesh</h1>
   <Hero slides={home.slides} side={home.heroSide} interval={home.heroInterval} />
   <CategoryRow categories={home.categories} />
-  <HomeProducts
+  {home.homeSections.newArrivals && <HomeProducts
     id="home-new"
     title="New arrivals"
     subtitle="Fresh from the latest drop."
     products={home.newArrivals}
     viewAllHref="/shop?sort=newest"
-  />
-  <HomeProducts
+  />}
+  {home.homeSections.bestSelling && <HomeProducts
     id="home-best"
     title="Best selling"
     subtitle="What everyone's wearing right now."
     products={home.bestSelling}
     viewAllHref="/shop?sort=popular"
-  />
+  />}
   <QuickBuy />
   <SizeChartModal />
   <script type="application/ld+json" set:html={ld} />

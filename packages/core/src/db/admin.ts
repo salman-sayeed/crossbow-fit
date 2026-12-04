@@ -81,14 +81,58 @@ export {
   type AdminWithHash,
   getAdminNames,
 } from "./admins.ts";
-export { updateSettings } from "./settings.ts";
+export {
+  listTeam,
+  getTeamMember,
+  createTeamMember,
+  updateTeamMember,
+  setTeamMemberActive,
+  resetTeamMemberPassword,
+  updateOwnName,
+  changeOwnPassword,
+  type TeamError,
+  type TeamResult,
+} from "./team.ts";
+export {
+  getCustomerHistory,
+  listBlockedPhones,
+  blockPhone,
+  unblockPhone,
+  type CustomerHistory,
+  type BlockedPhone,
+  type BlockResult,
+} from "./customers.ts";
+export { updateSettings, getLastChanges, type SettingsChange } from "./settings.ts";
 export {
   getCouponByCode,
+  listCoupons,
+  couponStatus,
+  COUPON_STATUSES,
+  type CouponStatus,
   createCoupon,
   updateCoupon,
   deactivateCoupon,
   type Coupon,
   type CouponWriteResult,
 } from "./coupons.ts";
-export { logActivity, type ActivityEntry } from "./activityLogs.ts";
+export { logActivity, listActivity, listActivityPeople, type ActivityEntry, type ActivityRow, type ActivityFilter } from "./activityLogs.ts";
 export { cleanupExpired, type CleanupResult } from "./maintenance.ts";
+export {
+  getReport,
+  resolveReportRange,
+  dhakaToday,
+  REPORT_RANGES,
+  SOLD_STATUSES,
+  type Report,
+  type ReportRange,
+  type ReportRangeId,
+} from "./reports.ts";
+export {
+  exportOrdersChunk,
+  exportProductsChunk,
+  logExport,
+  csvLine,
+  ORDER_EXPORT_COLUMNS,
+  PRODUCT_EXPORT_COLUMNS,
+  type ExportCursor,
+} from "./exports.ts";

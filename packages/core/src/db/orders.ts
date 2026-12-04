@@ -20,6 +20,7 @@ import { logStatement } from "./activityLogs.ts";
 import { loadCartVariants, mergeCartItems } from "./cart.ts";
 import { type Actor, type Database, isConstraintError, nowIso, parseJson, placeholders } from "./client.ts";
 import { type CouponCheck, validateCoupon } from "./coupons.ts";
+import { isPhoneBlocked } from "./customers.ts";
 import { getSettings } from "./settings.ts";
 
 // ---------------------------------------------------------------------------
@@ -290,7 +291,7 @@ export async function createOrder(db: Database, input: CheckoutInput): Promise<C
 
   const settings = await getSettings(db);
   if (!settings.storeOpen) return { ok: false, error: "store_closed" };
-  if (settings.blockedPhones.includes(input.customer.phone)) return { ok: false, error: "blocked" };
+  if (await isPhoneBlocked(db, input.customer.phone)) return { ok: false, error: "blocked" };
   if (!checkoutPaymentMethods(settings).includes(input.payment.method)) {
     return { ok: false, error: "payment_method_unavailable" };
   }
@@ -585,6 +586,8 @@ export interface ListOrdersOptions {
   /** Only orders with a pending customer cancellation request (index orders_cancel_pending). */
   cancelRequested?: boolean;
   phone?: string;
+  /** Orders that used this coupon code (partial index orders_coupon_created). */
+  couponCode?: string;
   /** `nextCursor` from the previous page. Omit for the first page. */
   cursor?: string;
   pageSize?: number; // default 50, max 100
@@ -630,6 +633,10 @@ export async function listOrders(
     params.push(opts.to);
   }
   if (opts.cancelRequested) where.push(PENDING);
+  if (opts.couponCode) {
+    where.push("coupon_code = ?");
+    params.push(opts.couponCode.trim().toUpperCase());
+  }
   let phoneInput = opts.phone;
   const q = opts.q?.trim();
   if (q) {
