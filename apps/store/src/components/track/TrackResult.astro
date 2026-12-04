@@ -2,6 +2,8 @@
 // Tracking result. Only gets TrackedOrder (customer-safe fields, see core).
 // Interactive bits (copy, cancel dialog, details open on desktop) are wired by
 // track.ts with event delegation, so this HTML can be swapped in after a fetch.
+// Look: the status is a red rubber stamp (`.track-stamp`) and the progress a
+// dashed road with a parcel at the current step (`.track-road`), both in global.css.
 import type { TrackedOrder } from "@crossbow/core/db/store";
 import type { OrderStatus } from "@crossbow/core/constants";
 import { formatMoney } from "@crossbow/core/utils/money";
@@ -81,7 +83,7 @@ const h2 = "caps text-xs font-semibold";
       </button>
     </div>
     <p class="mt-1 text-sm text-muted">Placed on <time datetime={order.createdAt}>{fmtDate(order.createdAt)}</time></p>
-    <p class="caps mt-4 text-2xl font-bold md:text-3xl" data-status>{LABEL[order.status]}</p>
+    <p class="mt-6 mb-2 pl-1"><span class="track-stamp">{LABEL[order.status]}</span></p>
   </header>
   <p class="sr-only" role="status" data-copy-status></p>
 
@@ -94,25 +96,15 @@ const h2 = "caps text-xs font-semibold";
             const state = i < current ? "done" : i === current ? "current" : "todo";
             const at = state === "todo" ? null : reachedAt(step);
             return (
-              <li class="relative flex-1 pb-7 pl-9 last:pb-0 md:pt-9 md:pb-0 md:pl-0" aria-current={state === "current" ? "step" : undefined}>
+              <li class="relative min-h-8 flex-1 pt-1.5 pb-8 pl-12 last:pb-0 md:pt-12 md:pb-0 md:pl-0" aria-current={state === "current" ? "step" : undefined}>
                 {i < STEPS.length - 1 && (
-                  <span
-                    aria-hidden="true"
-                    class:list={[
-                      "absolute top-6 bottom-1 left-[9.5px] w-px md:top-[9.5px] md:right-1 md:bottom-auto md:left-7 md:h-px md:w-auto",
-                      i < current ? "bg-ink" : "bg-line",
-                    ]}
-                  />
+                  <span aria-hidden="true" class:list={["track-road", i < current && "track-road-done"]} />
                 )}
-                <span
-                  aria-hidden="true"
-                  class:list={[
-                    "absolute top-0 left-0 size-5 rounded-full",
-                    state === "done" && "bg-ink",
-                    state === "current" && "bg-ink outline-2 outline-offset-2 outline-accent",
-                    state === "todo" && "border bg-line",
-                  ]}
-                />
+                <span aria-hidden="true" class="absolute top-0 left-0 flex size-8 items-center justify-center">
+                  {state === "done" && <span class="flex size-6 items-center justify-center rounded-full bg-ink text-bg"><Icon name="check" size={14} /></span>}
+                  {state === "current" && <span class="track-parcel"><Icon name="package" size={18} /></span>}
+                  {state === "todo" && <span class="size-3 rounded-full border-2 border-field bg-bg" />}
+                </span>
                 <p class:list={["text-sm font-medium", state === "todo" && "text-muted"]}>
                   {LABEL[step]}
                   <span class="sr-only">{state === "done" ? ", done" : state === "current" ? ", current step" : ", not yet"}</span>

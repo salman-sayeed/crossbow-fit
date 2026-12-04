@@ -1,16 +1,50 @@
 ---
-// Privacy policy: content/privacy.md.
-import Breadcrumbs from "../components/Breadcrumbs.astro";
-import Layout from "../layouts/Layout.astro";
+// Privacy policy: content/privacy.md in DocPage. "At a glance" summarises the
+// markdown: update it when the policy changes.
+import DocPage from "../components/doc/DocPage.astro";
+import Icon, { type IconName } from "../components/layout/Icon.astro";
+import { whatsappHref } from "../lib/contact.ts";
 import { loadContentPage } from "../lib/content";
+import { requestSettings } from "../lib/settings.ts";
 
 const page = await loadContentPage("privacy");
-const title = page?.title || "Privacy policy";
+const { contact } = await requestSettings(Astro.request);
+const wa = whatsappHref(contact.whatsapp);
+const cards: { icon: IconName; title: string; items: string[] }[] = [
+  { icon: "user", title: "What we collect", items: ["Your name and phone number", "Your delivery address", "What you ordered"] },
+  { icon: "shield", title: "What we never do", items: ["Sell your data", "Ask for your bKash/Nagad PIN or OTP"] },
+  { icon: "share", title: "Who we share with", items: ["The courier, to deliver", "Cloudflare, which hosts the site", "Meta, for our ads"] },
+  { icon: "sliders", title: "Your choices", items: ["See or fix your data", "Ask us to delete it", "Stop marketing messages"] },
+];
 ---
-<Layout title={title} description={page?.description ?? "How Crossbow Fit collects and uses your information."}>
-  <Breadcrumbs items={[{ label: title }]} />
-  <div class="mx-auto max-w-[720px]">
-    <h1 class="caps text-xl font-bold md:text-2xl">{title}</h1>
-    {page ? <div class="prose-cf mt-8"><Fragment set:html={page.html} /></div> : <p class="mt-3 text-muted">Coming soon.</p>}
-  </div>
-</Layout>
+<DocPage
+  page={page}
+  title={page?.title || "Privacy policy"}
+  description={page?.description ?? "How Crossbow Fit collects and uses your information."}
+  eyebrow="Privacy"
+  heading="Privacy Policy"
+  subtitle="What we collect, and what we don't."
+>
+  {page && (
+    <section slot="summary" aria-labelledby="at-a-glance">
+      <h2 id="at-a-glance" class="caps text-xs font-bold">At a glance</h2>
+      <ul class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {cards.map((c, i) => (
+          <li class="rounded-card border p-5">
+            <span class="flex size-10 items-center justify-center rounded-button bg-summary" aria-hidden="true"><Icon name={c.icon} size={20} /></span>
+            <h3 class="caps mt-4 text-xs font-bold">{c.title}</h3>
+            <ul class="mt-2 grid gap-1 text-sm text-muted">
+              {c.items.map((t) => <li>{t}</li>)}
+            </ul>
+            {i === cards.length - 1 && (contact.email || wa) && (
+              <p class="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                {contact.email && <a href={`mailto:${contact.email}`} class="underline underline-offset-4 hover:text-accent">Email us</a>}
+                {wa && <a href={wa} target="_blank" rel="noopener" class="underline underline-offset-4 hover:text-accent">WhatsApp</a>}
+              </p>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  )}
+</DocPage>

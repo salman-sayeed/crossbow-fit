@@ -11,6 +11,11 @@
 // - faq: every "### Question" and what follows it (up to the next heading or ---)
 //   becomes <details class="faq-item"><summary><h3>…</h3></summary><div class="faq-answer">…</div></details>,
 //   grouped under the "## Section" headings; the same text feeds FAQPage JSON-LD.
+//   A "**Question?**" paragraph (the answer on the next line) counts as a "### Question".
+// - every "##" heading gets an id (slug) for the table of contents, and a leading
+//   "3. " is dropped (the page draws its own big 01, 02… numbers).
+// - "_Last updated: …_" as its own paragraph is taken out and shown as a pill.
+// - terms: the sections in CALLOUTS are wrapped in <div class="doc-callout">.
 import { getEntry } from "astro:content";
 
 export type ContentPageId = "terms" | "privacy" | "faq";
@@ -19,10 +24,23 @@ export interface ContentPage {
   title?: string;
   description?: string;
   html: string;
+  /** "4 December 2026", from a "_Last updated: …_" line. */
+  updated?: string;
   /** "##" headings, for a table of contents. */
   toc: { id: string; text: string }[];
-  faq: { question: string; answer: string }[];
+  faq: { id: string; question: string; answer: string; answerHtml: string }[];
 }
+
+/** terms.md sections (## or ### heading text) shown as callout boxes. */
+const CALLOUTS: RegExp[] = [/check your parcel/i, /^refunds$/i, /^cancel/i];
+
+const slugify = (t: string) =>
+  t
+    .toLowerCase()
+    .replace(/&/g, " and ")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 60) || "section";
 
 const ANCHORS = [
   { id: "shipping", re: /shipping|delivery/i },
@@ -47,35 +65,60 @@ export function transformContentHtml(id: ContentPageId, input: string): Omit<Con
   let title: string | undefined;
   html = html.replace(/^\s*<h1\b[^>]*>([\s\S]*?)<\/h1>\s*/, (_, inner: string) => ((title = plain(inner)), ""));
 
+  let updated: string | undefined;
+  html = html.replace(/<p>\s*<em>\s*Last updated:?\s*([\s\S]*?)<\/em>\s*<\/p>\s*/i, (_, d: string) => ((updated = plain(d)), ""));
+
+  const used = new Set<string>();
+  const unique = (base: string) => {
+    let id = base;
+    for (let n = 2; used.has(id); n++) id = `${base}-${n}`;
+    used.add(id);
+    return id;
+  };
+  const taken = new Set<string>();
+  html = html.replace(/<h2\b([^>]*)>([\s\S]*?)<\/h2>/g, (_, attrs: string, inner: string) => {
+    const text = inner.replace(/^\s*\d+\.\s+/, "");
+    const anchor = id === "terms" ? ANCHORS.find((x) => !taken.has(x.id) && x.re.test(plain(text))) : undefined;
+    if (anchor) taken.add(anchor.id);
+    const hid = unique(anchor?.id ?? slugify(plain(text)));
+    return `<h2${attrs.replace(/\s*id="[^"]*"/, "")} id="${hid}">${text}</h2>`;
+  });
+
+  // Chunks that each start at a heading (h1–h3) or <hr>.
+  const chunks = () => html.split(/(?=<h[1-3][\s>]|<hr\b)/);
+
   if (id === "terms") {
-    const used = new Set<string>();
-    html = html.replace(/<h2\b([^>]*)>([\s\S]*?)<\/h2>/g, (all, attrs: string, inner: string) => {
-      const a = ANCHORS.find((x) => !used.has(x.id) && x.re.test(plain(inner)));
-      if (!a) return all;
-      used.add(a.id);
-      return `<h2${attrs.replace(/\s*id="[^"]*"/, "")} id="${a.id}">${inner}</h2>`;
-    });
+    html = chunks()
+      .map((chunk) => {
+        const m = /^(<h([23])\b[^>]*>([\s\S]*?)<\/h\2>)([\s\S]*)$/.exec(chunk);
+        if (!m || !CALLOUTS.some((re) => re.test(plain(m[3]!)))) return chunk;
+        return `${m[1]}\n<div class="doc-callout">${m[4]!.trim()}</div>\n`;
+      })
+      .join("");
   }
 
   const faq: ContentPage["faq"] = [];
   if (id === "faq") {
-    // Chunks that each start at a heading (h1–h3) or <hr>.
-    html = html
-      .split(/(?=<h[1-3][\s>]|<hr\b)/)
+    // "**Question?**" + answer on the next line → "### Question?" + answer.
+    html = html.replace(/<p>\s*<strong>([^<]*\?)<\/strong>\s*(?:<br\s*\/?>)?\s*([\s\S]*?)<\/p>/g, (_, q: string, a: string) =>
+      a.trim() ? `<h3>${q}</h3>\n<p>${a.trim()}</p>` : `<h3>${q}</h3>`,
+    );
+    html = chunks()
       .map((chunk) => {
         const m = /^<h3\b[^>]*>([\s\S]*?)<\/h3>([\s\S]*)$/.exec(chunk);
         if (!m) return chunk;
         const [, q, body] = m as unknown as [string, string, string];
         const question = plain(q);
         const answer = plain(body);
-        if (question && answer) faq.push({ question, answer });
-        return `<details class="faq-item"><summary><h3>${q}</h3></summary><div class="faq-answer">${body.trim()}</div></details>\n`;
+        const qid = unique(`q-${slugify(question)}`);
+        if (question && answer) faq.push({ id: qid, question, answer, answerHtml: body.trim() });
+        return `<details class="faq-item" id="${qid}"><summary><h3>${q}</h3></summary><div class="faq-answer">${body.trim()}</div></details>\n`;
       })
       .join("");
   }
 
   const toc = [...html.matchAll(/<h2\b[^>]*\bid="([^"]+)"[^>]*>([\s\S]*?)<\/h2>/g)].map((m) => ({ id: m[1]!, text: plain(m[2]!) }));
-  return { title, html, toc, faq };
+  return { title, updated, html, toc, faq };
 }
 
 const cache = new Map<ContentPageId, ContentPage | null>();
@@ -101,19 +144,18 @@ export async function loadContentPage(id: ContentPageId): Promise<ContentPage | 
  */
 export function faqPreview(page: ContentPage | null, n: number): { question: string; answerHtml: string }[] {
   if (!page) return [];
-  if (page.faq.length) return page.faq.slice(0, n).map((q) => ({ question: q.question, answerHtml: escapeHtml(q.answer) }));
+  if (page.faq.length) return page.faq.slice(0, n).map((q) => ({ question: q.question, answerHtml: q.answerHtml }));
   const out: { question: string; answerHtml: string }[] = [];
   for (const m of page.html.matchAll(/<p>\s*<strong>([\s\S]*?)<\/strong>\s*(?:<br\s*\/?>)?([\s\S]*?)<\/p>/g)) {
     const question = plain(m[1]!);
     const answerHtml = m[2]!.trim();
     if (!question.endsWith("?") || !answerHtml) continue;
-    out.push({ question, answerHtml });
+    out.push({ question, answerHtml: `<p>${answerHtml}</p>` });
     if (out.length === n) break;
   }
   return out;
 }
 
-const escapeHtml = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 /** JSON for a <script type="application/ld+json"> (no "</script>" can break out). */
 export const ldJson = (data: unknown) => JSON.stringify(data).replace(/</g, "\\u003c");
