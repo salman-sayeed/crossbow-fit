@@ -1,7 +1,7 @@
 ---
 // Product page gallery. One CSS scroll-snap track holds every image:
-// phones swipe it (dots below), md+ shows thumbnails below that jump to an
-// image. Tap/click opens a fullscreen <dialog> viewer (swipe or arrow keys,
+// phones swipe it (dots below), md+ shows a vertical thumbnail strip on the
+// left (scrolls when there are many) that jumps to an image. Tap/click opens a fullscreen <dialog> viewer (swipe or arrow keys,
 // double-tap/click to zoom, pinch is the browser's own, Esc closes).
 // No library. Without JS the first image and the swipe still work.
 import type { ProductImage } from "@crossbow/core/db/store";
@@ -21,8 +21,8 @@ const sizes = "(min-width: 1280px) 700px, (min-width: 768px) 55vw, 100vw";
 const alt = (img: ProductImage, i: number) => img.alt || (images.length > 1 ? `${name}, image ${i + 1}` : name);
 const many = images.length > 1;
 ---
-<div class="gallery -mx-4 md:mx-0" data-gallery>
-  <div class="relative">
+<div class:list={["gallery -mx-4 md:mx-0", many && "md:grid md:grid-cols-[4.5rem_minmax(0,1fr)] md:gap-3 lg:grid-cols-[5.5rem_minmax(0,1fr)]"]} data-gallery>
+  <div class="relative md:col-start-2 md:row-start-1 md:overflow-hidden md:rounded-card">
     {images.length ? (
       <ul
         class="flex snap-x snap-mandatory overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
@@ -70,12 +70,13 @@ const many = images.length > 1;
           <span class:list={["size-1.5 rounded-full", i === 0 ? "bg-ink" : "bg-line"]} data-dot></span>
         ))}
       </div>
-      <ul class="mt-3 hidden grid-cols-6 gap-2 md:grid" aria-label="Choose image">
+      <!-- height 0 + min-height 100%: as tall as the main image, never taller; scrolls inside. -->
+      <ul class="thumbs hidden md:col-start-1 md:row-start-1 md:flex md:flex-col md:gap-2 md:overflow-y-auto" aria-label="Choose image">
         {images.map((img, i) => (
           <li>
             <button
               type="button"
-              class="block aspect-[4/5] w-full border border-transparent bg-line aria-[current=true]:border-ink"
+              class="block aspect-[4/5] w-full overflow-hidden rounded-button border border-transparent bg-line aria-[current=true]:border-ink"
               data-thumb={i}
               aria-label={`Show image ${i + 1}`}
               aria-current={i === 0 ? "true" : "false"}
@@ -109,19 +110,17 @@ const many = images.length > 1;
         </li>
       ))}
     </ul>
-    <div class="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-between p-2">
-      <p class="caps pl-2 text-xs tabular-nums" aria-live="polite" data-vcount>{many ? `1 / ${images.length}` : ""}</p>
-      <button type="button" class="icon-btn pointer-events-auto bg-bg/80" data-vclose aria-label="Close">
-        <Icon name="close" />
-      </button>
-    </div>
+    <p class="viewer-count" aria-live="polite" data-vcount>{many ? `1 / ${images.length}` : ""}</p>
+    <button type="button" class="viewer-close" data-vclose aria-label="Close">
+      <Icon name="close" />
+    </button>
     {many && (
       <>
-        <button type="button" class="viewer-nav left-2" data-vprev aria-label="Previous image">
-          <Icon name="chevron" class="rotate-90" />
+        <button type="button" class="viewer-nav left-3" data-vprev aria-label="Previous image">
+          <Icon name="arrow-left" />
         </button>
-        <button type="button" class="viewer-nav right-2" data-vnext aria-label="Next image">
-          <Icon name="chevron" class="-rotate-90" />
+        <button type="button" class="viewer-nav right-3" data-vnext aria-label="Next image">
+          <Icon name="arrow-right" />
         </button>
       </>
     )}
@@ -137,12 +136,49 @@ const many = images.length > 1;
     max-height: none;
     margin: 0;
     padding: 0;
-    background: var(--color-bg);
-    color: var(--color-ink);
+    background: transparent;
+    color: #fff;
     overscroll-behavior: contain;
   }
   .viewer::backdrop {
-    background: var(--color-bg);
+    background: rgb(0 0 0 / 0.9);
+  }
+  @media (min-width: 768px) {
+    .thumbs {
+      height: 0;
+      min-height: 100%;
+      scrollbar-width: thin;
+    }
+  }
+  /* Always visible over the photo: 48px white circle, dark ×, top-right. */
+  .viewer-close {
+    position: fixed;
+    top: max(0.75rem, env(safe-area-inset-top));
+    right: 0.75rem;
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 3rem;
+    height: 3rem;
+    border-radius: 9999px;
+    background: #fff;
+    color: var(--color-ink);
+    transition: background-color 150ms ease;
+  }
+  .viewer-close:hover {
+    background: var(--color-line);
+  }
+  .viewer-count {
+    position: fixed;
+    top: max(1.5rem, calc(env(safe-area-inset-top) + 0.75rem));
+    left: 50%;
+    z-index: 2;
+    translate: -50% 0;
+    font-size: 0.875rem;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.08em;
+    pointer-events: none;
   }
   /* Pinch is left to the browser; horizontal pans swipe between images. */
   .viewer-slide {
@@ -166,7 +202,11 @@ const many = images.length > 1;
     cursor: zoom-in;
   }
   .viewer-nav {
-    @apply icon-btn absolute top-1/2 hidden -translate-y-1/2 border bg-bg/80 md:inline-flex;
+    @apply absolute top-1/2 z-[2] hidden size-12 -translate-y-1/2 items-center justify-center rounded-full bg-bg/90 text-ink md:inline-flex;
+    transition: background-color 150ms ease;
+  }
+  .viewer-nav:hover {
+    background: #fff;
   }
 </style>
 

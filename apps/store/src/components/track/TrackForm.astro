@@ -7,7 +7,7 @@ interface Props {
   error?: string;
 }
 const { orderNo, phone, error } = Astro.props;
-const input = "block h-12 w-full rounded-sm border bg-bg px-3 text-base tabular-nums aria-invalid:border-2 aria-invalid:border-ink";
+const input = "field tabular-nums";
 ---
 <div class="mx-auto mt-6 max-w-[480px]">
   <div class="mb-6" data-recent hidden>
@@ -55,10 +55,10 @@ const input = "block h-12 w-full rounded-sm border bg-bg px-3 text-base tabular-
     </div>
 
     <div class="mt-5" data-turnstile></div>
-    <p class="mt-5 rounded-sm border-2 border-ink p-3 text-sm focus:outline-none" role="alert" tabindex="-1" data-track-error hidden={!error}>{error}</p>
+    <p class="mt-5 rounded-button border-2 border-ink p-3 text-sm focus:outline-none" role="alert" tabindex="-1" data-track-error hidden={!error}>{error}</p>
     <button
       type="submit"
-      class="caps mt-5 flex h-12 w-full items-center justify-center gap-2 rounded-sm bg-ink text-xs text-bg aria-busy:cursor-wait aria-busy:opacity-80"
+      class="btn btn-primary mt-5 w-full aria-busy:cursor-wait aria-busy:opacity-80"
       data-track-submit
     >
       <span data-track-submit-label>Track order</span>

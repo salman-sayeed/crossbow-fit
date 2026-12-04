@@ -13,8 +13,8 @@ if (outcome && !outcome.ok && outcome.error === "rate_limited") Astro.response.s
   <h1 class="caps text-xl font-bold">Search</h1>
   <form action="/search" method="get" role="search" class="mt-4 flex max-w-xl gap-2">
     <label for="search-page-input" class="sr-only">Search products</label>
-    <input id="search-page-input" name="q" type="search" value={raw} required minlength="2" maxlength="80" placeholder="Search products" class="min-w-0 flex-1 rounded-sm border px-3 py-2" />
-    <button type="submit" class="caps rounded-sm bg-ink px-4 text-xs text-bg">Search</button>
+    <input id="search-page-input" name="q" type="search" value={raw} required minlength="2" maxlength="80" placeholder="Search products" class="field min-w-0 flex-1" />
+    <button type="submit" class="btn btn-secondary">Search</button>
   </form>
   <div class="mt-6">
     {outcome && !outcome.ok && outcome.error === "too_short" && <p class="text-muted">Type at least 2 characters.</p>}

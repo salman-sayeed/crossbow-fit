@@ -1,28 +1,33 @@
 ---
-// Shipping, returns & exchange, and terms on one page. Each section has an
-// anchor (#shipping, #returns, #terms); the old pages 301 here (astro.config.mjs).
-// Placeholder text until the policies are written.
+// Terms & Conditions: content/terms.md (shipping & delivery, returns & exchange,
+// terms) with a table of contents. #shipping, #returns and #terms are set on the
+// matching "##" headings (lib/content.ts); the old pages 301 here (astro.config.mjs).
 import Breadcrumbs from "../components/Breadcrumbs.astro";
 import Layout from "../layouts/Layout.astro";
+import { loadContentPage } from "../lib/content";
 
-const sections = [
-  { id: "shipping", title: "Shipping & delivery" },
-  { id: "returns", title: "Returns & exchange" },
-  { id: "terms", title: "Terms & conditions" },
-];
+const page = await loadContentPage("terms");
+const title = page?.title || "Terms & Conditions";
+const toc = page?.toc ?? [];
 ---
-<Layout title="Policies" description="Shipping & delivery, returns & exchange, and terms & conditions at Crossbow Fit.">
-  <Breadcrumbs items={[{ label: "Policies" }]} />
-  <h1 class="caps text-xl font-bold">Policies</h1>
-  <nav aria-label="On this page" class="mt-4">
-    <ul class="flex flex-wrap gap-x-6 gap-y-2 text-sm">
-      {sections.map((s) => <li><a href={`#${s.id}`} class="underline underline-offset-4 hover:no-underline">{s.title}</a></li>)}
-    </ul>
-  </nav>
-  {sections.map((s) => (
-    <section id={s.id} aria-labelledby={`${s.id}-title`} class="mt-10 max-w-3xl scroll-mt-28 border-t pt-8">
-      <h2 id={`${s.id}-title`} class="caps text-base font-bold">{s.title}</h2>
+<Layout title={title} description={page?.description ?? "Shipping & delivery, returns & exchange, and terms & conditions at Crossbow Fit."}>
+  <Breadcrumbs items={[{ label: title }]} />
+  <div class="mx-auto max-w-[720px]">
+    <h1 class="caps text-xl font-bold md:text-2xl">{title}</h1>
+    {page ? (
+      <>
+        {toc.length > 1 && (
+          <nav aria-labelledby="toc-title" class="mt-6 rounded-card bg-surface p-4 md:p-5">
+            <h2 id="toc-title" class="caps text-xs font-semibold">On this page</h2>
+            <ol class="mt-3 grid gap-2 text-sm">
+              {toc.map((h) => <li><a href={`#${h.id}`} class="underline underline-offset-4 hover:no-underline">{h.text}</a></li>)}
+            </ol>
+          </nav>
+        )}
+        <div class="prose-cf mt-8"><Fragment set:html={page.html} /></div>
+      </>
+    ) : (
       <p class="mt-3 text-muted">Coming soon.</p>
-    </section>
-  ))}
+    )}
+  </div>
 </Layout>

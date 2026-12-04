@@ -1,4 +1,16 @@
 ---
-import ComingSoon from "../components/ComingSoon.astro";
+// Privacy policy: content/privacy.md.
+import Breadcrumbs from "../components/Breadcrumbs.astro";
+import Layout from "../layouts/Layout.astro";
+import { loadContentPage } from "../lib/content";
+
+const page = await loadContentPage("privacy");
+const title = page?.title || "Privacy policy";
 ---
-<ComingSoon title="Privacy policy" />
+<Layout title={title} description={page?.description ?? "How Crossbow Fit collects and uses your information."}>
+  <Breadcrumbs items={[{ label: title }]} />
+  <div class="mx-auto max-w-[720px]">
+    <h1 class="caps text-xl font-bold md:text-2xl">{title}</h1>
+    {page ? <div class="prose-cf mt-8"><Fragment set:html={page.html} /></div> : <p class="mt-3 text-muted">Coming soon.</p>}
+  </div>
+</Layout>
