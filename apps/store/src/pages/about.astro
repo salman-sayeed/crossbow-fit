@@ -1,4 +1,139 @@
 ---
-import ComingSoon from "../components/ComingSoon.astro";
+// /about — "garment label" concept: hero, hang tag, story (Aim. Draw. Release.),
+// values as care-label symbols, dark closing band. Static, no JS.
+import Breadcrumbs from "../components/Breadcrumbs.astro";
+import HangTag from "../components/about/HangTag.astro";
+import Icon from "../components/layout/Icon.astro";
+import Layout from "../layouts/Layout.astro";
+import { ldJson } from "../lib/content";
+import { organizationLd } from "../lib/organization.ts";
+import { requestSettings } from "../lib/settings.ts";
+
+const settings = await requestSettings(Astro.request);
+const site = Astro.site ?? Astro.url;
+const intro =
+  "Crossbow Fit is a clothing brand from Dhaka that brings old-school style to a new generation: clothes you can wear to the office and still wear out after.";
+
+const steps = [
+  {
+    no: "01",
+    title: "Aim",
+    icon: "target",
+    text: "It started over tea at a roadside tong. We kept naming local brands: plenty of them, many good, most affordable. But none really stood out. None felt made for young people who want to look put-together without looking stiff.",
+  },
+  {
+    no: "02",
+    title: "Draw",
+    icon: "crossbow",
+    text: "So we drew from what we love: the confidence of 80s and 90s streetwear and the quiet polish of old-school gentlemen's style. We mix them with today's fits and make them in small batches, using Bangladeshi fabric wherever we can.",
+  },
+  {
+    no: "03",
+    title: "Release",
+    icon: "arrow",
+    text: "The result is clothing that works in both worlds. A shirt for the meeting that still looks right on the street at night. We're just getting started, and every drop aims a little further.",
+  },
+] as const;
+
+// Care-label style: a laundry-symbol frame with a small line mark inside.
+const values = [
+  { title: "Quality over quantity", text: "Fewer pieces, made properly.", frame: '<rect x="6" y="6" width="36" height="36" rx="2"/>', mark: '<path d="M15 24h18" stroke-dasharray="3 3"/><circle cx="33" cy="24" r="2.5"/>' },
+  { title: "Made in Bangladesh", text: "Designed and produced at home.", frame: '<circle cx="24" cy="24" r="18"/>', mark: '<path d="M24 33s-7-5.6-7-11a7 7 0 0 1 14 0c0 5.4-7 11-7 11z"/><circle cx="24" cy="22" r="2.2"/>' },
+  { title: "Fair prices", text: "Good clothing without the inflated price tag.", frame: '<path d="M24 6 43 40H5z"/>', mark: '<path d="M18 28h12M18 33h12"/>' },
+  { title: "Timeless, not trendy", text: "Pieces you'll still reach for next year.", frame: '<path d="M5 12h38l-4 26H9z"/><path d="M5 12c3.2 3 6.3 3 9.5 0s6.3-3 9.5 0 6.3 3 9.5 0 6.3-3 9.5 0"/>', mark: '<circle cx="24" cy="26" r="6.5"/><path d="M24 22.5V26l2.4 1.6"/>' },
+];
+
+const jsonLd = ldJson({
+  "@context": "https://schema.org",
+  "@graph": [
+    { "@type": "AboutPage", "@id": new URL("/about", site).href, url: new URL("/about", site).href, name: "About Crossbow Fit", description: intro, about: { "@id": new URL("/#organization", site).href } },
+    organizationLd(settings, site),
+  ],
+});
 ---
-<ComingSoon title="About us" />
+<Layout fullTitle="About | Crossbow Fit" description={intro}>
+  <script type="application/ld+json" set:html={jsonLd} />
+  <Breadcrumbs items={[{ label: "About" }]} />
+
+  <!-- 1. Hero -->
+  <section class="grid items-center gap-8 md:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] md:gap-12 lg:gap-20">
+    <div class="flex justify-center">
+      <picture>
+        <source type="image/webp" srcset="/brand/badge-square-240.webp 240w, /brand/badge-square-480.webp 480w" sizes="(min-width: 768px) 360px, 240px" />
+        <img src="/brand/badge-square-96.png" alt="Crossbow Fit badge" width="360" height="360" class="size-60 object-contain md:size-[360px]" fetchpriority="high" />
+      </picture>
+    </div>
+    <div class="max-w-[600px]">
+      <p class="caps text-xs text-accent">Our story</p>
+      <h1 class="caps mt-3 text-2xl leading-tight font-bold tracking-[0.06em] md:text-4xl">Made for the street. Sharp enough for the room.</h1>
+      <p class="mt-5 text-base leading-relaxed text-muted md:text-lg">{intro}</p>
+      <div class="mt-8 flex flex-wrap gap-3">
+        <a href="#story" class="btn btn-secondary">Read our story</a>
+        <a href="/shop" class="btn btn-primary">Shop the collection</a>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2. Hang tag -->
+  <section class="mt-14 md:mt-20" aria-label="At a glance">
+    <HangTag />
+  </section>
+
+  <!-- 3. Story -->
+  <section id="story" class="mt-16 scroll-mt-28 md:mt-24" aria-labelledby="story-title">
+    <h2 id="story-title" class="caps text-center text-xl font-bold md:text-2xl">Aim. Draw. Release.</h2>
+    <ol class="steps relative mt-10 grid gap-10 md:grid-cols-3 md:gap-8 lg:gap-12">
+      {steps.map((s) => (
+        <li class="relative">
+          <div class="flex items-center gap-3">
+            <span class="caps relative z-10 bg-bg pr-2 text-3xl font-bold text-muted md:text-4xl">{s.no}</span>
+            <span class="relative z-10 flex size-11 items-center justify-center rounded-full border border-ink bg-bg"><Icon name={s.icon} size={22} /></span>
+          </div>
+          <h3 class="caps mt-5 text-base font-bold">{s.title}</h3>
+          <p class="mt-2 leading-relaxed text-muted">{s.text}</p>
+        </li>
+      ))}
+    </ol>
+  </section>
+
+  <!-- 4. What we stand for -->
+  <section class="mt-16 md:mt-24" aria-labelledby="values-title">
+    <h2 id="values-title" class="caps text-center text-xl font-bold md:text-2xl">What we stand for</h2>
+    <ul class="mt-10 grid grid-cols-2 gap-x-4 gap-y-10 md:grid-cols-4 md:gap-8">
+      {values.map((v) => (
+        <li class="text-center">
+          <svg viewBox="0 0 48 48" width="56" height="56" class="mx-auto" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" set:html={v.frame + v.mark} />
+          <h3 class="caps mt-4 text-xs font-bold md:text-sm">{v.title}</h3>
+          <p class="mt-2 text-sm text-muted">{v.text}</p>
+        </li>
+      ))}
+    </ul>
+  </section>
+
+  <!-- 5. Closing -->
+  <section class="relative mt-16 overflow-hidden rounded-card bg-ink px-6 py-14 text-white md:mt-24 md:px-14 md:py-20" aria-labelledby="closing-title">
+    <img src="/brand/badge-light-240.webp" alt="" width="240" height="240" loading="lazy" class="pointer-events-none absolute top-1/2 -right-10 size-72 -translate-y-1/2 object-contain opacity-[0.08] md:right-6 md:size-96" />
+    <div class="relative max-w-[560px]">
+      <h2 id="closing-title" class="caps text-2xl font-bold md:text-3xl">Wear it your way.</h2>
+      <p class="mt-4 text-base text-footer-text">For the office, the street, and everything in between.</p>
+      <div class="mt-8 flex flex-wrap gap-3">
+        <a href="/shop" class="btn btn-primary">Shop the collection</a>
+        <a href="/contact" class="btn btn-on-dark">Talk to us</a>
+      </div>
+    </div>
+  </section>
+</Layout>
+<style>
+  /* Thin line joining the three steps (desktop), behind the numbers. */
+  @media (min-width: 768px) {
+    .steps::before {
+      content: "";
+      position: absolute;
+      top: 1.375rem;
+      left: 0;
+      right: 0;
+      height: 1px;
+      background: var(--color-line);
+    }
+  }
+</style>

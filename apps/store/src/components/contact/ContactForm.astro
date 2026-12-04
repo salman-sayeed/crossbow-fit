@@ -1,0 +1,58 @@
+---
+// Send-a-message form. Posts to /contact (works without JS); contact-form.ts
+// sends the same fields to /api/contact with fetch and shows the result in place.
+import { CONTACT_TOPICS } from "@crossbow/core/constants";
+interface Props {
+  values?: Record<string, string>;
+  fields?: Record<string, string>;
+  error?: string;
+  sent?: boolean;
+  siteKey: string;
+}
+const { values = {}, fields = {}, error, sent = false, siteKey } = Astro.props;
+const v = (k: string) => values[k] ?? "";
+const invalid = (k: string) => (fields[k] ? "true" : undefined);
+---
+<div class="mx-auto max-w-[560px]" data-contact-root data-site-key={siteKey}>
+  <p class="rounded-card bg-summary p-6 text-center text-base font-medium focus:outline-none" role="status" tabindex="-1" data-contact-success hidden={!sent}>
+    Thanks! We'll get back to you soon.
+  </p>
+  <form method="post" action="/contact#message" novalidate data-contact-form hidden={sent}>
+    <div class="grid gap-4 sm:grid-cols-2">
+      <div>
+        <label for="ct-name" class="field-label">Name</label>
+        <input id="ct-name" name="name" required minlength="2" maxlength="80" autocomplete="name" value={v("name")} aria-invalid={invalid("name")} aria-describedby="ct-name-err" class="field" />
+        <p id="ct-name-err" class="mt-1.5 text-xs text-accent" data-err="name">{fields.name}</p>
+      </div>
+      <div>
+        <label for="ct-phone" class="field-label">Phone</label>
+        <input id="ct-phone" name="phone" type="tel" inputmode="numeric" required maxlength="20" placeholder="01XXXXXXXXX" autocomplete="tel-national" value={v("phone")} aria-invalid={invalid("phone")} aria-describedby="ct-phone-err" class="field tabular-nums" />
+        <p id="ct-phone-err" class="mt-1.5 text-xs text-accent" data-err="phone">{fields.phone}</p>
+      </div>
+    </div>
+    <div class="mt-4">
+      <label for="ct-topic" class="field-label">Topic</label>
+      <select id="ct-topic" name="topic" required aria-invalid={invalid("topic")} aria-describedby="ct-topic-err" class="field">
+        <option value="" selected={!v("topic")} disabled>Choose a topic</option>
+        {CONTACT_TOPICS.map((t) => <option value={t.id} selected={v("topic") === t.id}>{t.label}</option>)}
+      </select>
+      <p id="ct-topic-err" class="mt-1.5 text-xs text-accent" data-err="topic">{fields.topic}</p>
+    </div>
+    <div class="mt-4">
+      <label for="ct-message" class="field-label">Message</label>
+      <textarea id="ct-message" name="message" required minlength="10" maxlength="1000" rows="5" aria-invalid={invalid("message")} aria-describedby="ct-message-err ct-message-count" class="field field-area">{v("message")}</textarea>
+      <div class="mt-1.5 flex justify-between gap-4 text-xs">
+        <p id="ct-message-err" class="text-accent" data-err="message">{fields.message}</p>
+        <p id="ct-message-count" class="shrink-0 text-muted tabular-nums" data-count>{v("message").length} / 1000</p>
+      </div>
+    </div>
+    {/* Honeypot: hidden from people and screen readers; bots fill it in. */}
+    <div class="absolute -left-[9999px] h-px w-px overflow-hidden" aria-hidden="true">
+      <label for="ct-website">Website</label>
+      <input id="ct-website" name="website" tabindex="-1" autocomplete="off" />
+    </div>
+    <div class="mt-5" data-turnstile></div>
+    <p class="mt-5 rounded-button border-2 border-ink p-3 text-sm focus:outline-none" role="alert" tabindex="-1" data-contact-error hidden={!error}>{error}</p>
+    <button type="submit" class="btn btn-primary mt-5 w-full aria-busy:cursor-wait aria-busy:opacity-80" data-contact-submit>Send message</button>
+  </form>
+</div>

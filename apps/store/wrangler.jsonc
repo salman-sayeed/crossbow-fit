@@ -44,6 +44,12 @@
       "namespace_id": "1004",
       "simple": { "limit": 30, "period": 60 },
     },
+    {
+      // Contact form (/api/contact and the no-JS /contact POST): per IP and per phone.
+      "name": "CONTACT_LIMITER",
+      "namespace_id": "1005",
+      "simple": { "limit": 3, "period": 60 },
+    },
   ],
   // Turnstile (bot check on checkout) is OFF until its keys are set.
   // To turn it on: create the widget, `wrangler secret put TURNSTILE_SITE_KEY` and

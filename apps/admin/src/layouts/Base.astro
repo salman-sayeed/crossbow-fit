@@ -1,7 +1,7 @@
 ---
 import "../styles/global.css";
 import { env } from "cloudflare:workers";
-import { countOrdersNeedingAction } from "@crossbow/core/db/admin";
+import { countNewContactMessages, countOrdersNeedingAction } from "@crossbow/core/db/admin";
 import { type Permission, can } from "@crossbow/core/permissions";
 import AdminHead from "../components/AdminHead.astro";
 import Icon from "../components/Icon.astro";
@@ -24,13 +24,18 @@ const items: Item[] = [
   { href: "/team", label: "Team", icon: "users", anyOf: ["mods.manage", "admins.manage"] },
   { href: "/account", label: "My account", icon: "user", anyOf: [] },
   { href: "/customers", label: "Customers", icon: "user", anyOf: ["customers.block", "customers.check"] },
+  { href: "/messages", label: "Messages", icon: "inbox", anyOf: ["messages.view"] },
   { href: "/reports", label: "Reports", icon: "chart", anyOf: ["reports.view"] },
   { href: "/logs", label: "Activity log", icon: "list", anyOf: ["logs.view"] },
   { href: "/export", label: "Export", icon: "download", anyOf: ["data.export"] },
 ];
 const visible = items.filter((l) => l.anyOf.length === 0 || l.anyOf.some((p) => can(admin, p)));
 const isActive = (href: string) => (href === "/" ? path === "/" : path === href || path.startsWith(`${href}/`));
-const badge = can(admin, "orders.view") ? await countOrdersNeedingAction(env.DB) : 0;
+const [badge, newMessages] = await Promise.all([
+  can(admin, "orders.view") ? countOrdersNeedingAction(env.DB) : 0,
+  can(admin, "messages.view") ? countNewContactMessages(env.DB) : 0,
+]);
+const badges: Record<string, number> = { "/orders": badge, "/messages": newMessages };
 const storeUrl = env.STORE_URL ?? "https://crossbowfit.studio";
 ---
 <!doctype html>
@@ -71,7 +76,7 @@ const storeUrl = env.STORE_URL ?? "https://crossbowfit.studio";
                 <a href={l.href} aria-current={isActive(l.href) ? "page" : undefined}
                   class:list={["flex items-center gap-3 border-l-[3px] px-4 py-2", isActive(l.href) ? "border-accent bg-side-active text-bg" : "border-transparent text-side-muted hover:text-bg"]}>
                   <Icon name={l.icon} /> {l.label}
-                  {l.href === "/orders" && badge > 0 && <span class="ml-auto rounded-full bg-accent px-1.5 text-2xs font-semibold text-bg">{badge}</span>}
+                  {(badges[l.href] ?? 0) > 0 && <span class="ml-auto rounded-full bg-accent px-1.5 text-2xs font-semibold text-bg">{badges[l.href]}</span>}
                 </a>
               )}
             </li>

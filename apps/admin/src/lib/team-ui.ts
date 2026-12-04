@@ -16,6 +16,7 @@ export const PERMISSION_GROUPS: { label: string; items: [Permission, string][] }
   },
   { label: "Catalog", items: [["products.edit", "Edit products, categories, size charts"], ["stock.edit", "Change stock"]] },
   { label: "Customers", items: [["customers.block", "Block phone numbers"], ["customers.check", "Customer history / courier check"]] },
+  { label: "Messages", items: [["messages.view", "Read and answer contact messages"]] },
 ];
 
 export const ROLE_CLASS = { sysadmin: "border-accent text-accent", admin: "border-ink text-ink", mod: "border-line text-muted" } as const;

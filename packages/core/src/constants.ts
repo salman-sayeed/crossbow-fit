@@ -130,6 +130,29 @@ export const PHONE_CHECK_TTL_MS = 72 * 60 * 60 * 1000;
 export const ACTIVITY_LOG_RETENTION_DAYS = 365;
 /** Most rows one cleanup run deletes per table, to stay far below D1's 100k writes/day. The rest go the next day. */
 export const CLEANUP_MAX_ROWS_PER_TABLE = 5_000;
+/** Contact messages: deleted this long after being marked done… */
+export const CONTACT_MESSAGE_DONE_TTL_DAYS = 30;
+/** …and any message (done or not) this long after it came in. */
+export const CONTACT_MESSAGE_TTL_DAYS = 90;
+/** Anti-spam: most contact messages one phone can send in 24 hours. */
+export const CONTACT_MESSAGES_PER_PHONE_PER_DAY = 3;
+
+/**
+ * Contact form topics (store form + chips, admin inbox). `prefill` starts the
+ * WhatsApp message a topic chip opens.
+ */
+export const CONTACT_TOPICS = [
+  { id: "order", label: "Order status", prefill: "Hi, I'd like an update on my order: " },
+  { id: "size", label: "Size help", prefill: "Hi, I need help choosing a size for: " },
+  { id: "exchange", label: "Exchange", prefill: "Hi, I'd like to ask about an exchange for order: " },
+  { id: "bulk", label: "Bulk / custom order", prefill: "Hi, I'm interested in a bulk/custom order: " },
+  { id: "other", label: "Something else", prefill: "Hi, " },
+] as const;
+export type ContactTopic = (typeof CONTACT_TOPICS)[number]["id"];
+export const CONTACT_TOPIC_IDS = CONTACT_TOPICS.map((t) => t.id) as [ContactTopic, ...ContactTopic[]];
+export const contactTopicLabel = (id: string) => CONTACT_TOPICS.find((t) => t.id === id)?.label ?? id;
+export const CONTACT_MESSAGE_STATUSES = ["new", "done"] as const;
+export type ContactMessageStatus = (typeof CONTACT_MESSAGE_STATUSES)[number];
 
 /** Max different lines and max qty per line in one order (abuse guard). */
 export const MAX_ORDER_LINES = 20;

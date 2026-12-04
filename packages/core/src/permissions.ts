@@ -11,6 +11,7 @@ export const PERMISSIONS = [
   "stock.edit",
   "customers.block",
   "customers.check",
+  "messages.view", // contact form inbox
   "mods.manage",
   "settings.edit",
   "reports.view",
@@ -50,7 +51,7 @@ export const MOD_PERMISSIONS = PERMISSIONS.filter(
 export const MOD_PRESETS = {
   order_handler: {
     label: "Order handler",
-    permissions: ["orders.view", "orders.view_contact", "orders.update", "payments.verify", "customers.block", "customers.check"],
+    permissions: ["orders.view", "orders.view_contact", "orders.update", "payments.verify", "customers.block", "customers.check", "messages.view"],
   },
   catalog_manager: {
     label: "Catalog manager",

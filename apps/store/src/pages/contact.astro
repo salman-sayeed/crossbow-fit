@@ -1,4 +1,201 @@
 ---
-import ComingSoon from "../components/ComingSoon.astro";
+// /contact — "tear-off ticket" concept: ways to reach us (from settings), topic
+// chips that open WhatsApp with a message started, pickup point, quick answers
+// (first 5 FAQs) and the message form (no-JS POST here, JS → /api/contact).
+import { CONTACT_TOPICS } from "@crossbow/core/constants";
+import Breadcrumbs from "../components/Breadcrumbs.astro";
+import ContactForm from "../components/contact/ContactForm.astro";
+import Icon, { type IconName } from "../components/layout/Icon.astro";
+import Layout from "../layouts/Layout.astro";
+import { telHref, whatsappHref } from "../lib/contact.ts";
+import { CONTACT_MESSAGES, CONTACT_STATUS, pickupOpen, submitContact } from "../lib/contact-form.ts";
+import { faqPreview, ldJson, loadContentPage } from "../lib/content";
+import { organizationLd } from "../lib/organization.ts";
+import { requestSettings } from "../lib/settings.ts";
+import { turnstileSiteKey } from "../lib/turnstile.ts";
+
+// "Open now" depends on the time, and a POST carries personal data: never cache.
+Astro.response.headers.set("cache-control", "no-store, private");
+
+let values: Record<string, string> = {};
+let fields: Record<string, string> = {};
+let formError: string | undefined;
+let sent = false;
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  const get = (k: string, max: number) => String(form.get(k) ?? "").slice(0, max);
+  values = { name: get("name", 80), phone: get("phone", 20), topic: get("topic", 20), message: get("message", 1000), website: get("website", 200) };
+  const turnstileToken = get("cf-turnstile-response", 2048) || undefined;
+  const r = await submitContact(Astro.request, { ...values, turnstileToken });
+  if (r.ok) sent = true;
+  else {
+    Astro.response.status = CONTACT_STATUS[r.error];
+    fields = r.fields ?? {};
+    if (!r.fields) formError = CONTACT_MESSAGES[r.error];
+  }
+}
+
+const settings = await requestSettings(Astro.request);
+const { contact } = settings;
+const site = Astro.site ?? Astro.url;
+const wa = whatsappHref(contact.whatsapp);
+type Ticket = { icon: IconName; title: string; line: string; href: string; cta: string; external?: boolean };
+const tickets = ([
+  { icon: "whatsapp", title: "WhatsApp", line: "Fastest way to reach us.", href: wa, cta: "Chat", external: true },
+  { icon: "messenger", title: "Messenger", line: "Message our page.", href: contact.messenger, cta: "Message", external: true },
+  { icon: "phone", title: "Call", line: contact.phone, href: telHref(contact.phone), cta: "Call" },
+  { icon: "mail", title: "Email", line: contact.email, href: contact.email ? `mailto:${contact.email}` : "", cta: "Email" },
+  { icon: "pin", title: "Visit", line: contact.address ? `Pickup point, ${contact.address}` : "", href: contact.address ? "#visit" : "", cta: "Directions" },
+] satisfies Ticket[] as Ticket[]).filter((t) => t.href && t.line);
+
+const open = pickupOpen();
+const faq = faqPreview(await loadContentPage("faq"), 5);
+const description = "Talk to Crossbow Fit on WhatsApp, Messenger, phone or email. Real people, usually within a few hours, every day.";
+const jsonLd = ldJson({
+  "@context": "https://schema.org",
+  "@graph": [
+    { "@type": "ContactPage", "@id": new URL("/contact", site).href, url: new URL("/contact", site).href, name: "Contact Crossbow Fit", description, about: { "@id": new URL("/#organization", site).href } },
+    organizationLd(settings, site),
+  ],
+});
 ---
-<ComingSoon title="Contact us" />
+<Layout fullTitle="Contact | Crossbow Fit" description={description}>
+  <script type="application/ld+json" set:html={jsonLd} />
+  <Breadcrumbs items={[{ label: "Contact" }]} />
+
+  <!-- 1. Hero -->
+  <section class="max-w-[640px]">
+    <p class="caps text-xs text-accent">Contact</p>
+    <h1 class="caps mt-3 text-2xl font-bold md:text-4xl">Talk to us.</h1>
+    <p class="mt-4 text-base text-muted md:text-lg">Real people, usually within a few hours, every day.</p>
+  </section>
+
+  <!-- 2. Tickets -->
+  {tickets.length > 0 && (
+    <ul class="mt-10 grid gap-4 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-5" aria-label="Ways to reach us">
+      {tickets.map((t) => (
+        <li class="ticket flex min-h-32 rounded-card bg-summary">
+          <span class="flex w-16 shrink-0 items-center justify-center" aria-hidden="true"><Icon name={t.icon} size={26} /></span>
+          <span class="ticket-tear" aria-hidden="true"></span>
+          <div class="flex min-w-0 flex-1 flex-col justify-between gap-3 p-4">
+            <div>
+              <h2 class="caps text-xs font-bold">{t.title}</h2>
+              <p class="mt-1 line-clamp-2 text-sm break-words text-muted">{t.line}</p>
+            </div>
+            <a href={t.href} class="btn btn-secondary btn-sm self-start px-4" {...(t.external ? { target: "_blank", rel: "noopener" } : {})}>
+              {t.cta}<span class="sr-only"> ({t.title})</span>
+            </a>
+          </div>
+        </li>
+      ))}
+    </ul>
+  )}
+
+  <!-- 3. Topics -->
+  <section class="mt-14 md:mt-20" aria-labelledby="topics-title">
+    <h2 id="topics-title" class="caps text-lg font-bold md:text-xl">What's it about?</h2>
+    {wa ? (
+      <>
+        <ul class="mt-5 flex flex-wrap gap-2">
+          {CONTACT_TOPICS.map((t) => (
+            <li>
+              <a href={`${wa}?text=${encodeURIComponent(t.prefill)}`} target="_blank" rel="noopener"
+                class="inline-flex h-11 items-center gap-2 rounded-full border border-ink px-4 text-sm font-medium transition-colors hover:bg-surface">
+                <Icon name="whatsapp" size={18} />{t.label}
+              </a>
+            </li>
+          ))}
+        </ul>
+        <p class="mt-3 text-sm text-muted">Prefer not to use WhatsApp? Use the <a href="#message" class="underline underline-offset-2 hover:text-ink">form below</a>.</p>
+      </>
+    ) : (
+      <p class="mt-3 text-sm text-muted">Send us a message with the <a href="#message" class="underline underline-offset-2 hover:text-ink">form below</a>.</p>
+    )}
+  </section>
+
+  <!-- 4. Visit -->
+  {contact.address && (
+    <section id="visit" class="mt-14 grid scroll-mt-28 items-center gap-8 md:mt-20 md:grid-cols-2 md:gap-12" aria-labelledby="visit-title">
+      <div>
+        <h2 id="visit-title" class="caps text-lg font-bold md:text-xl">Pickup point</h2>
+        <p class="mt-4 text-base">{contact.address}</p>
+        <p class="mt-3 flex flex-wrap items-center gap-3 text-sm">
+          <span class="inline-flex items-center gap-1.5 text-muted"><Icon name="clock" size={18} />Saturday–Thursday, 10 AM – 6 PM</span>
+          <span class:list={["badge text-white", open ? "bg-success" : "bg-muted"]}>{open ? "Open now" : "Closed"}</span>
+        </p>
+        <p class="mt-4 text-sm text-muted">Message us before coming so we can have your order ready.</p>
+        {contact.mapUrl && <a href={contact.mapUrl} target="_blank" rel="noopener" class="btn btn-secondary mt-6">Open in Google Maps</a>}
+      </div>
+      <svg viewBox="0 0 480 300" class="h-auto w-full rounded-card" role="img" aria-label="Illustrated map with a pin on our pickup point">
+        <rect width="480" height="300" class="fill-summary" />
+        <g class="stroke-line" stroke-width="1">
+          {[40, 80, 120, 160, 200, 240, 280, 320, 360, 400, 440].map((x) => <path d={`M${x} 0V300`} />)}
+          {[40, 80, 120, 160, 200, 240, 280].map((y) => <path d={`M0 ${y}H480`} />)}
+        </g>
+        <g fill="none" class="stroke-bg" stroke-linecap="round">
+          <path d="M-10 210C90 190 150 120 250 130S400 90 490 60" stroke-width="16" />
+          <path d="M140 -10C150 80 170 190 150 310" stroke-width="10" />
+          <path d="M300 -10C290 70 330 200 360 310" stroke-width="10" />
+          <path d="M-10 70H200" stroke-width="7" />
+        </g>
+        <circle cx="72" cy="250" r="30" class="fill-line" opacity="0.7" />
+        <ellipse cx="250" cy="196" rx="20" ry="5" class="fill-ink" opacity="0.12" />
+        <path d="M250 196c-18-22-30-38-30-56a30 30 0 0 1 60 0c0 18-12 34-30 56z" class="fill-accent" />
+        <circle cx="250" cy="140" r="21" class="fill-bg" />
+        <image href="/brand/badge-square-96.webp" x="232" y="122" width="36" height="36" />
+      </svg>
+    </section>
+  )}
+
+  <!-- 5. Quick answers -->
+  {faq.length > 0 && (
+    <section class="mt-14 md:mt-20" aria-labelledby="faq-title">
+      <h2 id="faq-title" class="caps text-lg font-bold md:text-xl">Quick answers</h2>
+      <div class="prose-cf mt-4 max-w-[720px]">
+        {faq.map((q) => (
+          <details class="faq-item">
+            <summary><h3>{q.question}</h3></summary>
+            <div class="faq-answer"><p set:html={q.answerHtml} /></div>
+          </details>
+        ))}
+      </div>
+      <a href="/faq" class="btn btn-secondary mt-6">See all FAQs</a>
+    </section>
+  )}
+
+  <!-- 6. Send a message -->
+  <section id="message" class="mt-14 scroll-mt-28 md:mt-20" aria-labelledby="message-title">
+    <h2 id="message-title" class="caps text-center text-lg font-bold md:text-xl">Send a message</h2>
+    <p class="mt-2 mb-6 text-center text-sm text-muted">We'll call or WhatsApp you back.</p>
+    <ContactForm values={values} fields={fields} error={formError} sent={sent} siteKey={turnstileSiteKey()} />
+  </section>
+</Layout>
+<style>
+  /* Dashed tear line with half-circle notches cut out at the top and bottom. */
+  .ticket-tear {
+    position: relative;
+    width: 0;
+    border-left: 1.5px dashed var(--color-field);
+    margin-block: 0.875rem;
+  }
+  .ticket-tear::before,
+  .ticket-tear::after {
+    content: "";
+    position: absolute;
+    left: -0.6875rem;
+    width: 1.25rem;
+    height: 1.25rem;
+    border-radius: 9999px;
+    background: var(--color-bg);
+  }
+  .ticket-tear::before {
+    top: -1.5rem;
+  }
+  .ticket-tear::after {
+    bottom: -1.5rem;
+  }
+</style>
+
+<script>
+  import "../components/contact/contact-form.ts";
+</script>

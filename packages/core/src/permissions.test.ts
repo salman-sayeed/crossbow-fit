@@ -100,7 +100,7 @@ describe("canGrant", () => {
 describe("MOD_PRESETS", () => {
   it("match CLAUDE.md", () => {
     expect([...MOD_PRESETS.order_handler.permissions].sort()).toEqual(
-      ["customers.block", "customers.check", "orders.update", "orders.view", "orders.view_contact", "payments.verify"].sort(),
+      ["customers.block", "customers.check", "messages.view", "orders.update", "orders.view", "orders.view_contact", "payments.verify"].sort(),
     );
     expect([...MOD_PRESETS.catalog_manager.permissions].sort()).toEqual(["products.edit", "stock.edit"]);
   });

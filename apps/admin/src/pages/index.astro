@@ -1,6 +1,6 @@
 ---
 import { env } from "cloudflare:workers";
-import { getOrderDashboard, listOrders } from "@crossbow/core/db/admin";
+import { countNewContactMessages, getOrderDashboard, listOrders } from "@crossbow/core/db/admin";
 import { can } from "@crossbow/core/permissions";
 import { formatMoney } from "@crossbow/core/utils/money";
 import Base from "../layouts/Base.astro";
@@ -11,7 +11,11 @@ const admin = await requirePagePermission(Astro);
 if (admin instanceof Response) return admin;
 
 const canOrders = can(admin, "orders.view");
-const [dash, latest] = canOrders ? await Promise.all([getOrderDashboard(env.DB), listOrders(env.DB, { pageSize: 10 })]) : [null, null];
+const canMessages = can(admin, "messages.view");
+const [[dash, latest], newMessages] = await Promise.all([
+  canOrders ? Promise.all([getOrderDashboard(env.DB), listOrders(env.DB, { pageSize: 10 })]) : Promise.resolve([null, null] as const),
+  canMessages ? countNewContactMessages(env.DB) : Promise.resolve(0),
+]);
 const cards = dash
   ? [
       { label: "New orders", value: dash.placed, href: "/orders?status=placed", hot: dash.placed > 0 },
@@ -21,14 +25,15 @@ const cards = dash
       { label: "Today's orders", value: dash.today.count, sub: formatMoney(dash.today.total, "BDT"), href: `/orders?from=${new Date(Date.now() + 6 * 3_600_000).toISOString().slice(0, 10)}`, hot: false },
     ]
   : [];
+if (canMessages) cards.push({ label: "New messages", value: newMessages, href: "/messages", hot: newMessages > 0 });
 ---
 <Base title="Dashboard">
   <div class="mb-4 flex items-center justify-between"><h1 class="caps text-base font-bold">Dashboard</h1></div>
-  {!canOrders ? (
+  {!canOrders && !canMessages ? (
     <div class="panel p-6 text-muted">Welcome, {admin.name}. Use the menu to get started.</div>
   ) : (
     <>
-      <div class="mb-6 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
+      <div class="mb-6 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         {cards.map((c) => (
           <a href={c.href} class="panel block p-4 hover:border-ink xl:p-5">
             <p class="text-sm text-muted">{c.label}</p>
@@ -37,10 +42,10 @@ const cards = dash
           </a>
         ))}
       </div>
-      <section class="panel">
+      {latest && <section class="panel">
         <div class="panel-h">Latest orders <a href="/orders" class="link text-xs font-normal normal-case tracking-normal">View all</a></div>
         <OrdersTable orders={latest!.orders.map((o) => summaryForViewer(o, admin))} empty="No orders yet." />
-      </section>
+      </section>}
     </>
   )}
 </Base>
