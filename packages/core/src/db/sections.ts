@@ -5,7 +5,8 @@
 import { AUDIENCES, type Audience, type Section } from "../constants.ts";
 import type { RemoveSectionCardInput, SectionCardsInput } from "../schema/category.ts";
 import { logStatement } from "./activityLogs.ts";
-import { type Actor, type Database, isConstraintError, nowIso, parseJson, placeholders } from "./client.ts";
+import { CARD_IMAGE_PARAMS, firstCardImageSql, resolveCategoryImage } from "./categoryImage.ts";
+import { type Actor, type Database, isConstraintError, nowIso, placeholders } from "./client.ts";
 import type { ProductImage } from "./products.ts";
 
 export interface SectionCard {
@@ -33,6 +34,8 @@ interface CardRow {
   slug: string;
   active: number;
   image_key: string | null;
+  home_image_key: string | null;
+  card_image_key: string | null; // first card image in any section
   sample_images: string | null; // NULL = no active product in this category for the section
 }
 
@@ -57,7 +60,8 @@ function cardRows(db: Database, section: Section, activeOnly: boolean) {
   const audienceSql = `AND p.audience IN (${placeholders(audiences.length)})`;
   return db
     .prepare(
-      `SELECT sc.category_id, c.name, c.slug, c.active, sc.image_key,
+      `SELECT sc.category_id, c.name, c.slug, c.active, sc.image_key, c.home_image_key,
+         ${firstCardImageSql("sc.category_id")} AS card_image_key,
          (SELECT p.images FROM products p INDEXED BY products_listing
             WHERE p.status = 'active' ${audienceSql} AND p.category_id = sc.category_id
             ORDER BY p.in_stock DESC, p.created_at DESC LIMIT 1) AS sample_images
@@ -65,11 +69,12 @@ function cardRows(db: Database, section: Section, activeOnly: boolean) {
        WHERE sc.section = ? ${activeOnly ? "AND c.active = 1" : ""}
        ORDER BY sc.sort_order, c.name`,
     )
-    .bind(...audiences, section)
+    .bind(...CARD_IMAGE_PARAMS, ...audiences, section)
     .all<CardRow>();
 }
 
-const firstImage = (json: string | null) => parseJson<ProductImage[]>(json, [])[0] ?? null;
+/** This card's image, else the category's usual image (db/categoryImage.ts). */
+const cardImage = (r: CardRow) => resolveCategoryImage(r.name, [r.image_key, r.home_image_key, r.card_image_key], r.sample_images);
 
 /** Store: the cards of one landing page. Cards whose category has no products for this section are left out. */
 export async function getSectionCards(db: Database, section: Section): Promise<SectionCard[]> {
@@ -79,7 +84,7 @@ export async function getSectionCards(db: Database, section: Section): Promise<S
     .map((r) => ({
       name: r.name,
       slug: r.slug,
-      image: r.image_key ? { key: r.image_key, alt: r.name } : firstImage(r.sample_images),
+      image: cardImage(r),
     }));
 }
 
@@ -94,7 +99,7 @@ export async function listSectionCards(db: Database, section: Section): Promise<
     slug: r.slug,
     categoryActive: r.active === 1,
     imageKey: r.image_key,
-    fallbackImage: firstImage(r.sample_images),
+    fallbackImage: resolveCategoryImage(r.name, [r.home_image_key, r.card_image_key], r.sample_images),
     hasProducts: r.sample_images !== null,
   }));
 }

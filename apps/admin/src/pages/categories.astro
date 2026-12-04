@@ -49,6 +49,15 @@ const thumb = (key: string) => (key.startsWith("dev/") ? `/media/${key}` : `/med
                     <button type="button" class="btn btn-sm" data-cat-move="1" disabled={i === categories.length - 1} aria-label={`Move ${c.name} down`}>↓</button>
                     <button type="button" class="btn btn-sm btn-primary" data-cat-save>Save</button>
                     {canDelete && <button type="button" class="btn btn-sm btn-danger" data-cat-delete data-name={c.name} aria-label={`Delete ${c.name}`}>Delete</button>}
+                    <button type="button" class="btn btn-sm" data-cat-image-toggle aria-expanded="false" aria-controls={`cat-image-${c.id}`}>
+                      Homepage image{c.homeImageKey && <span class="ml-1 inline-block size-1.5 rounded-full bg-ink align-middle" title="Set"><span class="sr-only">(set)</span></span>}
+                    </button>
+                  </td>
+                </tr>
+                <tr id={`cat-image-${c.id}`} data-cat-image={c.id} hidden>
+                  <td colspan="4">
+                    <ImageUploader id={`home-img-${c.id}`} scope="categories" owner={c.id} aspect="4:5" altText={false} label="Homepage image" value={c.homeImageKey ? [{ key: c.homeImageKey }] : []} />
+                    <p class="mt-1 text-xs text-muted">For the home page "Shop by category" row. Empty = the first landing page card image (Men, Women, Unisex, Accessories), else the newest product photo. Click Save on the row to apply.</p>
                   </td>
                 </tr>
               ))}
@@ -164,8 +173,15 @@ const thumb = (key: string) => (key.startsWith("dev/") ? `/media/${key}` : `/med
     list.addEventListener("input", () => (dirty = true));
 
     const rows = () => [...list.querySelectorAll<HTMLElement>("tr[data-cat]")].filter((r) => r.dataset.cat);
+    list.addEventListener("click", (e) => {
+      const toggle = (e.target as Element).closest<HTMLButtonElement>("[data-cat-image-toggle]");
+      if (!toggle) return;
+      const row = document.getElementById(toggle.getAttribute("aria-controls")!)!;
+      row.hidden = !row.hidden;
+      toggle.setAttribute("aria-expanded", String(!row.hidden));
+    });
     list.addEventListener("click", async (e) => {
-      const btn = (e.target as Element).closest<HTMLButtonElement>("button");
+      const btn = (e.target as Element).closest<HTMLButtonElement>("button:not([data-cat-image-toggle])");
       const tr = btn?.closest<HTMLElement>("tr[data-cat]");
       if (!btn || !tr) return;
       btn.disabled = true;
@@ -174,8 +190,10 @@ const thumb = (key: string) => (key.startsWith("dev/") ? `/media/${key}` : `/med
           const field = (n: string) => tr.querySelector<HTMLInputElement>(`[name=${n}]`)!;
           const all = rows();
           const id = Number(tr.dataset.cat) || undefined;
+          // Homepage image (existing categories only): the uploader's value, [] = none.
+          const homeImageKey = id ? (uploaderValue(`home-img-${id}`)[0]?.key ?? null) : undefined;
           const r = await api("/api/categories", {
-            id, name: field("name").value, slug: field("slug").value, active: field("active").checked,
+            id, name: field("name").value, slug: field("slug").value, active: field("active").checked, homeImageKey,
             sortOrder: id ? all.indexOf(tr) : all.length,
           });
           if (report(r)) { dirty = false; reloadWith(id ? "Category saved." : "Category added."); }

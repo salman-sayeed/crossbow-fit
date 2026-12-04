@@ -6,7 +6,7 @@ import { categoryInput } from "@crossbow/core/schema";
 import { requirePermission } from "../../../lib/auth.ts";
 import { failWith, parseBody } from "../../../lib/route.ts";
 
-/** POST /api/categories  { id?, name, slug, sortOrder, active }  create or update  (products.edit) */
+/** POST /api/categories  { id?, name, slug, sortOrder, active, homeImageKey? }  create or update  (products.edit) */
 export const POST: APIRoute = async (ctx) => {
   const admin = requirePermission(ctx, "products.edit");
   if (admin instanceof Response) return admin;

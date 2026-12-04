@@ -1,7 +1,7 @@
 // Home page data (getHomePage), hero slides and the category row against a real local D1.
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { SETTINGS_TABS, heroSlideInput, homeCategoriesInput, productInput } from "../schema/index.ts";
+import { SETTINGS_TABS, heroSlideInput, homeCategoriesInput, productInput, sectionCardsInput } from "../schema/index.ts";
 import { upsertCategory } from "./categories.ts";
 import type { Database } from "./client.ts";
 import {
@@ -15,6 +15,7 @@ import {
   updateHeroSlide,
 } from "./home.ts";
 import { createProduct } from "./products.ts";
+import { getSectionCards, setSectionCards } from "./sections.ts";
 import { getLastChanges, updateSettings } from "./settings.ts";
 import { type TestDb, createTestDb, insertTestAdmin } from "./test-db.ts";
 
@@ -95,6 +96,33 @@ describe("getHomePage", () => {
     expect(log.results).toHaveLength(1);
     expect(await setHomeCategories(db, homeCategoriesInput.parse({ categories: [{ categoryId: 999, showOnHome: true, homeSortOrder: 0 }] }), me))
       .toEqual({ ok: false, error: "category_not_found" });
+  });
+
+  it("category image: home image, else first section card image (section order), else newest product", async () => {
+    const tees = { name: "TEES", slug: "tees", sortOrder: 0, active: true, id: cat.tees! };
+    const homeImage = async () => (await getHomePage(db, { now: NOW })).categories.find((c) => c.slug === "tees")?.image;
+    const cards = (section: string, imageKey: string | null) =>
+      setSectionCards(db, sectionCardsInput.parse({ section, cards: [{ categoryId: cat.tees!, imageKey }] }), me);
+
+    // Cards without an image don't count; unisex's image beats accessories' (section order).
+    await cards("men", null);
+    await cards("accessories", "categories/1/acc.webp");
+    await cards("unisex", "categories/1/unisex.webp");
+    expect(await homeImage()).toEqual({ key: "categories/1/unisex.webp", alt: "TEES" });
+    // The landing page keeps its own card image, and falls back to the same chain.
+    expect((await getSectionCards(db, "accessories"))[0]?.image?.key).toBe("categories/1/acc.webp");
+    expect((await getSectionCards(db, "men"))[0]?.image?.key).toBe("categories/1/unisex.webp");
+
+    expect((await upsertCategory(db, { ...tees, homeImageKey: "categories/1/home.webp" }, me)).ok).toBe(true);
+    expect(await homeImage()).toEqual({ key: "categories/1/home.webp", alt: "TEES" });
+    // Saving without homeImageKey keeps it; null removes it.
+    await upsertCategory(db, tees, me);
+    expect((await homeImage())?.key).toBe("categories/1/home.webp");
+    await upsertCategory(db, { ...tees, homeImageKey: null }, me);
+    expect((await homeImage())?.key).toBe("categories/1/unisex.webp");
+
+    for (const s of ["men", "unisex", "accessories"]) await setSectionCards(db, sectionCardsInput.parse({ section: s, cards: [] }), me);
+    expect(await homeImage()).toEqual({ key: "dev/p12.webp", alt: "P12" });
   });
 
   it("slides: active, inside their dates, in order; side image and interval from settings", async () => {
