@@ -1,23 +1,46 @@
 ---
 // Lookup form. Posts to /track (works without JS); track.ts sends it with
 // fetch and swaps in the result. The error sits above the button.
+// Drawn as a shipping label (dashed border, fake barcode, FROM/TO rows); the
+// styles are `.ship-label*` in global.css.
 interface Props {
   orderNo: string;
   phone: string;
   error?: string;
 }
 const { orderNo, phone, error } = Astro.props;
-const input = "field tabular-nums";
+const input = "ship-label-input tabular-nums";
+// Fake barcode: fixed bar widths (1–4 px) so every render looks the same.
+const BARS = "2131412113241312214113421231143121312241";
+let x = 0;
+const bars = [...BARS].map((w, i) => {
+  const bar = { x, w: Number(w), on: i % 2 === 0 };
+  x += Number(w) + (i % 3 === 0 ? 2 : 1);
+  return bar;
+});
 ---
-<div class="mx-auto mt-6 max-w-[480px]">
+<div class="mx-auto mt-6 max-w-[520px]">
   <div class="mb-6" data-recent hidden>
     <p class="caps text-[11px] text-muted" id="recent-label">Recent orders on this device</p>
     <ul class="mt-2 flex flex-wrap gap-2" aria-labelledby="recent-label" data-recent-list></ul>
   </div>
 
-  <form method="post" action="/track" novalidate data-track-form>
-    <div>
-      <label for="track-order-no" class="mb-1.5 block text-sm font-medium">Order number</label>
+  <form method="post" action="/track" novalidate class="ship-label" data-track-form>
+    <div class="flex items-start justify-between gap-4 border-b border-dashed border-field pb-4">
+      <div>
+        <p class="caps text-[11px] text-muted">Shipping label</p>
+        <p class="mt-1 font-heading text-lg font-bold tracking-wide uppercase">Track parcel</p>
+      </div>
+      <svg viewBox={`0 0 ${x} 40`} class="h-10 w-28 shrink-0 text-ink md:h-11 md:w-40" preserveAspectRatio="none" aria-hidden="true">
+        {bars.filter((b) => b.on).map((b) => <rect x={b.x} y="0" width={b.w} height="40" fill="currentColor" />)}
+      </svg>
+    </div>
+    <dl class="ship-label-rows text-sm">
+      <div><dt>From</dt><dd>Crossbow Fit, Dhaka</dd></div>
+      <div><dt>To</dt><dd>You</dd></div>
+    </dl>
+    <div class="ship-label-field mt-4">
+      <label for="track-order-no" class="caps block text-[11px] text-muted">Order no.</label>
       <input
         id="track-order-no"
         name="orderNo"
@@ -32,10 +55,10 @@ const input = "field tabular-nums";
         aria-invalid={error ? "true" : undefined}
         class={input}
       />
-      <p id="track-order-no-hint" class="mt-1.5 text-xs text-muted">From your order confirmation, e.g. CBF-7K2Q.</p>
     </div>
-    <div class="mt-4">
-      <label for="track-phone" class="mb-1.5 block text-sm font-medium">Phone number</label>
+    <p id="track-order-no-hint" class="mt-1.5 text-xs text-muted">From your order confirmation, e.g. CBF-7K2Q.</p>
+    <div class="ship-label-field mt-4">
+      <label for="track-phone" class="caps block text-[11px] text-muted">Phone number</label>
       <input
         id="track-phone"
         name="phone"
@@ -51,8 +74,8 @@ const input = "field tabular-nums";
         autofocus={!!orderNo && !phone}
         class={input}
       />
-      <p id="track-phone-hint" class="mt-1.5 text-xs text-muted">The number you placed the order with.</p>
     </div>
+    <p id="track-phone-hint" class="mt-1.5 text-xs text-muted">The number you placed the order with.</p>
 
     <div class="mt-5" data-turnstile></div>
     <p class="mt-5 rounded-button border-2 border-ink p-3 text-sm focus:outline-none" role="alert" tabindex="-1" data-track-error hidden={!error}>{error}</p>

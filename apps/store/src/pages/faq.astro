@@ -1,13 +1,22 @@
 ---
 // FAQ: content/faq.md. "## Section" headings group the questions; each
-// "### Question" + its answer is a <details> accordion (lib/content.ts),
-// and the same questions go into FAQPage JSON-LD.
+// "### Question" (or "**Question?**" paragraph) + its answer is a <details>
+// accordion with an id (lib/content.ts), and the same questions go into FAQPage
+// JSON-LD. Topic chips jump to the groups, "Most asked" links to three questions,
+// and the search box (JS only, hidden without it) filters the list live.
 import Breadcrumbs from "../components/Breadcrumbs.astro";
+import BrandIcon from "../components/layout/BrandIcon.astro";
+import Icon, { type IconName } from "../components/layout/Icon.astro";
 import Layout from "../layouts/Layout.astro";
+import { whatsappHref } from "../lib/contact.ts";
 import { ldJson, loadContentPage } from "../lib/content";
+import { requestSettings } from "../lib/settings.ts";
 
 const page = await loadContentPage("faq");
 const title = page?.title || "FAQ";
+const { contact } = await requestSettings(Astro.request);
+const wa = whatsappHref(contact.whatsapp);
+const askHref = wa ? `${wa}?text=${encodeURIComponent("Hi, I have a question")}` : "/contact";
 const jsonLd = page?.faq.length
   ? ldJson({
       "@context": "https://schema.org",
@@ -15,12 +24,168 @@ const jsonLd = page?.faq.length
       mainEntity: page.faq.map((q) => ({ "@type": "Question", name: q.question, acceptedAnswer: { "@type": "Answer", text: q.answer } })),
     })
   : null;
+
+const TOPIC_ICONS: [RegExp, IconName][] = [
+  [/order/i, "bag"],
+  [/pay/i, "wallet"],
+  [/deliver|ship/i, "truck"],
+  [/size|return|exchange/i, "ruler"],
+  [/product/i, "shirt"],
+  [/contact/i, "chat"],
+];
+const topics = (page?.toc ?? []).map((t) => ({ ...t, icon: TOPIC_ICONS.find(([re]) => re.test(t.text))?.[1] ?? "question" }));
+
+const excerpt = (t: string, n = 110) => (t.length <= n ? t : `${t.slice(0, t.lastIndexOf(" ", n)).replace(/[.,;:!?]+$/, "")}…`);
+const pick = (...res: RegExp[]) => res.map((re) => page?.faq.find((q) => re.test(q.question))).find(Boolean);
+const mostAsked = [
+  { icon: "bag" as IconName, q: pick(/place an order/i) },
+  { icon: "clock" as IconName, q: pick(/how long.*deliver/i, /deliver/i) },
+  { icon: "ruler" as IconName, q: pick(/size doesn.?t fit/i, /wrong.*size/i) },
+].filter((m) => m.q);
 ---
 <Layout title={title} description={page?.description ?? "Answers to common questions about orders, delivery, payment and returns at Crossbow Fit."}>
   {jsonLd && <script type="application/ld+json" set:html={jsonLd} />}
-  <Breadcrumbs items={[{ label: title }]} />
-  <div class="mx-auto max-w-[720px]">
-    <h1 class="caps text-xl font-bold md:text-2xl">{title}</h1>
-    {page ? <div class="prose-cf mt-8"><Fragment set:html={page.html} /></div> : <p class="mt-3 text-muted">Coming soon.</p>}
+  <div class="mx-auto max-w-[880px]">
+    <Breadcrumbs items={[{ label: title }]} />
+
+    <header class="pt-4 pb-8 text-center md:pt-8 md:pb-10">
+      <p class="caps text-xs text-muted">Help</p>
+      <h1 class="mt-3 font-heading text-3xl leading-tight font-bold md:text-5xl">Questions, answered.</h1>
+      <p class="mt-3 text-base text-muted md:text-lg">Orders, delivery, payment, sizes and returns.</p>
+    </header>
+
+    {page ? (
+      <>
+        <div class="mx-auto max-w-[560px]" data-faq-search hidden>
+          <label for="faq-q" class="sr-only">Search questions</label>
+          <div class="relative">
+            <Icon name="search" size={20} class="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-muted" />
+            <input id="faq-q" type="search" class="field pl-11" placeholder="Search questions, e.g. refund" autocomplete="off" enterkeyhint="search" />
+          </div>
+        </div>
+
+        {topics.length > 1 && (
+          <nav aria-label="Topics" class="mt-5">
+            <ul class="flex flex-wrap justify-center gap-2">
+              {topics.map((t) => (
+                <li>
+                  <a href={`#${t.id}`} class="inline-flex min-h-11 items-center gap-2 rounded-button border border-field px-4 text-sm transition-colors hover:border-ink">
+                    <Icon name={t.icon} size={18} />{t.text}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </nav>
+        )}
+
+        {mostAsked.length > 0 && (
+          <section class="mt-12" aria-labelledby="most-asked" data-faq-most>
+            <h2 id="most-asked" class="caps text-xs font-bold">Most asked</h2>
+            <ul class="mt-4 grid gap-4 md:grid-cols-3">
+              {mostAsked.map(({ icon, q }) => (
+                <li class="relative flex flex-col rounded-card bg-summary p-5">
+                  <Icon name={icon} size={22} />
+                  <h3 class="mt-3 font-medium">
+                    <a href={`#${q!.id}`} class="after:absolute after:inset-0 hover:underline">{q!.question}</a>
+                  </h3>
+                  <p class="mt-2 text-sm text-muted">{excerpt(q!.answer)}</p>
+                  <span class="caps mt-auto pt-4 text-[11px] font-semibold" aria-hidden="true">Read answer →</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        <p class="sr-only" role="status" data-faq-count></p>
+        <div class="prose-cf mt-12" data-faq-list><Fragment set:html={page.html} /></div>
+        <p class="mt-8 rounded-card border p-5 text-center" data-faq-empty hidden>
+          No answers found.{" "}
+          <a href={askHref} class="underline underline-offset-4 hover:text-accent" {...(wa ? { target: "_blank", rel: "noopener" } : {})}>
+            {wa ? "Ask us on WhatsApp" : "Ask us"}
+          </a>
+        </p>
+      </>
+    ) : (
+      <p class="text-center text-muted">Coming soon.</p>
+    )}
+
+    <!-- Still stuck: the /contact ticket -->
+    <section class="ticket mt-14 flex rounded-card bg-summary md:mt-20" aria-labelledby="still-stuck">
+      <span class="flex w-16 shrink-0 items-center justify-center md:w-24" aria-hidden="true"><Icon name="chat" size={30} /></span>
+      <span class="ticket-tear" aria-hidden="true"></span>
+      <div class="flex min-w-0 flex-1 flex-col gap-4 p-5 md:flex-row md:items-center md:justify-between md:p-6">
+        <div>
+          <h2 id="still-stuck" class="caps text-sm font-bold">Still stuck? Talk to us</h2>
+          <p class="mt-1 text-sm text-muted">Real people, usually within a few hours.</p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          {wa && (
+            <a href={askHref} target="_blank" rel="noopener" class="btn btn-secondary">
+              <BrandIcon name="whatsapp" /> WhatsApp
+            </a>
+          )}
+          <a href="/contact" class="btn btn-secondary">Contact us</a>
+        </div>
+      </div>
+    </section>
   </div>
 </Layout>
+
+<script>
+  // Live filter + open a question when a link points at it. Vanilla, no deps.
+  const list = document.querySelector<HTMLElement>("[data-faq-list]");
+  const box = document.querySelector<HTMLElement>("[data-faq-search]");
+  const input = document.querySelector<HTMLInputElement>("#faq-q");
+  const empty = document.querySelector<HTMLElement>("[data-faq-empty]");
+  const most = document.querySelector<HTMLElement>("[data-faq-most]");
+  const count = document.querySelector<HTMLElement>("[data-faq-count]");
+
+  const openTarget = (hash: string) => {
+    const el = hash.length > 1 ? document.getElementById(decodeURIComponent(hash.slice(1))) : null;
+    if (el instanceof HTMLDetailsElement) el.open = true;
+  };
+  openTarget(location.hash);
+  addEventListener("hashchange", () => openTarget(location.hash));
+  document.addEventListener("click", (e) => {
+    const a = (e.target as HTMLElement).closest<HTMLAnchorElement>('a[href^="#"]');
+    if (a) openTarget(a.hash);
+  });
+
+  if (list && box && input) {
+    box.hidden = false;
+    const items = [...list.querySelectorAll<HTMLDetailsElement>(".faq-item")].map((d) => ({ d, text: d.textContent!.toLowerCase() }));
+    const heads = [...list.querySelectorAll<HTMLElement>("h2")];
+    const opened = new Set<HTMLDetailsElement>();
+    let timer = 0;
+    const run = () => {
+      const words = input.value.toLowerCase().split(/\s+/).filter(Boolean);
+      let shown = 0;
+      for (const { d, text } of items) {
+        const ok = words.every((w) => text.includes(w));
+        d.hidden = !ok;
+        if (ok) shown++;
+      }
+      // Hide a group heading when none of its questions are left.
+      for (const h of heads) {
+        let el = h.nextElementSibling;
+        let any = false;
+        while (el && el.tagName !== "H2") {
+          if (el.classList.contains("faq-item") && !(el as HTMLElement).hidden) any = true;
+          el = el.nextElementSibling;
+        }
+        h.hidden = !any;
+      }
+      // A few matches: open them; close the ones we opened when the search changes.
+      opened.forEach((d) => (d.open = false));
+      opened.clear();
+      if (words.length && shown <= 3) for (const { d } of items) if (!d.hidden && !d.open) (d.open = true), opened.add(d);
+      if (most) most.hidden = words.length > 0;
+      if (empty) empty.hidden = shown > 0;
+      if (count) count.textContent = words.length ? `${shown} ${shown === 1 ? "answer" : "answers"} found` : "";
+    };
+    input.addEventListener("input", () => {
+      clearTimeout(timer);
+      timer = window.setTimeout(run, 120);
+    });
+  }
+</script>

@@ -155,7 +155,7 @@ const jsonLd = ldJson({
         {faq.map((q) => (
           <details class="faq-item">
             <summary><h3>{q.question}</h3></summary>
-            <div class="faq-answer"><p set:html={q.answerHtml} /></div>
+            <div class="faq-answer" set:html={q.answerHtml} />
           </details>
         ))}
       </div>
@@ -170,31 +170,6 @@ const jsonLd = ldJson({
     <ContactForm values={values} fields={fields} error={formError} sent={sent} siteKey={turnstileSiteKey()} />
   </section>
 </Layout>
-<style>
-  /* Dashed tear line with half-circle notches cut out at the top and bottom. */
-  .ticket-tear {
-    position: relative;
-    width: 0;
-    border-left: 1.5px dashed var(--color-field);
-    margin-block: 0.875rem;
-  }
-  .ticket-tear::before,
-  .ticket-tear::after {
-    content: "";
-    position: absolute;
-    left: -0.6875rem;
-    width: 1.25rem;
-    height: 1.25rem;
-    border-radius: 9999px;
-    background: var(--color-bg);
-  }
-  .ticket-tear::before {
-    top: -1.5rem;
-  }
-  .ticket-tear::after {
-    bottom: -1.5rem;
-  }
-</style>
 
 <script>
   import "../components/contact/contact-form.ts";
