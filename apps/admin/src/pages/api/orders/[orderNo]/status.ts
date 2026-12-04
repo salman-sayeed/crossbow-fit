@@ -10,6 +10,7 @@ const ERRORS = {
   invalid_transition: [409, "The order can't move to that status from its current one."],
   conflict: [409, "Someone else changed this order just now. Reload and try again."],
   insufficient_stock: [409, "Not enough stock to confirm this order."],
+  courier_required: [400, "Add the courier name and tracking ID before shipping."],
 } as const;
 
 /** POST /api/orders/CBF-7K2Q/status  { status, courier? }  (orders.update). Stock is reduced on "confirmed". */

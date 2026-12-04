@@ -1,16 +1,16 @@
 ---
-// Landing page category cards per section (/men, /women, /unisex, /accessories).
-// Add, remove, reorder, set the image; "Save" replaces the section's list
-// (POST /api/sections/<section>/cards). Plain admin placeholder styling.
+// Categories: the list itself (name, slug, order, active), the home page row, and the
+// landing page cards per section with their image. Every save is logged.
 import { env } from "cloudflare:workers";
 import { MAX_SECTION_CARDS, SECTIONS, type Section } from "@crossbow/core/constants";
 import { listCategories, listSectionCards } from "@crossbow/core/db/admin";
-import Base from "../layouts/Base.astro";
 import { can } from "@crossbow/core/permissions";
+import Base from "../layouts/Base.astro";
+import ImageUploader from "../components/ImageUploader.astro";
 import { requirePagePermission } from "../lib/auth.ts";
-const admin = requirePagePermission(Astro, "products.edit", "settings.edit");
+const admin = await requirePagePermission(Astro, "products.edit", "settings.edit");
 if (admin instanceof Response) return admin;
-// Landing page cards need products.edit; the home page row needs settings.edit.
+// The list and landing cards need products.edit; the home page row needs settings.edit.
 const canCards = can(admin, "products.edit");
 const canHome = can(admin, "settings.edit");
 
@@ -25,222 +25,196 @@ const homeOrder = [...categories].sort((a, b) => Number(b.showOnHome) - Number(a
 const onPage = new Set(cards.map((c) => c.categoryId));
 const addable = categories.filter((c) => !onPage.has(c.id));
 ---
-<Base title="Categories · Crossbow Fit Admin">
-  {canHome && (
-    <section class="mb-10 max-w-3xl">
-      <h1 class="text-xl font-bold">Home page: Shop by category</h1>
-      <p class="mt-1 text-sm text-gray-600">
-        Tick the categories for the row on the home page. Lower "Home order" shows first. A category with no active products stays hidden.
-      </p>
-      <form class="mt-4" data-home-form>
-        <table class="text-sm">
-          <thead><tr><th class="pr-4 text-left">Category</th><th class="pr-4 text-left">On home</th><th class="text-left">Home order</th></tr></thead>
-          <tbody>
-            {homeOrder.map((c) => (
-              <tr data-home-row data-category-id={c.id}>
-                <td class="pr-4">{c.name} {!c.active && <span class="text-xs text-red-700">(inactive)</span>}</td>
-                <td class="pr-4"><input type="checkbox" name="showOnHome" checked={c.showOnHome} aria-label={`Show ${c.name} on the home page`} /></td>
-                <td><input type="number" name="homeSortOrder" value={c.homeSortOrder} min="0" max="10000" step="1" class="w-20 border px-1" aria-label={`Home order of ${c.name}`} /></td>
+<Base title="Categories">
+  <div class="mb-4 flex items-center justify-between"><h1 class="caps text-base font-bold">Categories</h1></div>
+
+  <div class="grid gap-4 xl:grid-cols-2">
+    {canCards && (
+      <section class="panel" data-cat-list>
+        <div class="panel-h">All categories <span class="text-[11px] font-normal normal-case tracking-normal text-muted">Order = menus and filters</span></div>
+        <div class="overflow-x-auto">
+          <table class="tbl">
+            <thead><tr><th>Name</th><th>Slug</th><th>Active</th><th></th></tr></thead>
+            <tbody>
+              {categories.map((c, i) => (
+                <tr data-cat={c.id}>
+                  <td><input name="name" value={c.name} maxlength="60" class="input min-w-32" aria-label="Name" /></td>
+                  <td><input name="slug" value={c.slug} maxlength="80" class="input min-w-32" aria-label="Slug" /></td>
+                  <td><input type="checkbox" name="active" checked={c.active} aria-label={`${c.name} active`} /></td>
+                  <td class="whitespace-nowrap">
+                    <button type="button" class="btn btn-sm" data-cat-move="-1" disabled={i === 0} aria-label={`Move ${c.name} up`}>↑</button>
+                    <button type="button" class="btn btn-sm" data-cat-move="1" disabled={i === categories.length - 1} aria-label={`Move ${c.name} down`}>↓</button>
+                    <button type="button" class="btn btn-sm btn-primary" data-cat-save>Save</button>
+                  </td>
+                </tr>
+              ))}
+              <tr data-cat="">
+                <td><input name="name" maxlength="60" placeholder="New category" class="input min-w-32" aria-label="New category name" /></td>
+                <td><input name="slug" maxlength="80" placeholder="new-category" class="input min-w-32" aria-label="New category slug" /></td>
+                <td><input type="checkbox" name="active" checked aria-label="New category active" /></td>
+                <td><button type="button" class="btn btn-sm btn-primary" data-cat-save>Add</button></td>
               </tr>
-            ))}
-          </tbody>
-        </table>
-        <div class="mt-3 flex items-center gap-3">
-          <button type="submit" class="border px-3 py-1 font-bold">Save home row</button>
-          <span role="status" class="text-sm" data-status></span>
+            </tbody>
+          </table>
         </div>
-      </form>
+      </section>
+    )}
+
+    {canHome && (
+      <section class="panel">
+        <div class="panel-h">Home page: Shop by category</div>
+        <form data-home-form>
+          <p class="px-4 pt-3 text-xs text-muted">Tick the categories for the home page row. Lower order shows first. A category with no active products stays hidden.</p>
+          <table class="tbl">
+            <thead><tr><th>Category</th><th>On home</th><th>Home order</th></tr></thead>
+            <tbody>
+              {homeOrder.map((c) => (
+                <tr data-home-row data-category-id={c.id}>
+                  <td>{c.name} {!c.active && <span class="pill border-line text-muted">inactive</span>}</td>
+                  <td><input type="checkbox" name="showOnHome" checked={c.showOnHome} aria-label={`Show ${c.name} on the home page`} /></td>
+                  <td><input type="number" name="homeSortOrder" value={c.homeSortOrder} min="0" max="10000" step="1" class="input w-20" aria-label={`Home order of ${c.name}`} /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div class="p-3"><button type="submit" class="btn btn-primary">Save home row</button></div>
+        </form>
+      </section>
+    )}
+  </div>
+
+  {canCards && (
+    <section class="panel mt-4" data-cards-form data-section={section}>
+      <div class="panel-h">Landing page cards</div>
+      <nav class="flex gap-1 border-b border-line px-2" aria-label="Sections">
+        {SECTIONS.map((s) => (
+          <a href={`/categories?section=${s}`} aria-current={s === section ? "page" : undefined}
+            class:list={["-mb-px border-b-2 px-3 py-2 text-sm", s === section ? "border-accent font-semibold" : "border-transparent text-muted hover:text-ink"]}>{LABELS[s]}</a>
+        ))}
+      </nav>
+      <p class="px-4 pt-3 text-xs text-muted">The big category cards on the store's {LABELS[section]} page, top first, up to {MAX_SECTION_CARDS}. No image = the category's newest product photo.</p>
+      <ol class="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4" data-cards>
+        {cards.map((c, i) => (
+          <li class="rounded-md border border-line p-3" data-card data-category-id={c.categoryId}>
+            <p class="mb-2 flex items-center gap-2"><strong>{c.name}</strong><span class="text-xs text-muted">/{c.slug}</span></p>
+            {!c.categoryActive && <p class="mb-1 text-xs text-accent">Category inactive: hidden</p>}
+            {c.categoryActive && !c.hasProducts && <p class="mb-1 text-xs text-accent">No products yet: hidden</p>}
+            <ImageUploader id={`card-${c.categoryId}`} scope="categories" owner={c.categoryId} aspect="4:5" altText={false} label="Card image" value={c.imageKey ? [{ key: c.imageKey }] : []} />
+            <div class="mt-2 flex gap-1">
+              <button type="button" class="btn btn-sm" data-move="-1" disabled={i === 0} aria-label={`Move ${c.name} up`}>←</button>
+              <button type="button" class="btn btn-sm" data-move="1" disabled={i === cards.length - 1} aria-label={`Move ${c.name} down`}>→</button>
+              <button type="button" class="btn btn-sm ml-auto" data-remove>Remove</button>
+            </div>
+          </li>
+        ))}
+      </ol>
+      {cards.length === 0 && <p class="px-4 pb-3 text-sm text-muted">No cards: the store shows "No categories yet" with a link to all products.</p>}
+      <div class="flex flex-wrap items-center gap-2 border-t border-line p-3">
+        <select class="input w-auto" data-add-select aria-label="Category to add" disabled={addable.length === 0 || cards.length >= MAX_SECTION_CARDS}>
+          {addable.map((c) => <option value={c.id}>{c.name}{c.active ? "" : " (inactive)"}</option>)}
+        </select>
+        <button type="button" class="btn" data-add disabled={addable.length === 0 || cards.length >= MAX_SECTION_CARDS}>Add card</button>
+        <button type="button" class="btn btn-primary ml-auto" data-cards-save>Save cards</button>
+      </div>
     </section>
   )}
-
-  {canCards && (<>
-  <h1 class="text-xl font-bold">Landing page cards</h1>
-  <p class="mt-1 text-sm text-gray-600">
-    The big category cards on the store's {LABELS[section]} page. Top of the list shows first.
-    Up to {MAX_SECTION_CARDS} cards.
-  </p>
-
-  <nav class="mt-4 flex gap-3" aria-label="Sections">
-    {SECTIONS.map((s) => (
-      <a href={`/categories?section=${s}`} aria-current={s === section ? "page" : undefined} class="underline aria-[current=page]:font-bold aria-[current=page]:no-underline">
-        {LABELS[s]}
-      </a>
-    ))}
-  </nav>
-
-  <form class="mt-6 max-w-3xl" data-cards-form data-section={section}>
-    <ol class="space-y-2" data-cards>
-      {cards.map((c) => (
-        <li class="flex flex-wrap items-center gap-2 border p-2" data-card data-category-id={c.categoryId}>
-          <span class="min-w-40 flex-1">
-            <strong>{c.name}</strong> <span class="text-gray-500">/{c.slug}</span>
-            {!c.categoryActive && <span class="ml-1 text-xs text-red-700">(category inactive: hidden)</span>}
-            {c.categoryActive && !c.hasProducts && <span class="ml-1 text-xs text-red-700">(no products yet: hidden)</span>}
-          </span>
-          <label class="text-sm">
-            Image key
-            <input
-              type="text" name="imageKey" value={c.imageKey ?? ""} maxlength="300"
-              placeholder={c.fallbackImage ? `${c.fallbackImage.key} (newest product)` : "newest product photo"}
-              class="ml-1 w-72 border px-1"
-            />
-          </label>
-          <button type="button" data-move="-1" aria-label={`Move ${c.name} up`}>↑</button>
-          <button type="button" data-move="1" aria-label={`Move ${c.name} down`}>↓</button>
-          <button type="button" data-remove aria-label={`Remove ${c.name}`}>Remove</button>
-        </li>
-      ))}
-    </ol>
-    <p class="mt-2 text-sm text-gray-600" data-empty hidden={cards.length > 0}>No cards: the store shows "No categories yet" with a link to all products.</p>
-
-    <div class="mt-4 flex items-center gap-2">
-      <label>
-        Add category
-        <select class="border" data-add-select>
-          {addable.map((c) => <option value={c.id} data-name={c.name} data-slug={c.slug}>{c.name}{c.active ? "" : " (inactive)"}</option>)}
-        </select>
-      </label>
-      <button type="button" data-add disabled={addable.length === 0}>Add</button>
-    </div>
-
-    <p class="mt-3 text-xs text-gray-600">
-      Image key: the file name the store serves under /images/ (e.g. <code>dev/oversized-hoodie.webp</code>, which also needs
-      -400/-800/-1200 sizes). Leave empty to use the category's newest product photo. Uploads come with R2.
-    </p>
-
-    <div class="mt-4 flex items-center gap-3">
-      <button type="submit" class="border px-3 py-1 font-bold">Save</button>
-      <span role="status" class="text-sm" data-status></span>
-    </div>
-  </form>
-  </>)}
 </Base>
 
 <script>
-  // Home page row: send every category's tick and order (only changed ones are written).
+  import { api, guardUnsaved, reloadWith, report, toast } from "../lib/ui-client.ts";
+  import { uploaderValue } from "../lib/image-uploader.ts";
+
+  let dirty = false;
+  guardUnsaved(() => dirty);
+
+  // ---- category list ----
+  const list = document.querySelector<HTMLElement>("[data-cat-list]");
+  if (list) {
+    const slugify = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+    const newRow = list.querySelector<HTMLElement>('tr[data-cat=""]')!;
+    const newName = newRow.querySelector<HTMLInputElement>("[name=name]")!;
+    const newSlug = newRow.querySelector<HTMLInputElement>("[name=slug]")!;
+    newName.addEventListener("input", () => { if (!newSlug.dataset.touched) newSlug.value = slugify(newName.value); });
+    newSlug.addEventListener("input", () => (newSlug.dataset.touched = "1"));
+    list.addEventListener("input", () => (dirty = true));
+
+    const rows = () => [...list.querySelectorAll<HTMLElement>("tr[data-cat]")].filter((r) => r.dataset.cat);
+    list.addEventListener("click", async (e) => {
+      const btn = (e.target as Element).closest<HTMLButtonElement>("button");
+      const tr = btn?.closest<HTMLElement>("tr[data-cat]");
+      if (!btn || !tr) return;
+      btn.disabled = true;
+      try {
+        if (btn.hasAttribute("data-cat-save")) {
+          const field = (n: string) => tr.querySelector<HTMLInputElement>(`[name=${n}]`)!;
+          const all = rows();
+          const id = Number(tr.dataset.cat) || undefined;
+          const r = await api("/api/categories", {
+            id, name: field("name").value, slug: field("slug").value, active: field("active").checked,
+            sortOrder: id ? all.indexOf(tr) : all.length,
+          });
+          if (report(r)) { dirty = false; reloadWith(id ? "Category saved." : "Category added."); }
+        } else if (btn.dataset.catMove) {
+          const ids = rows().map((r) => Number(r.dataset.cat));
+          const from = ids.indexOf(Number(tr.dataset.cat));
+          const to = from + Number(btn.dataset.catMove);
+          if (to < 0 || to >= ids.length) return;
+          [ids[from], ids[to]] = [ids[to]!, ids[from]!];
+          if (report(await api("/api/categories/order", { ids }))) reloadWith("Order saved.");
+        }
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  }
+
+  // ---- home row ----
   const home = document.querySelector<HTMLFormElement>("[data-home-form]");
+  home?.addEventListener("input", () => (dirty = true));
   home?.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const status = home.querySelector<HTMLElement>("[data-status]")!;
     const categories = [...home.querySelectorAll<HTMLElement>("[data-home-row]")].map((row) => ({
       categoryId: Number(row.dataset.categoryId),
       showOnHome: row.querySelector<HTMLInputElement>("[name=showOnHome]")!.checked,
       homeSortOrder: Number(row.querySelector<HTMLInputElement>("[name=homeSortOrder]")!.value) || 0,
     }));
-    status.textContent = "Saving…";
-    try {
-      const res = await fetch("/api/categories/home", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ categories }),
-      });
-      const data = (await res.json()) as { ok: boolean; message?: string; fields?: Record<string, string> };
-      status.textContent = data.ok ? "Saved" : [data.message, ...Object.values(data.fields ?? {})].filter(Boolean).join(" · ");
-    } catch {
-      status.textContent = "Couldn't save. Check your connection and try again.";
-    }
+    if (report(await api("/api/categories/home", { categories }), "Home row saved.")) dirty = false;
   });
-</script>
 
-<script>
-  const form = document.querySelector<HTMLFormElement>("[data-cards-form]");
-  if (form) {
-  const list = form.querySelector<HTMLOListElement>("[data-cards]")!;
-  // (HTMLSelectElement is mistyped here by the Workers types, so plain element queries.)
-  const select = form.querySelector<HTMLElement>("[data-add-select]")!;
-  const addBtn = form.querySelector<HTMLButtonElement>("[data-add]")!;
-  const status = form.querySelector<HTMLElement>("[data-status]")!;
-  const empty = form.querySelector<HTMLElement>("[data-empty]")!;
-  const sync = () => {
-    empty.hidden = list.children.length > 0;
-    addBtn.disabled = select.querySelectorAll("option").length === 0;
-  };
-
-  list.addEventListener("click", (e) => {
-    const btn = (e.target as Element).closest<HTMLButtonElement>("button");
-    const row = btn?.closest<HTMLLIElement>("[data-card]");
-    if (!btn || !row) return;
-    if (btn.dataset.move) {
-      const other = btn.dataset.move === "-1" ? row.previousElementSibling : row.nextElementSibling?.nextElementSibling ?? null;
+  // ---- landing cards ----
+  const cardsBox = document.querySelector<HTMLElement>("[data-cards-form]");
+  if (cardsBox) {
+    const ol = cardsBox.querySelector<HTMLElement>("[data-cards]")!;
+    const section = cardsBox.dataset.section!;
+    const current = () =>
+      [...ol.querySelectorAll<HTMLElement>("[data-card]")].map((li) => ({
+        categoryId: Number(li.dataset.categoryId),
+        imageKey: uploaderValue(`card-${li.dataset.categoryId}`)[0]?.key ?? null,
+      }));
+    const save = async (cards: { categoryId: number; imageKey: string | null }[], msg: string) => {
+      if (report(await api(`/api/sections/${section}/cards`, { cards }))) { dirty = false; reloadWith(msg); }
+    };
+    ol.addEventListener("input", () => (dirty = true));
+    ol.addEventListener("click", (e) => {
+      const btn = (e.target as Element).closest<HTMLButtonElement>("button[data-move], button[data-remove]");
+      const li = btn?.closest<HTMLElement>("[data-card]");
+      if (!btn || !li) return;
+      if (btn.hasAttribute("data-remove")) {
+        li.remove();
+        dirty = true;
+        toast("Removed. Save cards to keep the change.");
+        return;
+      }
+      const other = btn.dataset.move === "-1" ? li.previousElementSibling : li.nextElementSibling?.nextElementSibling ?? null;
       if (btn.dataset.move === "-1" && !other) return;
-      list.insertBefore(row, other);
-      btn.focus();
-    } else if (btn.hasAttribute("data-remove")) {
-      const name = row.querySelector("strong")?.textContent ?? "";
-      const opt = document.createElement("option");
-      opt.value = row.dataset.categoryId!;
-      opt.textContent = name;
-      opt.dataset.name = name;
-      select.appendChild(opt);
-      row.remove();
-    }
-    status.textContent = "Not saved yet";
-    sync();
-  });
-
-  addBtn.addEventListener("click", () => {
-    const opt = select.querySelector<HTMLOptionElement>("option:checked");
-    if (!opt) return;
-    const name = opt.dataset.name ?? opt.textContent ?? "";
-    const row = document.createElement("li");
-    row.className = "flex flex-wrap items-center gap-2 border p-2";
-    row.dataset.card = "";
-    row.dataset.categoryId = opt.value;
-    const label = document.createElement("span");
-    label.className = "min-w-40 flex-1";
-    const strong = document.createElement("strong");
-    strong.textContent = name;
-    label.appendChild(strong);
-    const imgLabel = document.createElement("label");
-    imgLabel.className = "text-sm";
-    imgLabel.textContent = "Image key";
-    const input = document.createElement("input");
-    input.type = "text";
-    input.name = "imageKey";
-    input.maxLength = 300;
-    input.placeholder = "newest product photo";
-    input.className = "ml-1 w-72 border px-1";
-    imgLabel.appendChild(input);
-    row.appendChild(label);
-    row.appendChild(imgLabel);
-    for (const [text, attr, value, aria] of [
-      ["↑", "data-move", "-1", `Move ${name} up`],
-      ["↓", "data-move", "1", `Move ${name} down`],
-      ["Remove", "data-remove", "", `Remove ${name}`],
-    ]) {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.textContent = text!;
-      b.setAttribute(attr!, value!);
-      b.setAttribute("aria-label", aria!);
-      row.appendChild(b);
-    }
-    list.appendChild(row);
-    opt.remove();
-    status.textContent = "Not saved yet";
-    sync();
-    input.focus();
-  });
-
-  form.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const cards = [...list.querySelectorAll<HTMLElement>("[data-card]")].map((row) => ({
-      categoryId: Number(row.dataset.categoryId),
-      imageKey: row.querySelector<HTMLInputElement>("input[name=imageKey]")!.value.trim() || null,
-    }));
-    status.textContent = "Saving…";
-    try {
-      const res = await fetch(`/api/sections/${form.dataset.section}/cards`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ cards }),
-      });
-      const data = (await res.json()) as { ok: boolean; message?: string; fields?: Record<string, string> };
-      if (data.ok) location.reload();
-      else status.textContent = [data.message, ...Object.values(data.fields ?? {})].filter(Boolean).join(" · ");
-    } catch {
-      status.textContent = "Couldn't save. Check your connection and try again.";
-    }
-  });
+      ol.insertBefore(li, other);
+      dirty = true;
+    });
+    cardsBox.querySelector("[data-add]")?.addEventListener("click", () => {
+      const sel = cardsBox.querySelector<HTMLElement & { value: string }>("[data-add-select]")!;
+      // Saved right away so the new card gets its own image uploader.
+      save([...current(), { categoryId: Number(sel.value), imageKey: null }], "Card added. Add an image if you like.");
+    });
+    cardsBox.querySelector("[data-cards-save]")!.addEventListener("click", () => save(current(), "Cards saved."));
   }
 </script>

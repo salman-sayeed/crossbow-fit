@@ -17,6 +17,22 @@ export {
 export { listSectionCards, setSectionCards, type AdminSectionCard, type SetSectionCardsResult } from "./sections.ts";
 export { upsertCategory, type UpsertCategoryResult } from "./categories.ts";
 export {
+  listAdminProducts,
+  getAdminProduct,
+  listColorGroups,
+  setProductHot,
+  updateStock,
+  duplicateProduct,
+  listSizeCharts,
+  listProductsForChart,
+  reorderCategories,
+  type AdminProduct,
+  type AdminProductSummary,
+  type AdminVariant,
+  type SizeChartSummary,
+  type UpdateStockResult,
+} from "./catalog.ts";
+export {
   listHeroSlides,
   createHeroSlide,
   updateHeroSlide,
@@ -42,6 +58,18 @@ export {
   type ListOrdersOptions,
   type UpdateStatusResult,
   type VerifyPaymentResult,
+  getOrderDashboard,
+  countOrdersNeedingAction,
+  setCourier,
+  markCodCollected,
+  editOrderItems,
+  findVariantBySku,
+  dhakaDayStart,
+  EDITABLE_ORDER_STATUSES,
+  type OrderDashboard,
+  type CodCollectedResult,
+  type EditOrderItemsResult,
+  type VariantPick,
 } from "./orders.ts";
 export {
   findAdminByEmail,
@@ -51,6 +79,7 @@ export {
   deleteSessionsForAdmin,
   type Admin,
   type AdminWithHash,
+  getAdminNames,
 } from "./admins.ts";
 export { updateSettings } from "./settings.ts";
 export {

@@ -1,11 +1,46 @@
 ---
+import { env } from "cloudflare:workers";
+import { getOrderDashboard, listOrders } from "@crossbow/core/db/admin";
+import { can } from "@crossbow/core/permissions";
+import { formatMoney } from "@crossbow/core/utils/money";
 import Base from "../layouts/Base.astro";
+import OrdersTable from "../components/OrdersTable.astro";
 import { requirePagePermission } from "../lib/auth.ts";
-const admin = requirePagePermission(Astro);
+import { summaryForViewer } from "../lib/contact.ts";
+const admin = await requirePagePermission(Astro);
 if (admin instanceof Response) return admin;
+
+const canOrders = can(admin, "orders.view");
+const [dash, latest] = canOrders ? await Promise.all([getOrderDashboard(env.DB), listOrders(env.DB, { pageSize: 10 })]) : [null, null];
+const cards = dash
+  ? [
+      { label: "New orders", value: dash.placed, href: "/orders?status=placed", hot: dash.placed > 0 },
+      { label: "Payments to verify", value: dash.paymentsToVerify, href: "/orders?pay=pending_verification", hot: dash.paymentsToVerify > 0 },
+      { label: "Cancel requests", value: dash.cancelRequests, href: "/orders?cancel=1", hot: dash.cancelRequests > 0 },
+      { label: "Ready to ship", value: dash.packed, href: "/orders?status=packed", hot: false },
+      { label: "Today's orders", value: dash.today.count, sub: formatMoney(dash.today.total, "BDT"), href: `/orders?from=${new Date(Date.now() + 6 * 3_600_000).toISOString().slice(0, 10)}`, hot: false },
+    ]
+  : [];
 ---
-<Base>
-  <h1 class="text-xl font-bold">Dashboard</h1>
-  <p>Dashboard placeholder. Design comes later.</p>
-  <p>Logged in as {admin.name} ({admin.role}).</p>
+<Base title="Dashboard">
+  <div class="mb-4 flex items-center justify-between"><h1 class="caps text-base font-bold">Dashboard</h1></div>
+  {!canOrders ? (
+    <div class="panel p-6 text-muted">Welcome, {admin.name}. Use the menu to get started.</div>
+  ) : (
+    <>
+      <div class="mb-6 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
+        {cards.map((c) => (
+          <a href={c.href} class="panel block p-4 hover:border-ink">
+            <p class="text-xs text-muted">{c.label}</p>
+            <p class:list={["mt-1 text-2xl font-semibold tabular-nums", c.hot && "text-accent"]}>{c.value}</p>
+            {c.sub && <p class="text-xs text-muted tabular-nums">{c.sub} total</p>}
+          </a>
+        ))}
+      </div>
+      <section class="panel">
+        <div class="panel-h">Latest orders <a href="/orders" class="link text-xs font-normal normal-case tracking-normal">View all</a></div>
+        <OrdersTable orders={latest!.orders.map((o) => summaryForViewer(o, admin))} empty="No orders yet." />
+      </section>
+    </>
+  )}
 </Base>

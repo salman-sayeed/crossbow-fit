@@ -1,0 +1,30 @@
+---
+import type { OrderSummary } from "@crossbow/core/db/admin";
+import { formatMoney } from "@crossbow/core/utils/money";
+import { METHOD_LABEL, PAY_STATUS_LABEL, STATUS_CLASS, STATUS_LABEL, fmtDate } from "../lib/orders-ui.ts";
+interface Props { orders: OrderSummary[]; empty?: string }
+const { orders, empty = "No orders match." } = Astro.props;
+---
+{orders.length === 0 ? (
+  <p class="px-4 py-10 text-center text-muted">{empty}</p>
+) : (
+  <div class="overflow-x-auto">
+    <table class="tbl">
+      <thead><tr><th>Order</th><th>Date</th><th>Customer</th><th>Phone</th><th class="text-right">Items</th><th class="text-right">Total</th><th>Payment</th><th>Status</th></tr></thead>
+      <tbody>
+        {orders.map((o) => (
+          <tr>
+            <td class="font-medium whitespace-nowrap"><a class="link" href={`/orders/${o.orderNo}`}>{o.orderNo}</a>{o.cancelRequested && <span class="pill ml-1.5 border-accent text-accent">Cancel req.</span>}</td>
+            <td class="whitespace-nowrap text-muted">{fmtDate(o.createdAt)}</td>
+            <td class="max-w-48 truncate">{o.customerName}</td>
+            <td class="whitespace-nowrap tabular-nums">{o.customerPhone}</td>
+            <td class="text-right tabular-nums">{o.itemCount}</td>
+            <td class="text-right whitespace-nowrap tabular-nums">{formatMoney(o.total, o.currency)}</td>
+            <td class="whitespace-nowrap">{METHOD_LABEL[o.paymentMethod]} <span class:list={["text-xs", o.paymentStatus === "pending_verification" ? "font-semibold text-accent" : "text-muted"]}>· {PAY_STATUS_LABEL[o.paymentStatus]}</span></td>
+            <td><span class:list={["pill", STATUS_CLASS[o.status]]}>{STATUS_LABEL[o.status]}</span></td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+)}

@@ -8,6 +8,8 @@
   // Both apps share ONE D1 database (same database_id in both files).
   // The binding must stay "DB": all code uses env.DB. If `wrangler d1 create`
   // offers to edit this file, say no.
+  // Images (product, hero, category, size chart). Keys like products/12/<uuid>-800.webp, never overwritten.
+  "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "crossbow-fit-media" }],
   "d1_databases": [
     {
       "binding": "DB",
@@ -28,6 +30,10 @@
     },
   ],
   // Daily cleanup (src/worker.ts): 21:00 UTC = 03:00 Dhaka.
+  // Public store address for the "View store" link and invoices.
+  "vars": {
+    "STORE_URL": "https://crossbowfit.com",
+  },
   "triggers": {
     "crons": ["0 21 * * *"],
   },

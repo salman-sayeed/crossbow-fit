@@ -99,8 +99,8 @@ const sections = product
 ---
 {product ? (
   <Layout
-    fullTitle={`${product.name} | Crossbow Fit`}
-    description={metaDescription(product.description)}
+    fullTitle={product.metaTitle ?? `${product.name} | Crossbow Fit`}
+    description={product.metaDescription ?? metaDescription(product.description)}
     canonical={canonicalPath}
     image={firstImage ? productImageUrl(firstImage.key, 1200) : undefined}
     imageAlt={firstImage ? firstImage.alt || product.name : undefined}

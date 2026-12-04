@@ -1,0 +1,68 @@
+---
+// Printable invoice (A5/A4). Standalone page: no admin chrome.
+import "../../../styles/global.css";
+import { env } from "cloudflare:workers";
+import { getOrder, getSettings } from "@crossbow/core/db/admin";
+import { formatMoney } from "@crossbow/core/utils/money";
+import { requirePagePermission } from "../../../lib/auth.ts";
+import { orderForViewer } from "../../../lib/contact.ts";
+import { METHOD_LABEL, PAY_STATUS_LABEL, fmtDay } from "../../../lib/orders-ui.ts";
+const admin = await requirePagePermission(Astro, "orders.view");
+if (admin instanceof Response) return admin;
+const raw = await getOrder(env.DB, Astro.params.orderNo ?? "");
+if (!raw) return new Response("Order not found", { status: 404 });
+const [o, settings] = [orderForViewer(raw, admin), await getSettings(env.DB)];
+const money = (n: number) => formatMoney(n, o.currency);
+const c = settings.contact;
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Invoice {o.orderNo}</title>
+    <style>
+      @page { size: A5; margin: 10mm; }
+      @media print { .no-print { display: none !important; } html, body { background: #fff; } }
+    </style>
+  </head>
+  <body class="bg-bg">
+    <div class="no-print flex justify-center gap-2 border-b border-line p-2">
+      <button onclick="window.print()" class="btn btn-primary btn-sm">Print</button>
+      <a href={`/orders/${o.orderNo}`} class="btn btn-sm">Back</a>
+    </div>
+    <article class="mx-auto max-w-[148mm] p-6 text-[12px]">
+      <header class="mb-4 flex items-start justify-between border-b border-ink pb-3">
+        <div class="flex items-center gap-2">
+          <img src="/brand/badge-square-96.webp" alt="" width="40" height="40" class="size-10 object-contain" />
+          <div><p class="caps text-sm font-bold">Crossbow Fit</p>{c.phone && <p class="text-muted">{c.phone}</p>}</div>
+        </div>
+        <div class="text-right"><p class="caps font-bold">Invoice</p><p>{o.orderNo}</p><p class="text-muted">{fmtDay(o.createdAt)}</p></div>
+      </header>
+      <section class="mb-4">
+        <p class="label">Deliver to</p>
+        <p class="font-semibold">{o.customer.name} · {o.customer.phone}</p>
+        <p>{[o.address.full, o.address.district, o.address.postalCode].filter(Boolean).join(", ")}</p>
+        {o.address.note && <p class="text-muted">Note: {o.address.note}</p>}
+      </section>
+      <table class="mb-3 w-full border-collapse">
+        <thead><tr class="border-b border-ink text-left"><th class="py-1">Item</th><th class="py-1 text-right">Qty</th><th class="py-1 text-right">Price</th><th class="py-1 text-right">Total</th></tr></thead>
+        <tbody>
+          {o.items.map((i) => (
+            <tr class="border-b border-line"><td class="py-1">{i.name} <span class="text-muted">{[i.size, i.color].filter(Boolean).join(" · ")} · {i.sku}</span></td><td class="py-1 text-right">{i.qty}</td><td class="py-1 text-right">{money(i.unitPrice)}</td><td class="py-1 text-right">{money(i.unitPrice * i.qty)}</td></tr>
+          ))}
+        </tbody>
+      </table>
+      <dl class="ml-auto grid w-60 grid-cols-[1fr_auto] gap-x-4 gap-y-0.5 tabular-nums">
+        <dt>Subtotal</dt><dd class="text-right">{money(o.subtotal)}</dd>
+        {o.discount > 0 && <><dt>Discount</dt><dd class="text-right">−{money(o.discount)}</dd></>}
+        <dt>Delivery</dt><dd class="text-right">{money(o.deliveryCharge)}</dd>
+        <dt class="font-semibold">Total</dt><dd class="text-right font-semibold">{money(o.total)}</dd>
+        {o.payment.amountPaid > 0 && <><dt>Paid ({METHOD_LABEL[o.payment.method]})</dt><dd class="text-right">−{money(o.payment.amountPaid)}</dd></>}
+        <dt class="border-t border-ink pt-1 font-bold">Collect (COD)</dt><dd class="border-t border-ink pt-1 text-right font-bold">{money(o.payment.codAmount)}</dd>
+      </dl>
+      <p class="mt-4 text-muted">Payment: {METHOD_LABEL[o.payment.method]} · {PAY_STATUS_LABEL[o.payment.status]}{o.courier && ` · Courier: ${o.courier.name} ${o.courier.trackingId}`}</p>
+      <p class="mt-6 text-center text-muted">Thank you for shopping with Crossbow Fit.</p>
+    </article>
+  </body>
+</html>

@@ -1,10 +1,89 @@
 ---
+import { env } from "cloudflare:workers";
+import { AUDIENCES, PRODUCT_STATUSES } from "@crossbow/core/constants";
+import { listAdminProducts, listCategories } from "@crossbow/core/db/admin";
+import { can } from "@crossbow/core/permissions";
+import { adminProductQuery } from "@crossbow/core/schema";
+import { formatMoney } from "@crossbow/core/utils/money";
 import Base from "../../layouts/Base.astro";
 import { requirePagePermission } from "../../lib/auth.ts";
-const admin = requirePagePermission(Astro, "products.edit", "stock.edit");
+import { AUDIENCE_LABEL, PRODUCT_STATUS_CLASS } from "../../lib/products.ts";
+import { thumbUrl } from "../../lib/image-uploader.ts";
+const admin = await requirePagePermission(Astro, "products.edit", "stock.edit");
 if (admin instanceof Response) return admin;
+const canEdit = can(admin, "products.edit");
+
+const sp = Astro.url.searchParams;
+const q = adminProductQuery.parse(Object.fromEntries(sp));
+const [{ products, nextCursor }, categories] = await Promise.all([listAdminProducts(env.DB, q), listCategories(env.DB, { activeOnly: false })]);
+const withParams = (changes: Record<string, string | null>) => {
+  const u = new URLSearchParams(sp);
+  u.delete("cursor");
+  for (const [k, v] of Object.entries(changes)) v ? u.set(k, v) : u.delete(k);
+  const s = u.toString();
+  return `/products${s ? `?${s}` : ""}`;
+};
+const filtered = Boolean(q.q || q.audience || q.categoryId || q.status || q.stock);
 ---
-<Base title="Products · Crossbow Fit Admin">
-  <h1 class="text-xl font-bold">Products</h1>
-  <p>Products placeholder. List and edit come later.</p>
+<Base title="Products">
+  <div class="mb-4 flex items-center justify-between gap-2">
+    <h1 class="caps text-base font-bold">Products</h1>
+    {canEdit && <a href="/products/new" class="btn btn-primary">New product</a>}
+  </div>
+
+  <form method="get" class="panel mb-3 grid grid-cols-2 gap-2 p-3 md:grid-cols-3 xl:grid-cols-7 xl:items-end">
+    <div class="col-span-2"><label class="label" for="q">Search</label><input id="q" name="q" value={q.q} class="input" placeholder="Name or SKU" /></div>
+    <div><label class="label" for="audience">Section</label>
+      <select id="audience" name="audience" class="input"><option value="">Any</option>{AUDIENCES.map((a) => <option value={a} selected={a === q.audience}>{AUDIENCE_LABEL[a]}</option>)}</select></div>
+    <div><label class="label" for="categoryId">Category</label>
+      <select id="categoryId" name="categoryId" class="input"><option value="">Any</option>{categories.map((c) => <option value={c.id} selected={c.id === q.categoryId}>{c.name}</option>)}</select></div>
+    <div><label class="label" for="status">Status</label>
+      <select id="status" name="status" class="input"><option value="">Any</option>{PRODUCT_STATUSES.map((s) => <option value={s} selected={s === q.status}>{s}</option>)}</select></div>
+    <div><label class="label" for="stock">Stock</label>
+      <select id="stock" name="stock" class="input"><option value="">Any</option><option value="in" selected={q.stock === "in"}>In stock</option><option value="out" selected={q.stock === "out"}>Sold out</option></select></div>
+    <div class="flex gap-2"><button class="btn btn-primary">Filter</button>{filtered && <a href="/products" class="btn">Clear</a>}</div>
+  </form>
+
+  <section class="panel">
+    {products.length === 0 ? (
+      <p class="px-4 py-10 text-center text-muted">{filtered ? "No products match these filters." : "No products yet."}</p>
+    ) : (
+      <div class="overflow-x-auto">
+        <table class="tbl">
+          <thead><tr><th class="w-12"></th><th>Name</th><th>Section</th><th>Category</th><th class="text-right">Price</th><th class="text-right">Stock</th><th>Status</th><th>Hot</th></tr></thead>
+          <tbody>
+            {products.map((p) => (
+              <tr>
+                <td>{p.image ? <img src={thumbUrl(p.image)} alt="" width="36" height="45" loading="lazy" class="h-[45px] w-9 rounded-sm bg-canvas object-cover" /> : <span class="block h-[45px] w-9 rounded-sm bg-canvas" />}</td>
+                <td class="max-w-72"><a href={`/products/${p.id}`} class="link font-medium">{p.name}</a><span class="block text-xs text-muted">{p.slug}</span></td>
+                <td>{AUDIENCE_LABEL[p.audience]}</td>
+                <td>{p.categoryName}</td>
+                <td class="text-right whitespace-nowrap tabular-nums">{formatMoney(p.price, p.currency)}</td>
+                <td class:list={["text-right tabular-nums", p.stockTotal === 0 && "font-semibold text-accent"]}>{p.stockTotal}<span class="text-xs text-muted"> / {p.variantCount}</span></td>
+                <td><span class:list={["pill", PRODUCT_STATUS_CLASS[p.status]]}>{p.status}</span></td>
+                <td><input type="checkbox" data-hot={p.id} checked={p.isHot} disabled={!canEdit} aria-label={`Hot: ${p.name}`} /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    )}
+    {(q.cursor || nextCursor) && (
+      <div class="flex justify-between border-t border-line px-3 py-2">
+        {q.cursor ? <a href={withParams({})} class="btn btn-sm">« First page</a> : <span />}
+        {nextCursor && <a href={withParams({ cursor: String(nextCursor) })} class="btn btn-sm">Next page »</a>}
+      </div>
+    )}
+  </section>
 </Base>
+<script>
+  import { api, report } from "../../lib/ui-client.ts";
+  document.querySelectorAll<HTMLInputElement>("[data-hot]").forEach((box) =>
+    box.addEventListener("change", async () => {
+      box.disabled = true;
+      const r = await api(`/api/products/${box.dataset.hot}/hot`, { hot: box.checked });
+      if (!report(r, box.checked ? "Marked hot." : "No longer hot.")) box.checked = !box.checked;
+      box.disabled = false;
+    }),
+  );
+</script>

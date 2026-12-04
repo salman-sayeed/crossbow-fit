@@ -1,10 +1,50 @@
 ---
+import { env } from "cloudflare:workers";
+import { getAdminProduct, listCategories, listColorGroups, listSizeCharts } from "@crossbow/core/db/admin";
+import { can } from "@crossbow/core/permissions";
 import Base from "../../layouts/Base.astro";
+import ProductForm from "../../components/ProductForm.astro";
 import { requirePagePermission } from "../../lib/auth.ts";
-const admin = requirePagePermission(Astro, "products.edit", "stock.edit");
+import { PRODUCT_STATUS_CLASS } from "../../lib/products.ts";
+import { intParam } from "../../lib/route.ts";
+const admin = await requirePagePermission(Astro, "products.edit", "stock.edit");
 if (admin instanceof Response) return admin;
+const id = intParam(Astro.params.id);
+const [product, categories, groups, charts] = await Promise.all([
+  id ? getAdminProduct(env.DB, id) : null,
+  listCategories(env.DB, { activeOnly: false }),
+  listColorGroups(env.DB),
+  listSizeCharts(env.DB),
+]);
+if (!product) Astro.response.status = 404;
+const storeUrl = env.STORE_URL ?? "https://crossbowfit.com";
 ---
-<Base title="Edit product · Crossbow Fit Admin">
-  <h1 class="text-xl font-bold">Edit product</h1>
-  <p>Edit product placeholder. Design comes later.</p>
+<Base title={product?.name ?? "Product not found"}>
+  {!product ? (
+    <div class="panel p-6"><h1 class="mb-2 font-semibold">Product not found</h1><a href="/products" class="link">Back to products</a></div>
+  ) : (
+    <>
+      <div class="mb-4 flex flex-wrap items-center gap-2">
+        <a href="/products" class="text-muted hover:text-ink">Products /</a>
+        <h1 class="caps truncate text-base font-bold">{product.name}</h1>
+        <span class:list={["pill", PRODUCT_STATUS_CLASS[product.status]]}>{product.status}</span>
+        <div class="ml-auto flex gap-2">
+          {product.status === "active" && <a href={`${storeUrl}/product/${product.slug}`} target="_blank" rel="noopener" class="btn btn-sm">View in store</a>}
+          {can(admin, "products.edit") && <button type="button" id="duplicate" data-id={product.id} class="btn btn-sm">Duplicate (new colour)</button>}
+        </div>
+      </div>
+      <ProductForm product={product} categories={categories} groups={groups} charts={charts} />
+    </>
+  )}
 </Base>
+<script>
+  import { api, confirmDialog, toast } from "../../lib/ui-client.ts";
+  const btn = document.getElementById("duplicate") as HTMLButtonElement | null;
+  btn?.addEventListener("click", async () => {
+    if (!(await confirmDialog("Make a draft copy in the same colour group? You then set its colour, SKUs, images and stock.", "Duplicate", false))) return;
+    const r = await api<{ id: number }>(`/api/products/${btn.dataset.id}/duplicate`);
+    if (!r.ok) return toast(r.message, "error");
+    sessionStorage.setItem("cbf_flash", "Copy created as a draft.");
+    location.href = `/products/${r.id}?tab=details`;
+  });
+</script>

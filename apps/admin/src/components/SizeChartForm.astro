@@ -1,0 +1,183 @@
+---
+// Size chart form: name, image, note, table editor, and which products use it.
+import type { SizeChart } from "@crossbow/core/db/admin";
+import type { ProductStatus } from "@crossbow/core/constants";
+import ImageUploader from "./ImageUploader.astro";
+import { PRODUCT_STATUS_CLASS } from "../lib/products.ts";
+interface Props { chart: SizeChart | null; products: { id: number; name: string; status: ProductStatus }[] }
+const { chart, products } = Astro.props;
+const table = chart?.rows ?? { columns: ["Size", "Chest (in)", "Length (in)"], rows: [["S", "", ""], ["M", "", ""], ["L", "", ""]] };
+---
+<div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]" id="chart-root" data-id={chart?.id ?? ""} data-table={JSON.stringify(table)}>
+  <form id="chart-form" class="flex min-w-0 flex-col gap-4">
+    <section class="panel grid gap-3 p-4">
+      <div><label class="label" for="c-name">Name</label><input id="c-name" name="name" required maxlength="80" value={chart?.name ?? ""} placeholder="Men's tees" class="input" /></div>
+      <div><label class="label" for="c-note">Note (optional)</label><textarea id="c-note" name="note" rows="2" maxlength="500" class="input" placeholder="Measured flat, in inches.">{chart?.note ?? ""}</textarea></div>
+    </section>
+    <section class="panel">
+      <div class="panel-h">Table <span class="flex gap-1"><button type="button" class="btn btn-sm" id="add-col">+ Column</button><button type="button" class="btn btn-sm" id="add-row">+ Row</button></span></div>
+      <div class="overflow-x-auto p-3"><table class="border-collapse" id="grid"></table></div>
+      <p class="px-4 pb-3 text-xs text-muted">Up to 8 columns and 20 rows. Leave the table empty and use an image or note instead if you prefer.</p>
+    </section>
+    <section class="panel p-4">
+      <ImageUploader id="chart-image" scope="size-charts" owner={chart?.id ?? null} aspect="free" altText={false} label="Image (optional)" value={chart?.imageKey ? [{ key: chart.imageKey }] : []} />
+    </section>
+    <div class="sticky bottom-0 z-10 -mx-3 flex items-center gap-2 border-t border-line bg-bg px-3 py-2.5 md:-mx-6 md:px-6">
+      <span id="dirty-note" class="text-sm text-muted" hidden>Unsaved changes</span>
+      {chart && <button type="button" id="delete-chart" class="btn btn-danger">Delete chart</button>}
+      <button type="submit" class="btn btn-primary ml-auto">{chart ? "Save chart" : "Create chart"}</button>
+    </div>
+  </form>
+
+  {chart && (
+    <aside class="flex flex-col gap-4">
+      <section class="panel">
+        <div class="panel-h">Used by {products.length} product{products.length === 1 ? "" : "s"}</div>
+        {products.length === 0 ? <p class="p-4 text-muted">No products yet.</p> : (
+          <ul class="divide-y divide-line">{products.map((p) => (
+            <li class="flex items-center gap-2 px-4 py-2"><a href={`/products/${p.id}?tab=details`} class="link flex-1 truncate">{p.name}</a>
+              <span class:list={["pill", PRODUCT_STATUS_CLASS[p.status]]}>{p.status}</span>
+              <button type="button" class="btn btn-sm" data-detach={p.id}>Detach</button></li>))}</ul>
+        )}
+      </section>
+      <section class="panel">
+        <div class="panel-h">Attach to products</div>
+        <div class="p-3">
+          <input id="attach-q" class="input" placeholder="Search name or SKU" aria-label="Search products" />
+          <ul id="attach-results" class="mt-2 max-h-72 overflow-y-auto"></ul>
+          <button type="button" id="attach-btn" class="btn btn-primary btn-sm mt-2" disabled>Attach selected</button>
+        </div>
+      </section>
+    </aside>
+  )}
+</div>
+
+<script>
+  import { api, confirmDialog, guardUnsaved, reloadWith, report, toast } from "../lib/ui-client.ts";
+  import { uploaderValue } from "../lib/image-uploader.ts";
+
+  const root = document.getElementById("chart-root");
+  if (root) {
+    const id = Number(root.dataset.id) || null;
+    let t = JSON.parse(root.dataset.table!) as { columns: string[]; rows: string[][] };
+    let dirty = false;
+    const markDirty = () => { dirty = true; document.getElementById("dirty-note")!.hidden = false; };
+    guardUnsaved(() => dirty);
+    const form = document.getElementById("chart-form") as HTMLFormElement;
+    form.addEventListener("input", markDirty);
+    const grid = document.getElementById("grid") as HTMLTableElement;
+
+    const cell = (value: string, onInput: (v: string) => void, label: string, head = false) => {
+      const i = document.createElement("input");
+      i.value = value;
+      i.maxLength = 30;
+      i.className = `input w-28 ${head ? "font-semibold" : ""}`;
+      i.setAttribute("aria-label", label);
+      i.addEventListener("input", () => onInput(i.value));
+      return i;
+    };
+    const x = (label: string, fn: () => void) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "btn btn-sm";
+      b.textContent = "✕";
+      b.setAttribute("aria-label", label);
+      b.addEventListener("click", () => { fn(); markDirty(); draw(); });
+      return b;
+    };
+    function draw() {
+      grid.replaceChildren();
+      const head = grid.insertRow();
+      t.columns.forEach((c, ci) => {
+        const td = head.insertCell();
+        td.className = "p-1 align-top";
+        td.appendChild(cell(c, (v) => (t.columns[ci] = v), `Column ${ci + 1} name`, true));
+        if (t.columns.length > 1) td.appendChild(x(`Remove column ${ci + 1}`, () => { t.columns.splice(ci, 1); t.rows.forEach((r) => r.splice(ci, 1)); }));
+      });
+      t.rows.forEach((r, ri) => {
+        const tr = grid.insertRow();
+        r.forEach((v, ci) => {
+          const td = tr.insertCell();
+          td.className = "p-1";
+          td.appendChild(cell(v, (nv) => (t.rows[ri]![ci] = nv), `Row ${ri + 1}, ${t.columns[ci] || `column ${ci + 1}`}`));
+        });
+        const td = tr.insertCell();
+        td.appendChild(x(`Remove row ${ri + 1}`, () => t.rows.splice(ri, 1)));
+      });
+    }
+    draw();
+    document.getElementById("add-col")!.addEventListener("click", () => {
+      if (t.columns.length >= 8) return toast("At most 8 columns.", "error");
+      t.columns.push("");
+      t.rows.forEach((r) => r.push(""));
+      markDirty(); draw();
+    });
+    document.getElementById("add-row")!.addEventListener("click", () => {
+      if (t.rows.length >= 20) return toast("At most 20 rows.", "error");
+      t.rows.push(t.columns.map(() => ""));
+      markDirty(); draw();
+    });
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const f = new FormData(form);
+      const filled = t.rows.some((r) => r.some((v) => v.trim()));
+      const body = {
+        name: String(f.get("name") ?? ""),
+        note: String(f.get("note") ?? ""),
+        imageKey: uploaderValue("chart-image")[0]?.key ?? null,
+        rows: filled ? { columns: t.columns.map((c) => c.trim()), rows: t.rows.filter((r) => r.some((v) => v.trim())) } : null,
+      };
+      const r = await api<{ id: number }>(id ? `/api/size-charts/${id}` : "/api/size-charts", body, id ? "PUT" : "POST");
+      if (!report(r) || !r.ok) return;
+      dirty = false;
+      if (id) reloadWith("Size chart saved.");
+      else { sessionStorage.setItem("cbf_flash", "Size chart created."); location.href = `/size-charts/${r.id}`; }
+    });
+
+    document.getElementById("delete-chart")?.addEventListener("click", async () => {
+      if (!(await confirmDialog("Delete this size chart? Products using it will have no size chart.", "Delete chart"))) return;
+      if (report(await api(`/api/size-charts/${id}`, undefined, "DELETE"))) { dirty = false; sessionStorage.setItem("cbf_flash", "Size chart deleted."); location.href = "/size-charts"; }
+    });
+
+    // Detach / attach
+    document.querySelectorAll<HTMLButtonElement>("[data-detach]").forEach((b) =>
+      b.addEventListener("click", async () => {
+        if (report(await api("/api/size-charts/attach", { chartId: null, productIds: [Number(b.dataset.detach)] }))) reloadWith("Detached.");
+      }),
+    );
+    const q = document.getElementById("attach-q") as HTMLInputElement | null;
+    const results = document.getElementById("attach-results");
+    const attachBtn = document.getElementById("attach-btn") as HTMLButtonElement | null;
+    if (q && results && attachBtn) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const picked = new Set<number>();
+      q.addEventListener("input", () => {
+        clearTimeout(timer);
+        timer = setTimeout(async () => {
+          const term = q.value.trim();
+          if (term.length < 2) return results.replaceChildren();
+          const r = await api<{ products: { id: number; name: string; slug: string }[] }>(`/api/products?q=${encodeURIComponent(term)}`, undefined, "GET");
+          if (!r.ok) return toast(r.message, "error");
+          results.replaceChildren(
+            ...r.products.map((p) => {
+              const li = document.createElement("li");
+              li.innerHTML = `<label class="flex items-center gap-2 py-1 text-sm"><input type="checkbox"><span></span></label>`;
+              li.querySelector("span")!.textContent = p.name;
+              const box = li.querySelector("input")!;
+              box.checked = picked.has(p.id);
+              box.addEventListener("change", () => { box.checked ? picked.add(p.id) : picked.delete(p.id); attachBtn.disabled = picked.size === 0; });
+              return li;
+            }),
+          );
+          if (!r.products.length) results.innerHTML = '<li class="py-1 text-sm text-muted">No products found.</li>';
+        }, 250);
+      });
+      attachBtn.addEventListener("click", async () => {
+        const r = await api<{ updated: number }>("/api/size-charts/attach", { chartId: id, productIds: [...picked] });
+        if (r.ok) reloadWith(`Attached to ${r.updated} product${r.updated === 1 ? "" : "s"}.`);
+        else toast(r.message, "error");
+      });
+    }
+  }
+</script>

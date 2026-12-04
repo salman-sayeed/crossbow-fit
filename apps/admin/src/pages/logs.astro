@@ -1,7 +1,7 @@
 ---
 import Base from "../layouts/Base.astro";
 import { requirePagePermission } from "../lib/auth.ts";
-const admin = requirePagePermission(Astro, "logs.view");
+const admin = await requirePagePermission(Astro, "logs.view");
 if (admin instanceof Response) return admin;
 ---
 <Base title="Activity log · Crossbow Fit Admin">

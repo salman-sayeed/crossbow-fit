@@ -1,10 +1,14 @@
 ---
+import { env } from "cloudflare:workers";
+import { listCategories, listColorGroups, listSizeCharts } from "@crossbow/core/db/admin";
 import Base from "../../layouts/Base.astro";
+import ProductForm from "../../components/ProductForm.astro";
 import { requirePagePermission } from "../../lib/auth.ts";
-const admin = requirePagePermission(Astro, "products.edit");
+const admin = await requirePagePermission(Astro, "products.edit");
 if (admin instanceof Response) return admin;
+const [categories, groups, charts] = await Promise.all([listCategories(env.DB, { activeOnly: false }), listColorGroups(env.DB), listSizeCharts(env.DB)]);
 ---
-<Base title="New product · Crossbow Fit Admin">
-  <h1 class="text-xl font-bold">New product</h1>
-  <p>New product form placeholder. Design comes later.</p>
+<Base title="New product">
+  <div class="mb-4 flex items-center gap-2"><a href="/products" class="text-muted hover:text-ink">Products /</a><h1 class="caps text-base font-bold">New product</h1></div>
+  <ProductForm product={null} categories={categories} groups={groups} charts={charts} />
 </Base>

@@ -148,5 +148,23 @@ export const verifyPaymentInput = z.object({
   decision: z.enum(["verified", "rejected"]),
   /** Actual amount received, if different from what the customer entered. */
   amountPaid: amount.min(1).optional(),
+  /** Typed by the admin from the bKash/Nagad statement when verifying. */
+  trxId: z.string().trim().toUpperCase().regex(/^[A-Z0-9]{6,20}$/, "TrxID is 6-20 letters/digits").optional(),
+  senderNumber: bdPhone.optional(),
 });
 export type VerifyPaymentInput = z.infer<typeof verifyPaymentInput>;
+
+export const setCourierInput = z.object({
+  name: z.string().trim().min(1).max(40),
+  trackingId: z.string().trim().max(60).default(""),
+});
+export type SetCourierInput = z.infer<typeof setCourierInput>;
+
+/** Replace an order's lines (orders.edit). Prices are whole taka typed by the admin. */
+export const editOrderItemsInput = z.object({
+  lines: z
+    .array(z.object({ variantId: z.number().int().positive(), qty: z.number().int().min(1).max(MAX_LINE_QTY), unitPrice: amount }))
+    .min(1)
+    .max(MAX_ORDER_LINES),
+});
+export type EditOrderItemsInput = z.infer<typeof editOrderItemsInput>;

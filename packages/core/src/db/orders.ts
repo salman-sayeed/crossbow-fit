@@ -10,15 +10,15 @@ import {
   type PaymentMethod,
   type PaymentStatus,
 } from "../constants.ts";
-import type { CheckoutInput, UpdateOrderStatusInput, VerifyPaymentInput } from "../schema/order.ts";
+import type { CheckoutInput, EditOrderItemsInput, SetCourierInput, UpdateOrderStatusInput, VerifyPaymentInput } from "../schema/order.ts";
 import { deliveryZoneFor } from "../data/districts.ts";
 import { checkoutPaymentMethods } from "../schema/settings.ts";
-import { calcDeliveryCharge, calcSubtotal, calcTotal } from "../utils/money.ts";
+import { calcCouponDiscount, calcDeliveryCharge, calcSubtotal, calcTotal } from "../utils/money.ts";
 import { generateOrderNo, normalizeOrderNo } from "../utils/orderNo.ts";
 import { maskPhone, normalizeBdPhone } from "../utils/phone.ts";
 import { logStatement } from "./activityLogs.ts";
 import { loadCartVariants, mergeCartItems } from "./cart.ts";
-import { type Actor, type Database, isConstraintError, nowIso, parseJson } from "./client.ts";
+import { type Actor, type Database, isConstraintError, nowIso, parseJson, placeholders } from "./client.ts";
 import { type CouponCheck, validateCoupon } from "./coupons.ts";
 import { getSettings } from "./settings.ts";
 
@@ -135,6 +135,8 @@ export interface OrderSummary {
   codAmount: number;
   /** A customer cancellation request is waiting (badge in the list). */
   cancelRequested: boolean;
+  /** Total quantity across the lines. */
+  itemCount: number;
   createdAt: string;
 }
 
@@ -570,6 +572,16 @@ export async function requestCancellation(
 
 export interface ListOrdersOptions {
   status?: OrderStatus;
+  /** Any of these statuses (the "Problem" tab). Ignored when `status` is set. */
+  statuses?: readonly OrderStatus[];
+  paymentMethod?: PaymentMethod;
+  paymentStatus?: PaymentStatus;
+  /** created_at >= from (ISO). */
+  from?: string;
+  /** created_at < to (ISO). */
+  to?: string;
+  /** Order number, phone number, or the start of the customer's name. */
+  q?: string;
   /** Only orders with a pending customer cancellation request (index orders_cancel_pending). */
   cancelRequested?: boolean;
   phone?: string;
@@ -597,10 +609,44 @@ export async function listOrders(
   if (opts.status) {
     where.push("status = ?");
     params.push(opts.status);
+  } else if (opts.statuses?.length) {
+    where.push(`status IN (${placeholders(opts.statuses.length)})`);
+    params.push(...opts.statuses);
+  }
+  if (opts.paymentMethod) {
+    where.push("payment_method = ?");
+    params.push(opts.paymentMethod);
+  }
+  if (opts.paymentStatus) {
+    where.push("payment_status = ?");
+    params.push(opts.paymentStatus);
+  }
+  if (opts.from) {
+    where.push("created_at >= ?");
+    params.push(opts.from);
+  }
+  if (opts.to) {
+    where.push("created_at < ?");
+    params.push(opts.to);
   }
   if (opts.cancelRequested) where.push(PENDING);
-  if (opts.phone) {
-    const phone = normalizeBdPhone(opts.phone);
+  let phoneInput = opts.phone;
+  const q = opts.q?.trim();
+  if (q) {
+    const orderNo = normalizeOrderNo(q);
+    if (orderNo) {
+      where.push("order_no = ?");
+      params.push(orderNo);
+    } else if (normalizeBdPhone(q)) {
+      phoneInput = q;
+    } else {
+      // Prefix match on the NOCASE index orders_customer_name.
+      where.push("customer_name LIKE ? ESCAPE '\\'");
+      params.push(`${q.slice(0, 60).replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
+    }
+  }
+  if (phoneInput) {
+    const phone = normalizeBdPhone(phoneInput);
     if (!phone) return { orders: [], nextCursor: null };
     where.push("id IN (SELECT id FROM orders WHERE customer_phone = ? UNION SELECT id FROM orders WHERE customer_alt_phone = ?)");
     params.push(phone, phone);
@@ -616,12 +662,13 @@ export async function listOrders(
   const { results } = await db
     .prepare(
       `SELECT id, order_no, status, customer_name, customer_phone, address_zone, total, currency,
-              payment_method, payment_status, payment_cod_amount, created_at, ${PENDING} AS cancel_requested
+              payment_method, payment_status, payment_cod_amount, created_at, ${PENDING} AS cancel_requested,
+              (SELECT COALESCE(SUM(qty), 0) FROM order_items WHERE order_id = orders.id) AS item_count
        FROM orders ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
        ORDER BY created_at DESC, id DESC LIMIT ?`,
     )
     .bind(...params, pageSize + 1)
-    .all<Pick<OrderRow, "id" | "order_no" | "status" | "customer_name" | "customer_phone" | "address_zone" | "total" | "currency" | "payment_method" | "payment_status" | "payment_cod_amount" | "created_at"> & { cancel_requested: number | null }>();
+    .all<Pick<OrderRow, "id" | "order_no" | "status" | "customer_name" | "customer_phone" | "address_zone" | "total" | "currency" | "payment_method" | "payment_status" | "payment_cod_amount" | "created_at"> & { cancel_requested: number | null; item_count: number }>();
 
   const page = results.slice(0, pageSize);
   const last = page[page.length - 1];
@@ -639,6 +686,7 @@ export async function listOrders(
       paymentStatus: r.payment_status,
       codAmount: r.payment_cod_amount,
       cancelRequested: r.cancel_requested === 1,
+      itemCount: r.item_count,
       createdAt: r.created_at,
     })),
   };
@@ -705,7 +753,7 @@ export async function getOrder(db: Database, orderNoInput: string): Promise<Admi
 
 export type UpdateStatusResult =
   | { ok: true; from: OrderStatus; to: OrderStatus; stock: "reduce" | "restore" | null }
-  | { ok: false; error: "not_found" | "invalid_transition" | "conflict" | "insufficient_stock" };
+  | { ok: false; error: "not_found" | "invalid_transition" | "conflict" | "insufficient_stock" | "courier_required" };
 
 /**
  * Move an order to a new status, with history + activity log, all in one transaction.
@@ -728,14 +776,16 @@ export async function updateOrderStatus(
   const orderNo = normalizeOrderNo(orderNoInput);
   if (!orderNo) return { ok: false, error: "not_found" };
   const order = await db
-    .prepare("SELECT id, status, coupon_code FROM orders WHERE order_no = ?")
+    .prepare("SELECT id, status, coupon_code, courier_name FROM orders WHERE order_no = ?")
     .bind(orderNo)
-    .first<{ id: number; status: OrderStatus; coupon_code: string | null }>();
+    .first<{ id: number; status: OrderStatus; coupon_code: string | null; courier_name: string | null }>();
   if (!order) return { ok: false, error: "not_found" };
 
   const from = order.status;
   const to = input.status;
   if (!ORDER_STATUS_TRANSITIONS[from].includes(to)) return { ok: false, error: "invalid_transition" };
+  // The courier (name + tracking ID) must be known before an order is shipped.
+  if (to === "shipped" && !input.courier?.name && !order.courier_name) return { ok: false, error: "courier_required" };
 
   const at = nowIso();
   const guard = "EXISTS (SELECT 1 FROM orders WHERE id = ? AND status = ?)";
@@ -836,7 +886,7 @@ export async function addCallNote(
 
 export type VerifyPaymentResult =
   | { ok: true; status: "verified" | "rejected"; amountPaid: number; codAmount: number }
-  | { ok: false; error: "not_found" | "not_pending" | "amount_exceeds_total" | "conflict" };
+  | { ok: false; error: "not_found" | "not_pending" | "amount_exceeds_total" | "conflict" | "duplicate_trx" };
 
 /**
  * Verify or reject a manual bKash/Nagad payment.
@@ -862,8 +912,13 @@ export async function verifyPayment(
   const amountPaid = input.decision === "verified" ? (input.amountPaid ?? order.payment_amount_paid) : 0;
   if (amountPaid > order.total) return { ok: false, error: "amount_exceeds_total" };
 
+  const verified = input.decision === "verified";
+  const trxId = verified ? (input.trxId ?? null) : null;
+  const sender = verified ? (input.senderNumber ?? null) : null;
   const at = nowIso();
-  const results = await db.batch([
+  let results: D1Result[];
+  try {
+  results = await db.batch([
     db
       .prepare(
         `INSERT INTO activity_logs (admin_id, action, target, before, after, at)
@@ -873,15 +928,20 @@ export async function verifyPayment(
       .bind(
         actor.id, `order:${orderNo}`,
         JSON.stringify({ status: order.payment_status, amountPaid: order.payment_amount_paid }),
-        JSON.stringify({ status: input.decision, amountPaid }), at, order.id,
+        JSON.stringify({ status: input.decision, amountPaid, trxId: trxId ?? undefined, senderNumber: sender ?? undefined }), at, order.id,
       ),
     db
       .prepare(
-        `UPDATE orders SET payment_status = ?, payment_amount_paid = ?, payment_verified_by = ?, payment_verified_at = ?, updated_at = ?
+        `UPDATE orders SET payment_status = ?, payment_amount_paid = ?, payment_verified_by = ?, payment_verified_at = ?, updated_at = ?,
+           payment_trx_id = COALESCE(?, payment_trx_id), payment_sender_number = COALESCE(?, payment_sender_number)
          WHERE id = ? AND payment_status = 'pending_verification'`,
       )
-      .bind(input.decision, amountPaid, actor.id, at, at, order.id),
+      .bind(input.decision, amountPaid, actor.id, at, at, trxId, sender, order.id),
   ]);
+  } catch (err) {
+    if (isConstraintError(err, "UNIQUE", "payment_trx_id")) return { ok: false, error: "duplicate_trx" };
+    throw err;
+  }
   if (results[1]?.meta.changes !== 1) return { ok: false, error: "conflict" };
   return { ok: true, status: input.decision, amountPaid, codAmount: order.total - amountPaid };
 }
@@ -921,4 +981,268 @@ export async function resolveCancelRequest(db: Database, orderNoInput: string, a
   ]);
   if (results[1]?.meta.changes !== 1) return { ok: false, error: "conflict" };
   return { ok: true };
+}
+
+// ---------------------------------------------------------------------------
+// Admin: dashboard, courier, COD, item edits
+// ---------------------------------------------------------------------------
+
+/** Start of "today" in Dhaka (UTC+6, no DST) as an ISO UTC string. */
+export function dhakaDayStart(now = new Date()): string {
+  const offset = 6 * 3_600_000;
+  const local = new Date(now.getTime() + offset);
+  local.setUTCHours(0, 0, 0, 0);
+  return new Date(local.getTime() - offset).toISOString();
+}
+
+export interface OrderDashboard {
+  placed: number;
+  paymentsToVerify: number;
+  cancelRequests: number;
+  packed: number;
+  today: { count: number; total: number };
+  todayFrom: string;
+}
+
+/**
+ * Dashboard counts, one batch. Each COUNT reads only matching index entries
+ * (orders_status_created, orders_payment_status_created, orders_cancel_pending, orders_created).
+ */
+export async function getOrderDashboard(db: Database, now = new Date()): Promise<OrderDashboard> {
+  const todayFrom = dhakaDayStart(now);
+  const [counts, today] = await db.batch([
+    db.prepare(
+      `SELECT (SELECT COUNT(*) FROM orders WHERE status = 'placed') AS placed,
+              (SELECT COUNT(*) FROM orders WHERE payment_status = 'pending_verification') AS pay,
+              (SELECT COUNT(*) FROM orders WHERE ${PENDING}) AS cancels,
+              (SELECT COUNT(*) FROM orders WHERE status = 'packed') AS packed`,
+    ),
+    db.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(CASE WHEN status != 'cancelled' THEN total END), 0) AS total FROM orders WHERE created_at >= ?").bind(todayFrom),
+  ]);
+  const c = (counts?.results[0] ?? {}) as { placed?: number; pay?: number; cancels?: number; packed?: number };
+  const t = (today?.results[0] ?? {}) as { n?: number; total?: number };
+  return {
+    placed: c.placed ?? 0,
+    paymentsToVerify: c.pay ?? 0,
+    cancelRequests: c.cancels ?? 0,
+    packed: c.packed ?? 0,
+    today: { count: t.n ?? 0, total: t.total ?? 0 },
+    todayFrom,
+  };
+}
+
+/** Sidebar badge: orders that are new (placed) or wait for payment verification, each counted once. */
+export async function countOrdersNeedingAction(db: Database): Promise<number> {
+  const row = await db
+    .prepare(
+      `SELECT COUNT(*) AS n FROM (SELECT id FROM orders WHERE status = 'placed'
+         UNION SELECT id FROM orders WHERE payment_status = 'pending_verification' AND status NOT IN ('cancelled', 'returned'))`,
+    )
+    .first<{ n: number }>();
+  return row?.n ?? 0;
+}
+
+const LOCKED_FOR_COURIER: readonly OrderStatus[] = ["delivered", "cancelled", "returned"];
+
+export async function setCourier(
+  db: Database,
+  orderNoInput: string,
+  input: SetCourierInput,
+  actor: Actor,
+): Promise<{ ok: true } | { ok: false; error: "not_found" | "locked" | "conflict" }> {
+  const orderNo = normalizeOrderNo(orderNoInput);
+  const order = orderNo
+    ? await db
+        .prepare("SELECT id, status, courier_name, courier_tracking_id FROM orders WHERE order_no = ?")
+        .bind(orderNo)
+        .first<{ id: number; status: OrderStatus; courier_name: string | null; courier_tracking_id: string | null }>()
+    : null;
+  if (!order) return { ok: false, error: "not_found" };
+  if (LOCKED_FOR_COURIER.includes(order.status)) return { ok: false, error: "locked" };
+  const at = nowIso();
+  const results = await db.batch([
+    db
+      .prepare(
+        `UPDATE orders SET courier_name = ?, courier_tracking_id = ?, updated_at = ?
+         WHERE id = ? AND status NOT IN ('delivered', 'cancelled', 'returned')`,
+      )
+      .bind(input.name, input.trackingId, at, order.id),
+    logStatement(db, actor, {
+      action: "order.courier",
+      target: `order:${orderNo}`,
+      before: { name: order.courier_name, trackingId: order.courier_tracking_id },
+      after: input,
+    }, at),
+  ]);
+  if (results[0]?.meta.changes !== 1) return { ok: false, error: "conflict" };
+  return { ok: true };
+}
+
+export type CodCollectedResult = { ok: true } | { ok: false; error: "not_found" | "not_allowed" | "conflict" };
+
+/** The courier paid us the COD amount. Allowed once the order is shipped or delivered, if there is anything to collect. */
+export async function markCodCollected(db: Database, orderNoInput: string, actor: Actor): Promise<CodCollectedResult> {
+  const orderNo = normalizeOrderNo(orderNoInput);
+  const order = orderNo
+    ? await db
+        .prepare("SELECT id, status, payment_cod_amount, payment_cod_collected FROM orders WHERE order_no = ?")
+        .bind(orderNo)
+        .first<{ id: number; status: OrderStatus; payment_cod_amount: number; payment_cod_collected: number }>()
+    : null;
+  if (!order) return { ok: false, error: "not_found" };
+  if (order.payment_cod_collected || order.payment_cod_amount <= 0 || !["shipped", "delivered"].includes(order.status)) {
+    return { ok: false, error: "not_allowed" };
+  }
+  const at = nowIso();
+  const guard = "EXISTS (SELECT 1 FROM orders WHERE id = ? AND payment_cod_collected = 0)";
+  const results = await db.batch([
+    db
+      .prepare(`INSERT INTO activity_logs (admin_id, action, target, before, after, at) SELECT ?, 'order.cod_collected', ?, NULL, ?, ? WHERE ${guard}`)
+      .bind(actor.id, `order:${orderNo}`, JSON.stringify({ amount: order.payment_cod_amount }), at, order.id),
+    db
+      .prepare(
+        `UPDATE orders SET payment_cod_collected = 1, payment_cod_collected_at = ?, payment_cod_collected_by = ?, updated_at = ?
+         WHERE id = ? AND payment_cod_collected = 0`,
+      )
+      .bind(at, actor.id, at, order.id),
+  ]);
+  if (results[1]?.meta.changes !== 1) return { ok: false, error: "conflict" };
+  return { ok: true };
+}
+
+/** Lines can be edited only before stock is taken (on `confirmed`). */
+export const EDITABLE_ORDER_STATUSES: readonly OrderStatus[] = ["placed", "unreachable"];
+
+export type EditOrderItemsResult =
+  | { ok: true; subtotal: number; discount: number; total: number }
+  | { ok: false; error: "not_found" | "locked" | "unknown_variant" | "duplicate_line" | "amount_paid_exceeds_total" | "conflict" };
+
+/**
+ * Replace every line of an order (orders.edit) and recalculate subtotal,
+ * coupon discount and total on the server. Delivery charge stays.
+ * New lines are snapshotted from the variant + product. One batch, guarded by updated_at.
+ */
+export async function editOrderItems(
+  db: Database,
+  orderNoInput: string,
+  input: EditOrderItemsInput,
+  actor: Actor,
+): Promise<EditOrderItemsResult> {
+  const orderNo = normalizeOrderNo(orderNoInput);
+  const order = orderNo
+    ? await db
+        .prepare(
+          `SELECT id, status, coupon_code, subtotal, discount, delivery_charge, total, payment_amount_paid, updated_at
+           FROM orders WHERE order_no = ?`,
+        )
+        .bind(orderNo)
+        .first<{ id: number; status: OrderStatus; coupon_code: string | null; subtotal: number; discount: number; delivery_charge: number; total: number; payment_amount_paid: number; updated_at: string }>()
+    : null;
+  if (!order) return { ok: false, error: "not_found" };
+  if (!EDITABLE_ORDER_STATUSES.includes(order.status)) return { ok: false, error: "locked" };
+
+  const ids = input.lines.map((l) => l.variantId);
+  if (new Set(ids).size !== ids.length) return { ok: false, error: "duplicate_line" };
+
+  const [old, variants, coupon] = await db.batch([
+    db.prepare("SELECT product_id, variant_id, sku, name, size, color, image, unit_price, qty FROM order_items WHERE order_id = ? ORDER BY id").bind(order.id),
+    db
+      .prepare(
+        `SELECT v.id, v.product_id, v.sku, v.size, v.color, p.name, p.images FROM product_variants v
+         JOIN products p ON p.id = v.product_id WHERE v.id IN (${placeholders(ids.length)})`,
+      )
+      .bind(...ids),
+    db.prepare("SELECT type, value, max_discount FROM coupons WHERE code = ?").bind(order.coupon_code ?? ""),
+  ]);
+  const oldItems = ((old?.results ?? []) as ItemRow[]).map(toItem);
+  const byVariant = new Map(
+    ((variants?.results ?? []) as { id: number; product_id: number; sku: string; size: string; color: string; name: string; images: string }[]).map((v) => [v.id, v]),
+  );
+  const oldByVariant = new Map(oldItems.map((i) => [i.variantId, i]));
+
+  const lines: OrderItem[] = [];
+  for (const l of input.lines) {
+    const prev = oldByVariant.get(l.variantId);
+    const v = byVariant.get(l.variantId);
+    if (!prev && !v) return { ok: false, error: "unknown_variant" };
+    lines.push(
+      prev
+        ? { ...prev, qty: l.qty, unitPrice: l.unitPrice }
+        : {
+            productId: v!.product_id,
+            variantId: v!.id,
+            sku: v!.sku,
+            name: v!.name,
+            size: v!.size,
+            color: v!.color,
+            image: parseJson<{ key: string }[]>(v!.images, [])[0]?.key ?? null,
+            unitPrice: l.unitPrice,
+            qty: l.qty,
+          },
+    );
+  }
+
+  const subtotal = calcSubtotal(lines.map((l) => ({ unitPrice: l.unitPrice, qty: l.qty })));
+  const c = coupon?.results[0] as { type: "percent" | "fixed"; value: number; max_discount: number | null } | undefined;
+  const discount = order.coupon_code
+    ? c
+      ? calcCouponDiscount({ type: c.type, value: c.value, maxDiscount: c.max_discount }, subtotal)
+      : Math.min(order.discount, subtotal)
+    : 0;
+  const total = calcTotal({ subtotal, deliveryCharge: order.delivery_charge, discount });
+  if (order.payment_amount_paid > total) return { ok: false, error: "amount_paid_exceeds_total" };
+
+  const at = nowIso();
+  const guard = "EXISTS (SELECT 1 FROM orders WHERE id = ? AND updated_at = ? AND status IN ('placed', 'unreachable'))";
+  const g = [order.id, order.updated_at] as const;
+  const statements: D1PreparedStatement[] = [
+    db.prepare(`DELETE FROM order_items WHERE order_id = ? AND ${guard}`).bind(order.id, ...g),
+    ...lines.map((l) =>
+      db
+        .prepare(
+          `INSERT INTO order_items (order_id, product_id, variant_id, sku, name, size, color, image, unit_price, qty)
+           SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${guard}`,
+        )
+        .bind(order.id, l.productId, l.variantId, l.sku, l.name, l.size, l.color, l.image, l.unitPrice, l.qty, ...g),
+    ),
+    db
+      .prepare(`INSERT INTO activity_logs (admin_id, action, target, before, after, at) SELECT ?, 'order.items', ?, ?, ?, ? WHERE ${guard}`)
+      .bind(
+        actor.id,
+        `order:${orderNo}`,
+        JSON.stringify({ subtotal: order.subtotal, discount: order.discount, total: order.total, lines: oldItems.map((i) => ({ sku: i.sku, qty: i.qty, unitPrice: i.unitPrice })) }),
+        JSON.stringify({ subtotal, discount, total, lines: lines.map((i) => ({ sku: i.sku, qty: i.qty, unitPrice: i.unitPrice })) }),
+        at,
+        ...g,
+      ),
+    // Last: the guards above read the old updated_at.
+    db
+      .prepare("UPDATE orders SET subtotal = ?, discount = ?, total = ?, updated_at = ? WHERE id = ? AND updated_at = ? AND status IN ('placed', 'unreachable')")
+      .bind(subtotal, discount, total, at, ...g),
+  ];
+  const results = await db.batch(statements);
+  if (results[results.length - 1]?.meta.changes !== 1) return { ok: false, error: "conflict" };
+  return { ok: true, subtotal, discount, total };
+}
+
+export interface VariantPick {
+  variantId: number;
+  sku: string;
+  name: string;
+  size: string;
+  color: string;
+  price: number;
+  stock: number;
+}
+
+/** "Add item" on an order: find a variant by exact SKU (unique index). */
+export async function findVariantBySku(db: Database, sku: string): Promise<VariantPick | null> {
+  const r = await db
+    .prepare(
+      `SELECT v.id, v.sku, v.size, v.color, v.stock, p.name, p.price FROM product_variants v
+       JOIN products p ON p.id = v.product_id WHERE v.sku IN (?, ?) LIMIT 1`,
+    )
+    .bind(sku.trim(), sku.trim().toUpperCase())
+    .first<{ id: number; sku: string; size: string; color: string; stock: number; name: string; price: number }>();
+  return r ? { variantId: r.id, sku: r.sku, name: r.name, size: r.size, color: r.color, price: r.price, stock: r.stock } : null;
 }

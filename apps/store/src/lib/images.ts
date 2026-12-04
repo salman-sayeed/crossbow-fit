@@ -1,15 +1,20 @@
-// Product images will live in R2 (not built yet). Until then image keys are
-// served as-is from /images/, and a width picks a pre-made size next to the
-// file: "dev/tee.webp" at 400 -> /images/dev/tee-400.webp (pnpm seed:dev makes
-// 400, 800 and 1200). One place to change when R2 arrives.
+// Image URLs. Uploaded images live in R2 and are served at /media/<key> (pages/media/[...key].ts):
+// key "products/12/<uuid>.webp" at 800 → /media/products/12/<uuid>-800.webp (admin uploads 400, 800, 1200).
+// Dev seed images ("dev/…") are static files under /images/ with the same -<width> naming.
+
+import { MEDIA_WIDTHS } from "@crossbow/core/media";
 
 /** Widths every product image exists in (srcset). */
-export const PRODUCT_IMAGE_WIDTHS = [400, 800, 1200] as const;
+export const PRODUCT_IMAGE_WIDTHS = MEDIA_WIDTHS;
 
 export function productImageUrl(key: string, width?: number): string {
   const path = key.replace(/^\/+/, "");
-  if (!width) return `/images/${path}`;
-  return `/images/${path.replace(/(\.[a-z0-9]+)?$/i, (ext) => `-${width}${ext}`)}`;
+  if (path.startsWith("dev/")) {
+    if (!width) return `/images/${path}`;
+    return `/images/${path.replace(/(\.[a-z0-9]+)?$/i, (ext) => `-${width}${ext}`)}`;
+  }
+  // R2 has only the sized files; no width = the largest.
+  return `/media/${path.replace(/\.webp$/, `-${width ?? 1200}.webp`)}`;
 }
 
 /** srcset for a product image in every width. */

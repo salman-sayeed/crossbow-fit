@@ -47,6 +47,10 @@ export const productInput = z
     featured: z.boolean().default(false),
     // Left out = keep the current value (forms that don't show it can't reset it).
     isHot: z.boolean().optional(),
+    /** Left out = keep; null = no size chart. */
+    sizeChartId: id.nullable().optional(),
+    metaTitle: z.string().trim().max(70).nullish().transform((v) => v || null),
+    metaDescription: z.string().trim().max(170).nullish().transform((v) => v || null),
   })
   .superRefine((p, ctx) => {
     if (p.compareAtPrice !== null && p.compareAtPrice <= p.price) {
@@ -96,3 +100,24 @@ export function parseListingQuery(params: URLSearchParams): ListingQuery {
     page: get("page"),
   });
 }
+
+// ---- admin ----
+
+/** Stock edits (stock.edit): each line says what the admin saw, so a confirm that changed it meanwhile isn't overwritten. */
+export const stockUpdateInput = z.object({
+  lines: z
+    .array(z.object({ variantId: id, from: z.number().int().min(0), to: z.number().int().min(0).max(100_000) }))
+    .min(1)
+    .max(50),
+});
+export type StockUpdateInput = z.infer<typeof stockUpdateInput>;
+
+export const adminProductQuery = z.object({
+  q: z.string().trim().max(60).catch(""),
+  audience: z.enum(AUDIENCES).optional().catch(undefined),
+  categoryId: z.coerce.number().int().positive().optional().catch(undefined),
+  status: z.enum(PRODUCT_STATUSES).optional().catch(undefined),
+  stock: z.enum(["in", "out"]).optional().catch(undefined),
+  cursor: z.coerce.number().int().positive().optional().catch(undefined),
+});
+export type AdminProductQuery = z.infer<typeof adminProductQuery>;
