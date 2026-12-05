@@ -5,7 +5,7 @@ import { MAX_LINE_QTY } from "../constants.ts";
 import { parseListingQuery, productInput, sizeChartInput } from "../schema/index.ts";
 import { upsertCategory } from "./categories.ts";
 import type { Database } from "./client.ts";
-import { type ListProductsInput, createProduct, listProducts, listingQueries, updateProduct } from "./products.ts";
+import { type ListProductsInput, createProduct, listActiveProducts, listProducts, listingQueries, updateProduct } from "./products.ts";
 import { attachSizeChart, createSizeChart, deleteSizeChart, getSizeChart, updateSizeChart } from "./sizeCharts.ts";
 import { type TestDb, createTestDb, insertTestAdmin } from "./test-db.ts";
 
@@ -70,6 +70,14 @@ describe("listProducts", () => {
     expect(await slugs({ audience: "women" })).toEqual(["w-tee", "u-tee"]);
     expect(await slugs({ audience: "unisex" })).toEqual(["u-tee"]);
     expect(await slugs()).toEqual(["m-tee", "w-tee", "m-shirt", "u-tee"]);
+  });
+
+  it("listActiveProducts (/api/products) follows the same rule", async () => {
+    const active = async (audience: "men" | "women" | "unisex") =>
+      (await listActiveProducts(db, { audience })).map((p) => p.slug).sort();
+    expect(await active("men")).toEqual(["m-shirt", "m-tee", "u-tee"]);
+    expect(await active("women")).toEqual(["u-tee", "w-tee"]);
+    expect(await active("unisex")).toEqual(["u-tee"]);
   });
 
   it("filters by category slug", async () => {
