@@ -1,0 +1,12 @@
+---
+// Page title row: title + optional subtitle on the left, `actions` slot on the right (wraps under on phones).
+interface Props { title: string; subtitle?: string }
+const { title, subtitle } = Astro.props;
+---
+<div class="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between lg:mb-8">
+  <div class="min-w-0">
+    <h1 class="page-title">{title}</h1>
+    {subtitle && <p class="mt-1.5 text-[0.9375rem] text-muted">{subtitle}</p>}
+  </div>
+  {Astro.slots.has("actions") && <div class="flex shrink-0 flex-wrap items-center gap-2"><slot name="actions" /></div>}
+</div>

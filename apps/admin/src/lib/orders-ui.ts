@@ -5,14 +5,17 @@ export const STATUS_LABEL: Record<OrderStatus, string> = {
   placed: "Placed", confirmed: "Confirmed", packed: "Packed", shipped: "Shipped",
   delivered: "Delivered", cancelled: "Cancelled", unreachable: "Unreachable", returned: "Returned",
 };
+// Pill tones (.pill-* in global.css).
 export const STATUS_CLASS: Record<OrderStatus, string> = {
-  placed: "border-accent text-accent", confirmed: "border-ink text-ink", packed: "border-ink text-ink",
-  shipped: "border-ink bg-ink text-bg", delivered: "border-line bg-canvas text-muted",
-  cancelled: "border-line text-muted line-through", unreachable: "border-accent bg-accent text-bg", returned: "border-line text-muted",
+  placed: "pill-dot pill-blue", confirmed: "pill-dot pill-indigo", packed: "pill-dot pill-amber", shipped: "pill-dot pill-violet",
+  delivered: "pill-dot pill-green", cancelled: "pill-dot pill-gray", unreachable: "pill-dot pill-orange", returned: "pill-dot pill-brown",
 };
 export const METHOD_LABEL: Record<PaymentMethod, string> = { cod: "COD", bkash: "bKash", nagad: "Nagad" };
 export const PAY_STATUS_LABEL: Record<PaymentStatus, string> = {
   unpaid: "Unpaid", pending_verification: "To verify", verified: "Verified", rejected: "Rejected", refunded: "Refunded",
+};
+export const PAY_STATUS_CLASS: Record<PaymentStatus, string> = {
+  unpaid: "pill-outline", pending_verification: "pill-amber", verified: "pill-green", rejected: "pill-red", refunded: "pill-gray",
 };
 export const PROBLEM_STATUSES = ["cancelled", "unreachable", "returned"] as const satisfies readonly OrderStatus[];
 

@@ -1,0 +1,38 @@
+---
+// Big number + label, with a small line under it: a trend ("+12% vs yesterday") or a hint.
+// tone "alert" = the number needs action (brand red highlight, not the danger red); the whole card is a link when href is given.
+import Icon from "../Icon.astro";
+interface Props {
+  label: string;
+  value: string | number;
+  href?: string;
+  icon?: string;
+  tone?: "default" | "alert";
+  hint?: string;
+  trend?: { text: string; good: boolean };
+}
+const { label, value, href, icon, tone = "default", hint, trend } = Astro.props;
+const Tag = href ? "a" : "div";
+const alert = tone === "alert";
+---
+<Tag href={href} class:list={["card group relative flex flex-col p-5 lg:p-6", href && "hover:border-line-strong hover:shadow-raise focus-visible:shadow-raise"]}>
+  <div class="flex items-start justify-between gap-3">
+    <p class="text-sm font-medium text-muted">{label}</p>
+    {icon && (
+      <span class:list={["grid size-9 shrink-0 place-items-center rounded-md", alert ? "bg-accent-soft text-accent" : "bg-surface-2 text-muted"]}>
+        <Icon name={icon} class="size-[1.125rem]" />
+      </span>
+    )}
+  </div>
+  <p class:list={["mt-2 text-[2rem] leading-none font-semibold tracking-tight tabular-nums lg:text-[2.25rem]", alert && "text-accent"]}>{value}</p>
+  <div class="mt-3 flex min-h-5 items-center gap-1.5 text-[0.8125rem]">
+    {trend ? (
+      <span class:list={["font-medium", trend.good ? "text-ok" : "text-danger"]}>{trend.text}</span>
+    ) : hint ? (
+      <span class:list={["flex items-center gap-1.5", alert ? "font-medium text-accent" : "text-muted"]}>
+        {alert && <span class="size-1.5 rounded-full bg-accent" />}{hint}
+      </span>
+    ) : null}
+    {href && <Icon name="arrow" class="ml-auto size-4 text-subtle opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" />}
+  </div>
+</Tag>

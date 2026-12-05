@@ -1,0 +1,12 @@
+---
+// Centred "nothing here" block: icon, title, text, optional action slot.
+import Icon from "../Icon.astro";
+interface Props { title: string; text?: string; icon?: string }
+const { title, text, icon = "inbox" } = Astro.props;
+---
+<div class="flex flex-col items-center px-6 py-14 text-center">
+  <span class="mb-4 grid size-12 place-items-center rounded-full bg-surface-2 text-muted"><Icon name={icon} class="size-5" /></span>
+  <p class="font-medium">{title}</p>
+  {text && <p class="mt-1 max-w-sm text-sm text-muted">{text}</p>}
+  {Astro.slots.has("default") && <div class="mt-5"><slot /></div>}
+</div>
