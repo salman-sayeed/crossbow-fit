@@ -28,6 +28,7 @@ const items: Item[] = [
   { href: "/reports", label: "Reports", icon: "chart", anyOf: ["reports.view"] },
   { href: "/logs", label: "Activity log", icon: "list", anyOf: ["logs.view"] },
   { href: "/export", label: "Export", icon: "download", anyOf: ["data.export"] },
+  { href: "/integrations", label: "Integrations", icon: "cog", anyOf: ["integrations.manage"] },
 ];
 const visible = items.filter((l) => l.anyOf.length === 0 || l.anyOf.some((p) => can(admin, p)));
 const isActive = (href: string) => (href === "/" ? path === "/" : path === href || path.startsWith(`${href}/`));

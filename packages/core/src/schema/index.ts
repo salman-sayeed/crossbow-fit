@@ -7,3 +7,4 @@ export * from "./admin.ts";
 export * from "./settings.ts";
 export * from "./home.ts";
 export * from "./contact.ts";
+export * from "./couriers.ts";

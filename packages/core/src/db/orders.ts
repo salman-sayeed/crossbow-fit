@@ -9,6 +9,7 @@ import {
   type OrderStatus,
   type PaymentMethod,
   type PaymentStatus,
+  type RiskLevel,
 } from "../constants.ts";
 import type { CheckoutInput, EditOrderItemsInput, SetCourierInput, UpdateOrderStatusInput, VerifyPaymentInput } from "../schema/order.ts";
 import { deliveryZoneFor } from "../data/districts.ts";
@@ -135,6 +136,8 @@ export interface OrderSummary {
   paymentStatus: PaymentStatus;
   codAmount: number;
   /** A customer cancellation request is waiting (badge in the list). */
+  /** Newest phone check level for the customer phone (phone_checks), null = not checked. */
+  phoneRisk: RiskLevel | null;
   cancelRequested: boolean;
   /** Total quantity across the lines. */
   itemCount: number;
@@ -670,12 +673,13 @@ export async function listOrders(
     .prepare(
       `SELECT id, order_no, status, customer_name, customer_phone, address_zone, total, currency,
               payment_method, payment_status, payment_cod_amount, created_at, ${PENDING} AS cancel_requested,
-              (SELECT COALESCE(SUM(qty), 0) FROM order_items WHERE order_id = orders.id) AS item_count
+              (SELECT COALESCE(SUM(qty), 0) FROM order_items WHERE order_id = orders.id) AS item_count,
+              (SELECT json_extract(combined, '$.level') FROM phone_checks pc WHERE pc.phone = orders.customer_phone ORDER BY pc.checked_at DESC LIMIT 1) AS phone_risk
        FROM orders ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
        ORDER BY created_at DESC, id DESC LIMIT ?`,
     )
     .bind(...params, pageSize + 1)
-    .all<Pick<OrderRow, "id" | "order_no" | "status" | "customer_name" | "customer_phone" | "address_zone" | "total" | "currency" | "payment_method" | "payment_status" | "payment_cod_amount" | "created_at"> & { cancel_requested: number | null; item_count: number }>();
+    .all<Pick<OrderRow, "id" | "order_no" | "status" | "customer_name" | "customer_phone" | "address_zone" | "total" | "currency" | "payment_method" | "payment_status" | "payment_cod_amount" | "created_at"> & { cancel_requested: number | null; item_count: number; phone_risk: RiskLevel | null }>();
 
   const page = results.slice(0, pageSize);
   const last = page[page.length - 1];
@@ -693,6 +697,7 @@ export async function listOrders(
       paymentStatus: r.payment_status,
       codAmount: r.payment_cod_amount,
       cancelRequested: r.cancel_requested === 1,
+      phoneRisk: r.phone_risk,
       itemCount: r.item_count,
       createdAt: r.created_at,
     })),
@@ -971,7 +976,7 @@ export async function resolveCancelRequest(db: Database, orderNoInput: string, a
   if (before?.state !== "pending") return { ok: false, error: "not_pending" };
 
   const at = nowIso();
-  const after: CancelRequest = { ...before, state: "resolved", resolvedBy: actor.id, resolvedAt: at };
+  const after: CancelRequest = { ...before, state: "resolved", resolvedBy: actor.id ?? undefined, resolvedAt: at };
   const results = await db.batch([
     db
       .prepare(
@@ -1056,22 +1061,24 @@ export async function setCourier(
   orderNoInput: string,
   input: SetCourierInput,
   actor: Actor,
-): Promise<{ ok: true } | { ok: false; error: "not_found" | "locked" | "conflict" }> {
+): Promise<{ ok: true } | { ok: false; error: "not_found" | "locked" | "conflict" | "booked" }> {
   const orderNo = normalizeOrderNo(orderNoInput);
   const order = orderNo
     ? await db
-        .prepare("SELECT id, status, courier_name, courier_tracking_id FROM orders WHERE order_no = ?")
+        .prepare("SELECT id, status, courier_name, courier_tracking_id, courier_consignment_id FROM orders WHERE order_no = ?")
         .bind(orderNo)
-        .first<{ id: number; status: OrderStatus; courier_name: string | null; courier_tracking_id: string | null }>()
+        .first<{ id: number; status: OrderStatus; courier_name: string | null; courier_tracking_id: string | null; courier_consignment_id: string | null }>()
     : null;
   if (!order) return { ok: false, error: "not_found" };
   if (LOCKED_FOR_COURIER.includes(order.status)) return { ok: false, error: "locked" };
+  // Booked through a courier API: cancel that booking first (the webhook would overwrite a hand-typed courier).
+  if (order.courier_consignment_id) return { ok: false, error: "booked" };
   const at = nowIso();
   const results = await db.batch([
     db
       .prepare(
         `UPDATE orders SET courier_name = ?, courier_tracking_id = ?, updated_at = ?
-         WHERE id = ? AND status NOT IN ('delivered', 'cancelled', 'returned')`,
+         WHERE id = ? AND status NOT IN ('delivered', 'cancelled', 'returned') AND courier_consignment_id IS NULL`,
       )
       .bind(input.name, input.trackingId, at, order.id),
     logStatement(db, actor, {

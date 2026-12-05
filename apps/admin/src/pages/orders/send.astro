@@ -1,0 +1,147 @@
+---
+// Bulk "Send to courier": packed orders not booked yet → pick → Preview (address check) → Confirm. Nothing is booked before Confirm.
+import { env } from "cloudflare:workers";
+import { DEFAULT_CURRENCY } from "@crossbow/core/constants";
+import { listCourierOptions } from "@crossbow/core/couriers";
+import { getCourierOrders, listOrders } from "@crossbow/core/db/admin";
+import { can } from "@crossbow/core/permissions";
+import { formatMoney } from "@crossbow/core/utils/money";
+import { maskPhone } from "@crossbow/core/utils/phone";
+import Base from "../../layouts/Base.astro";
+import { requirePagePermission } from "../../lib/auth.ts";
+import { courierContext, providerModes } from "../../lib/couriers.ts";
+const admin = await requirePagePermission(Astro, "orders.update");
+if (admin instanceof Response) return admin;
+if (!can(admin, "orders.view")) return Astro.rewrite("/403");
+const cctx = courierContext();
+const [options, packed] = await Promise.all([listCourierOptions(env.DB, cctx), listOrders(env.DB, { status: "packed", pageSize: 50 })]);
+const currencyOf = new Map(packed.orders.map((o) => [o.orderNo, o.currency]));
+const orders = (await getCourierOrders(env.DB, packed.orders.map((o) => o.orderNo))).filter((o) => !o.consignmentId);
+const usable = options.filter((p) => p.capabilities.book && p.state === "closed" && !p.setupNeeded);
+const def = usable.find((p) => p.isDefault) ?? usable[0];
+const modes = providerModes(cctx);
+const showPhone = can(admin, "orders.view_contact");
+---
+<Base title="Send to courier">
+  <h1 class="caps mb-1 text-base font-bold">Send packed orders to courier</h1>
+  <p class="mb-4 text-sm text-muted">Tick orders, press Preview to check each delivery area, then Confirm. Failed ones stay here to retry or book by hand.</p>
+  {usable.length === 0 ? (
+    <p class="panel max-w-3xl p-6 text-sm text-muted">No courier is ready for booking. Check the Integrations page (keys, pickup store, switched on).</p>
+  ) : orders.length === 0 ? (
+    <p class="panel max-w-3xl p-6 text-sm text-muted">No packed orders waiting. <a href="/orders?status=packed" class="link">Packed orders</a></p>
+  ) : (
+    <div class="grid gap-3" data-bulk >
+      <div class="panel flex flex-wrap items-end gap-2 p-4">
+        <div class="min-w-40"><label class="label" for="bulk-provider">Courier</label>
+          <select id="bulk-provider" class="input">{usable.map((p) => <option value={p.id} selected={p.id === def?.id}>{p.label}{modes[p.id] ? ` (${modes[p.id]})` : ""}</option>)}</select>
+        </div>
+        <button type="button" class="btn btn-sm" data-bulk-preview>Preview selected</button>
+        <button type="button" class="btn btn-primary btn-sm" data-bulk-confirm disabled>Confirm booking</button>
+        <span class="text-xs text-muted" data-bulk-status aria-live="polite"></span>
+      </div>
+      <div class="panel overflow-x-auto">
+        <table class="tbl">
+          <thead><tr><th><input type="checkbox" aria-label="Select all" data-bulk-all /></th><th>Order</th><th>Customer</th><th>Address</th><th class="text-right">COD</th><th>Weight (kg)</th><th>Delivery area</th><th>Result</th></tr></thead>
+          <tbody>
+            {orders.map((o) => (
+              <tr data-row={o.orderNo}>
+                <td><input type="checkbox" aria-label={`Select ${o.orderNo}`} data-pick /></td>
+                <td class="whitespace-nowrap"><a class="link" href={`/orders/${o.orderNo}`}>{o.orderNo}</a></td>
+                <td class="whitespace-nowrap">{o.customerName}<br /><span class="text-xs text-muted tabular-nums">{showPhone ? o.customerPhone : maskPhone(o.customerPhone)}</span></td>
+                <td class="max-w-64 text-xs">{o.addressFull}, {o.district}</td>
+                <td class="text-right tabular-nums whitespace-nowrap">{formatMoney(o.codAmount, currencyOf.get(o.orderNo) ?? DEFAULT_CURRENCY)}</td>
+                <td><input class="input w-20" inputmode="decimal" value="0.5" data-weight aria-label="Weight in kg" /></td>
+                <td class="min-w-56">
+                  <div class="hidden gap-1" data-loc-box>
+                    <select class="input" data-loc="city" aria-label="City"></select>
+                    <select class="input" data-loc="zone" aria-label="Zone"></select>
+                    <select class="input" data-loc="area" aria-label="Area"></select>
+                  </div>
+                  <span class="text-xs text-muted" data-loc-note>—</span>
+                </td>
+                <td class="text-xs" data-result></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )}
+</Base>
+
+<script>
+  import { book, grams, preview, readLocation, setupLocation } from "../../lib/courier-client.ts";
+  import { toast } from "../../lib/ui-client.ts";
+
+  const root = document.querySelector("[data-bulk]");
+  if (root) {
+    const providerSel = document.getElementById("bulk-provider") as unknown as HTMLSelectElement;
+    const confirmBtn = document.querySelector("[data-bulk-confirm]") as HTMLButtonElement;
+    const status = document.querySelector("[data-bulk-status]") as HTMLElement;
+    const rows = () => [...document.querySelectorAll<HTMLTableRowElement>("[data-row]")];
+    const picked = () => rows().filter((r) => (r.querySelector("[data-pick]") as HTMLInputElement).checked && !r.dataset.done);
+    const cell = (r: HTMLElement, s: string) => r.querySelector(s) as HTMLElement;
+    let previewed = new Set<string>();
+
+    (document.querySelector("[data-bulk-all]") as HTMLInputElement).addEventListener("change", (e) => {
+      for (const r of rows()) if (!r.dataset.done) (r.querySelector("[data-pick]") as HTMLInputElement).checked = (e.target as HTMLInputElement).checked;
+    });
+    providerSel.addEventListener("change", () => { previewed = new Set(); confirmBtn.disabled = true; });
+
+    document.querySelector("[data-bulk-preview]")!.addEventListener("click", async () => {
+      const list = picked();
+      if (!list.length) return toast("Tick at least one order.", "error");
+      const provider = providerSel.value;
+      for (const [i, r] of list.entries()) {
+        status.textContent = `Checking ${i + 1} of ${list.length}…`;
+        const no = r.dataset.row!;
+        const p = await preview(no, provider);
+        if (!p.ok) { cell(r, "[data-result]").textContent = `✗ ${p.message}`; continue; }
+        if (p.preview.blocked) { cell(r, "[data-result]").textContent = `✗ ${p.preview.blocked}`; continue; }
+        const box = cell(r, "[data-loc-box]");
+        if (provider === "carrybee") {
+          box.classList.replace("hidden", "grid");
+          cell(r, "[data-loc-note]").textContent = p.preview.locationSource === "saved" ? "your earlier choice" : p.preview.locationSource === "resolved" ? "guessed: check it" : "pick it";
+          await setupLocation(r as unknown as ParentNode, p.preview.location);
+        } else {
+          box.classList.replace("grid", "hidden");
+          cell(r, "[data-loc-note]").textContent = "—";
+        }
+        cell(r, "[data-result]").textContent = "Ready";
+        previewed.add(no);
+      }
+      status.textContent = `${previewed.size} ready. Check the areas, then Confirm.`;
+      confirmBtn.disabled = previewed.size === 0;
+    });
+
+    confirmBtn.addEventListener("click", async () => {
+      const list = picked().filter((r) => previewed.has(r.dataset.row!));
+      if (!list.length) return toast("Preview the ticked orders first.", "error");
+      confirmBtn.disabled = true;
+      const provider = providerSel.value;
+      let ok = 0;
+      for (const [i, r] of list.entries()) {
+        status.textContent = `Booking ${i + 1} of ${list.length}…`;
+        const weightGrams = grams((r.querySelector("[data-weight]") as HTMLInputElement).value);
+        if (!weightGrams) { cell(r, "[data-result]").textContent = "✗ Weight must be 0.001–25 kg"; continue; }
+        const res = await book(r.dataset.row!, { provider, weightGrams, note: null, location: provider === "carrybee" ? readLocation(r as unknown as ParentNode) : null });
+        if (res.ok) {
+          ok++;
+          r.dataset.done = "1";
+          (r.querySelector("[data-pick]") as HTMLInputElement).disabled = true;
+          cell(r, "[data-result]").textContent = `✓ ${res.consignmentId}`;
+        } else {
+          const out = cell(r, "[data-result]");
+          out.textContent = `✗ ${res.message} · `;
+          const a = document.createElement("a");
+          a.href = `/orders/${r.dataset.row}`;
+          a.className = "link";
+          a.textContent = "open order";
+          out.appendChild(a);
+        }
+      }
+      status.textContent = `${ok} of ${list.length} booked.${ok < list.length ? " Fix and Confirm again, or book the rest from the order page." : ""}`;
+      confirmBtn.disabled = false;
+    });
+  }
+</script>

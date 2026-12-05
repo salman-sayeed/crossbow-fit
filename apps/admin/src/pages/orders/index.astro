@@ -1,4 +1,5 @@
 ---
+import { can } from "@crossbow/core/permissions";
 import { env } from "cloudflare:workers";
 import { listOrders, type ListOrdersOptions } from "@crossbow/core/db/admin";
 import { ORDER_STATUSES, PAYMENT_METHODS, PAYMENT_STATUSES, type OrderStatus, type PaymentMethod, type PaymentStatus } from "@crossbow/core/constants";
@@ -50,7 +51,8 @@ const withParams = (changes: Record<string, string | null>) => {
 const filtered = Boolean(method || pay || cancel || q || from || to);
 ---
 <Base title="Orders">
-  <div class="mb-4 flex items-center justify-between gap-2"><h1 class="caps text-base font-bold">Orders</h1></div>
+  <div class="mb-4 flex items-center justify-between gap-2"><h1 class="caps text-base font-bold">Orders</h1>
+    {can(admin, "orders.update") && <a href="/orders/send" class="btn btn-sm">Send packed to courier</a>}</div>
 
   <nav class="mb-3 flex gap-1 overflow-x-auto border-b border-line" aria-label="Status">
     {tabs.map(([v, label]) => (

@@ -15,6 +15,7 @@
     "./utils/password": "./src/utils/password.ts",
     "./db/store": "./src/db/store.ts",
     "./db/admin": "./src/db/admin.ts",
+    "./couriers": "./src/couriers/index.ts",
     "./http": "./src/http.ts"
   },
   "scripts": {

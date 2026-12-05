@@ -8,6 +8,7 @@ import { requirePermission } from "../../../../lib/auth.ts";
 const ERRORS = {
   not_found: [404, "Order not found."],
   locked: [409, "The courier can't be changed on a finished order."],
+  booked: [409, "This order is booked with a courier through the API. Cancel that booking first."],
   conflict: [409, "Someone else changed this order just now. Reload and try again."],
 } as const;
 

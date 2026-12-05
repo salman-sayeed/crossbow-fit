@@ -1,0 +1,140 @@
+---
+// Integrations (sysadmin, integrations.manage): courier APIs. Only providers with secrets set are shown.
+import { env } from "cloudflare:workers";
+import { BREAKER_FAILURES } from "@crossbow/core/constants";
+import { breakerState, defaultIntegrationRow, listIntegrationRows } from "@crossbow/core/db/admin";
+import Base from "../layouts/Base.astro";
+import { requirePagePermission } from "../lib/auth.ts";
+import { PROVIDER_LABEL, configuredProviders, courierContext, providerMode } from "../lib/couriers.ts";
+import { fmtDate } from "../lib/orders-ui.ts";
+const admin = await requirePagePermission(Astro, "integrations.manage");
+if (admin instanceof Response) return admin;
+const cctx = courierContext();
+const providers = configuredProviders(cctx);
+const hookUrl = (p: string) => new URL(`/api/courier/${p}/webhook`, Astro.url.origin).href;
+const rows = providers.length ? await listIntegrationRows(env.DB) : [];
+const now = new Date();
+const items = providers.map((p) => {
+  const row = rows.find((r) => r.provider === p) ?? defaultIntegrationRow(p);
+  return { row, state: breakerState(row, now) };
+});
+const USES: Record<string, string> = {
+  steadfast: "Phone check, booking, status, return request before delivery. No sandbox: bookings are real parcels.",
+  carrybee: "Booking, cancel, return pickup, exchange, status updates (webhook).",
+  pathao: "Booking and status (checked every 2 hours; Pathao has no webhook). Cancel / return in the Pathao panel.",
+};
+const defaultProvider = items.find((i) => i.row.isDefault)?.row.provider ?? "";
+---
+<Base title="Integrations">
+  <h1 class="caps mb-1 text-base font-bold">Integrations</h1>
+  <p class="mb-4 max-w-3xl text-sm text-muted">Courier APIs are optional helpers. If one fails or is switched off, everything still works by hand. After {BREAKER_FAILURES} failures in a row a courier is paused for 15 minutes.</p>
+  {items.length === 0 ? (
+    <p class="panel max-w-3xl p-6 text-sm text-muted">No courier has API keys set. Add them as Worker secrets (for example <code>STEADFAST_API_KEY</code> and <code>STEADFAST_SECRET_KEY</code>) and reload.</p>
+  ) : (
+    <div class="grid max-w-3xl gap-4">
+      <section class="panel flex flex-wrap items-end gap-2 p-4">
+        <div class="min-w-48 flex-1">
+          <label class="label" for="default-courier">Default courier for "Send to courier"</label>
+          <select id="default-courier" class="input">
+            <option value="">None (choose each time)</option>
+            {items.map((i) => <option value={i.row.provider} selected={i.row.provider === defaultProvider}>{PROVIDER_LABEL[i.row.provider]}</option>)}
+          </select>
+        </div>
+        <button type="button" class="btn btn-sm" data-save-default>Save</button>
+      </section>
+      {items.map(({ row, state }) => (
+        <section class="panel">
+          <div class="panel-h">{PROVIDER_LABEL[row.provider]}
+            <span class:list={["pill", state === "closed" ? "border-ok text-ok" : state === "open" ? "border-accent bg-accent text-bg" : "border-line text-muted"]}>
+              {state === "closed" ? "Active" : state === "open" ? "Paused" : "Switched off"}
+            </span>
+          </div>
+          <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 p-4 text-sm">
+            <dt class="text-muted">Used for</dt><dd>{USES[row.provider]}</dd>
+            <dt class="text-muted">Keys</dt><dd>Configured · {providerMode(cctx, row.provider)}</dd>
+            {(row.provider === "carrybee" || row.provider === "pathao") && (
+              <>
+                <dt class="text-muted">Pickup store</dt>
+                <dd class="flex flex-wrap items-center gap-2">
+                  <span>{typeof row.config.storeId === "string" ? `${typeof row.config.storeName === "string" ? `${row.config.storeName} · ` : ""}#${row.config.storeId}` : <span class="text-accent">Not chosen: booking is off until you pick one</span>}</span>
+                  <button type="button" class="btn btn-sm" data-load-stores={row.provider}>Choose…</button>
+                </dd>
+              </>
+            )}
+            {(row.provider === "carrybee" || row.provider === "steadfast") && (
+              <>
+                <dt class="text-muted">Webhook URL</dt>
+                <dd class="flex flex-wrap items-center gap-2"><code class="break-all text-xs">{hookUrl(row.provider)}</code><button type="button" class="btn btn-sm" data-copy={hookUrl(row.provider)}>Copy</button>
+                  {row.provider === "steadfast" && !cctx.steadfast?.webhookToken && <span class="text-xs text-muted">Optional: set STEADFAST_WEBHOOK_TOKEN to use it (else checked every 2 h)</span>}</dd>
+              </>
+            )}
+            <dt class="text-muted">Last OK</dt><dd>{row.lastOkAt ? fmtDate(row.lastOkAt) : "—"}</dd>
+            <dt class="text-muted">Last error</dt><dd>{row.lastError ? `${row.lastError} (${fmtDate(row.lastErrorAt!)})` : "—"}</dd>
+            <dt class="text-muted">Breaker</dt><dd>{state === "open" ? `Paused until ${fmtDate(row.disabledUntil!)}` : `${row.failCount} failure${row.failCount === 1 ? "" : "s"} in a row`}</dd>
+          </dl>
+          <div class="flex flex-wrap items-center gap-2 border-t border-line px-4 py-3">
+            <button type="button" class="btn btn-sm" data-test={row.provider}>Test connection</button>
+            <button type="button" class="btn btn-sm" data-enable={row.provider} data-to={row.enabled ? "0" : "1"}>{row.enabled ? "Switch off" : "Switch on"}</button>
+            <span class="text-xs text-muted" data-result={row.provider} aria-live="polite"></span>
+          </div>
+        </section>
+      ))}
+    </div>
+  )}
+</Base>
+
+<dialog id="stores-dlg" class="m-auto w-[min(94vw,30rem)] rounded-md border border-line p-0" aria-labelledby="stores-h">
+  <form method="dialog" class="grid gap-3 p-5">
+    <h2 id="stores-h" class="font-heading text-sm font-bold uppercase tracking-wide">Pickup store</h2>
+    <p class="text-sm text-muted" data-stores-msg>Loading…</p>
+    <div class="grid gap-1" data-stores-list></div>
+    <div class="flex justify-end gap-2"><button value="cancel" class="btn btn-sm">Close</button></div>
+  </form>
+</dialog>
+
+<script>
+  import { api, bindCopyButtons, confirmDialog, reloadWith, report } from "../lib/ui-client.ts";
+  bindCopyButtons();
+  document.querySelector("[data-save-default]")?.addEventListener("click", async () => {
+    const v = (document.getElementById("default-courier") as unknown as HTMLSelectElement).value;
+    if (report(await api("/api/integrations/default", { provider: v || null }))) reloadWith("Default courier saved.");
+  });
+  document.querySelectorAll<HTMLButtonElement>("[data-load-stores]").forEach((btn) => btn.addEventListener("click", async () => {
+    const provider = btn.dataset.loadStores!;
+    const dlg = document.getElementById("stores-dlg") as HTMLDialogElement;
+    const msg = document.querySelector("[data-stores-msg]") as HTMLElement;
+    const list = document.querySelector("[data-stores-list]") as HTMLElement;
+    msg.textContent = "Loading…";
+    list.replaceChildren();
+    dlg.showModal();
+    const r = await api<{ stores: { id: string; name: string; address: string; active: boolean; approved: boolean }[] }>(`/api/courier/${provider}/stores`, undefined, "GET");
+    if (!r.ok) return void (msg.textContent = r.message);
+    msg.textContent = r.stores.length ? "Pick the store parcels are collected from:" : "No stores yet. Add one in the courier's panel (Stores), then try again.";
+    for (const s of r.stores) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "btn h-auto justify-start py-2 text-left";
+      b.disabled = !s.active || !s.approved;
+      b.textContent = `${s.name} · ${s.address}${!s.approved ? " (not approved yet)" : !s.active ? " (inactive)" : ""}`;
+      b.addEventListener("click", async () => {
+        if (report(await api(`/api/integrations/${provider}/config`, { storeId: s.id, storeName: s.name }))) reloadWith(`Pickup store: ${s.name}`);
+      });
+      list.appendChild(b);
+    }
+  }));
+  document.querySelectorAll<HTMLButtonElement>("[data-test]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      b.disabled = true;
+      const r = await api<{ detail: string }>(`/api/integrations/${b.dataset.test}/test`);
+      if (report(r)) reloadWith(r.ok ? r.detail : "");
+      else b.disabled = false;
+    }),
+  );
+  document.querySelectorAll<HTMLButtonElement>("[data-enable]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      const on = b.dataset.to === "1";
+      if (!on && !(await confirmDialog("Switch this courier off? Phone checks and bookings skip it until you switch it on.", "Switch off"))) return;
+      if (report(await api(`/api/integrations/${b.dataset.enable}/enabled`, { enabled: on }))) reloadWith(on ? "Switched on." : "Switched off.");
+    }),
+  );
+</script>

@@ -23,6 +23,7 @@ export const PERMISSIONS = [
   "data.export",
   "settings.payments", // bKash/Nagad numbers, payment method toggles
   "settings.delivery", // delivery zones, charges, delivery note
+  "integrations.manage", // courier API switches, breaker, test connection
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -32,6 +33,7 @@ export const SYSADMIN_ONLY_PERMISSIONS = [
   "data.export",
   "settings.payments",
   "settings.delivery",
+  "integrations.manage",
 ] as const satisfies readonly Permission[];
 
 /** Admins (and the sysadmin) only: a mod never has these, even if stored in their list. */

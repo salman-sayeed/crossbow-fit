@@ -160,3 +160,17 @@ export const MAX_LINE_QTY = 10;
 
 export const COUPON_TYPES = ["percent", "fixed"] as const;
 export type CouponType = (typeof COUPON_TYPES)[number];
+
+// ---- Courier integrations (couriers/, db/integrations.ts) ----
+export const COURIER_PROVIDERS = ["steadfast", "carrybee", "pathao"] as const;
+export type CourierProviderId = (typeof COURIER_PROVIDERS)[number];
+/** Every courier API call is cut off after this. */
+export const COURIER_TIMEOUT_MS = 4000;
+/** Consecutive failures that open a provider's circuit breaker, and for how long. */
+export const BREAKER_FAILURES = 3;
+export const BREAKER_OPEN_MS = 15 * 60 * 1000;
+/** Phone check cron (every 5 min): at most this many orders per run. */
+export const PHONE_CHECK_BATCH = 20;
+/** Phone check result (couriers/risk.ts). A suggestion only: never blocks an order. */
+export const RISK_LEVELS = ["green", "yellow", "red", "new", "unavailable"] as const;
+export type RiskLevel = (typeof RISK_LEVELS)[number];

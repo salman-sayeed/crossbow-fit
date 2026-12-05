@@ -1,0 +1,45 @@
+---
+// Phone check box (order detail, Customers lookup): combined level + each source. A suggestion only.
+import type { PhoneCheckResults, PhoneRisk } from "@crossbow/core/couriers";
+import { PROVIDER_LABEL } from "../lib/couriers.ts";
+import { RISK_CLASS, RISK_LABEL, fmtDate } from "../lib/orders-ui.ts";
+interface Props {
+  check: { checkedAt: string; results: PhoneCheckResults; risk: PhoneRisk; cached?: boolean } | null;
+  /** What Re-check sends: an order number on the order page (no phone in the page), a phone on Customers. */
+  recheck: { orderNo: string } | { phone: string } | null;
+}
+const { check, recheck } = Astro.props;
+const r = check?.risk;
+const couriers = check ? Object.entries(check.results.couriers) : [];
+---
+<div class="grid gap-2 text-sm" data-phone-risk>
+  <div class="flex flex-wrap items-center gap-2">
+    <span class="text-xs font-semibold">Phone check</span>
+    {r ? <span class:list={["pill", RISK_CLASS[r.level]]}>{RISK_LABEL[r.level]}</span> : <span class="pill border-line text-muted">Not checked yet</span>}
+    {r && r.deliveredPct !== null && <span class="text-xs tabular-nums">{r.deliveredPct}% delivered ({r.delivered} of {r.finished})</span>}
+    {recheck && <button type="button" class="btn btn-sm ml-auto" data-recheck={JSON.stringify(recheck)}>Re-check</button>}
+  </div>
+  {r?.suggestAdvance && <p class="rounded-sm border border-accent px-2 py-1 text-xs font-semibold text-accent" role="note">Suggest asking for the delivery charge in advance.</p>}
+  {check && (
+    <ul class="grid gap-0.5 text-xs text-muted">
+      {r && r.fraudReports > 0 && <li class="font-semibold text-accent">{r.fraudReports} fraud report{r.fraudReports === 1 ? "" : "s"} from couriers</li>}
+      {couriers.map(([id, c]) => (
+        <li>{PROVIDER_LABEL[id as keyof typeof PROVIDER_LABEL] ?? id}: {c!.ok ? `${c!.stats.delivered} delivered, ${c!.stats.cancelled} cancelled of ${c!.stats.total}` : `unavailable (${c!.reason})`}</li>
+      ))}
+      <li>Our orders: {check.results.own.delivered} delivered, {check.results.own.returned} returned</li>
+      <li>Checked {fmtDate(check.checkedAt)}{check.cached === false && " · not saved, a courier didn't answer"}</li>
+    </ul>
+  )}
+</div>
+
+<script>
+  import { api, reloadWith, report } from "../lib/ui-client.ts";
+  document.querySelectorAll<HTMLButtonElement>("[data-recheck]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      b.disabled = true;
+      const r = await api("/api/phone-check", { ...JSON.parse(b.dataset.recheck!), force: true });
+      if (report(r)) reloadWith("Phone checked.");
+      else b.disabled = false;
+    }),
+  );
+</script>

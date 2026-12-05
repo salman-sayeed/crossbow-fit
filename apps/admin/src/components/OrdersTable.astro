@@ -1,7 +1,7 @@
 ---
 import type { OrderSummary } from "@crossbow/core/db/admin";
 import { formatMoney } from "@crossbow/core/utils/money";
-import { METHOD_LABEL, PAY_STATUS_LABEL, STATUS_CLASS, STATUS_LABEL, fmtDate } from "../lib/orders-ui.ts";
+import { METHOD_LABEL, PAY_STATUS_LABEL, RISK_CLASS, RISK_LABEL, STATUS_CLASS, STATUS_LABEL, fmtDate } from "../lib/orders-ui.ts";
 interface Props { orders: OrderSummary[]; empty?: string }
 const { orders, empty = "No orders match." } = Astro.props;
 ---
@@ -10,7 +10,7 @@ const { orders, empty = "No orders match." } = Astro.props;
 ) : (
   <div class="overflow-x-auto">
     <table class="tbl">
-      <thead><tr><th>Order</th><th>Date</th><th>Customer</th><th>Phone</th><th class="text-right">Items</th><th class="text-right">Total</th><th>Payment</th><th>Status</th></tr></thead>
+      <thead><tr><th>Order</th><th>Date</th><th>Customer</th><th>Phone</th><th>Risk</th><th class="text-right">Items</th><th class="text-right">Total</th><th>Payment</th><th>Status</th></tr></thead>
       <tbody>
         {orders.map((o) => (
           <tr>
@@ -18,6 +18,7 @@ const { orders, empty = "No orders match." } = Astro.props;
             <td class="whitespace-nowrap text-muted">{fmtDate(o.createdAt)}</td>
             <td class="max-w-48 truncate">{o.customerName}</td>
             <td class="whitespace-nowrap tabular-nums">{o.customerPhone}</td>
+            <td>{o.phoneRisk ? <span class:list={["pill", RISK_CLASS[o.phoneRisk]]} title="Phone check">{RISK_LABEL[o.phoneRisk]}</span> : <span class="text-muted">—</span>}</td>
             <td class="text-right tabular-nums">{o.itemCount}</td>
             <td class="text-right whitespace-nowrap tabular-nums">{formatMoney(o.total, o.currency)}</td>
             <td class="whitespace-nowrap">{METHOD_LABEL[o.paymentMethod]} <span class:list={["text-xs", o.paymentStatus === "pending_verification" ? "font-semibold text-accent" : "text-muted"]}>· {PAY_STATUS_LABEL[o.paymentStatus]}</span></td>

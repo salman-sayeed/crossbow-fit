@@ -1,6 +1,7 @@
 ---
 import { env } from "cloudflare:workers";
-import { EDITABLE_ORDER_STATUSES, getAdminNames, getCustomerHistory, getOrder } from "@crossbow/core/db/admin";
+import { EDITABLE_ORDER_STATUSES, getAdminNames, getCustomerHistory, getLatestPhoneCheck, getOrder } from "@crossbow/core/db/admin";
+import type { PhoneCheckResults, PhoneRisk as Risk } from "@crossbow/core/couriers";
 import { ORDER_STATUS_TRANSITIONS } from "@crossbow/core/constants";
 import { can } from "@crossbow/core/permissions";
 import { formatMoney } from "@crossbow/core/utils/money";
@@ -9,6 +10,11 @@ import Icon from "../../../components/Icon.astro";
 import { requirePagePermission } from "../../../lib/auth.ts";
 import { orderForViewer } from "../../../lib/contact.ts";
 import CustomerHistory from "../../../components/CustomerHistory.astro";
+import PhoneRisk from "../../../components/PhoneRisk.astro";
+import CourierBooking from "../../../components/CourierBooking.astro";
+import { listCourierOptions } from "@crossbow/core/couriers";
+import { getCourierOrders, listCourierEvents } from "@crossbow/core/db/admin";
+import { courierContext, providerModes } from "../../../lib/couriers.ts";
 import { CANCEL_REASON_LABEL, METHOD_LABEL, PAY_STATUS_LABEL, STATUS_CLASS, STATUS_LABEL, ZONE_LABEL, fmtDate } from "../../../lib/orders-ui.ts";
 const admin = await requirePagePermission(Astro, "orders.view");
 if (admin instanceof Response) return admin;
@@ -18,6 +24,13 @@ if (!raw) Astro.response.status = 404;
 const o = raw ? orderForViewer(raw, admin) : null;
 // Customer history uses the real number (never shown here unless the viewer may see contacts).
 const history = raw && can(admin, "customers.check") ? await getCustomerHistory(env.DB, raw.customer.phone) : null;
+const stored = history ? await getLatestPhoneCheck<PhoneCheckResults, Risk>(env.DB, history.phone) : null;
+const phoneCheck = stored ? { checkedAt: stored.checkedAt, results: stored.results, risk: stored.combined } : null;
+// Courier API: configured couriers, this order's booking and its courier events (none of this calls a courier).
+const cctx = courierContext();
+const [courierOptions, courierOrder, courierEvents] = raw
+  ? await Promise.all([listCourierOptions(env.DB, cctx), getCourierOrders(env.DB, [raw.orderNo]).then((l) => l[0] ?? null), listCourierEvents(env.DB, raw.id)])
+  : [[], null, []];
 const names = o
   ? await getAdminNames(env.DB, [
       ...o.statusHistory.map((h) => h.by),
@@ -191,7 +204,7 @@ const notes = o ? [...o.callNotes].reverse() : [];
                 {can(admin, "orders.view_contact") && <a href={`/customers?tab=lookup&phone=${history.phone}`} class="text-2xs font-normal normal-case tracking-normal link">All orders</a>}</div>
               <div class="grid gap-3 p-4">
                 <CustomerHistory history={history} currency={o!.currency} compact />
-                <p class="rounded-sm border border-dashed border-line px-2 py-1.5 text-xs text-muted">Courier check (coming soon)</p>
+                <PhoneRisk check={phoneCheck} recheck={{ orderNo: o!.orderNo }} />
               </div>
             </section>
           )}
@@ -223,7 +236,10 @@ const notes = o ? [...o.callNotes].reverse() : [];
           <!-- Courier -->
           <section class="panel">
             <div class="panel-h">Courier</div>
-            {canUpdate && !courierLocked ? (
+            {courierOrder && (courierOptions.length > 0 || courierOrder.consignmentId || courierEvents.length > 0 || courierOrder.flags.length > 0) && (
+              <CourierBooking order={courierOrder} options={courierOptions} events={courierEvents} canUpdate={canUpdate} currency={o.currency} modes={providerModes(cctx)} />
+            )}
+            {canUpdate && !courierLocked && !courierOrder?.consignmentId ? (
               <form id="courier-form" class="grid grid-cols-2 gap-2 p-4">
                 <div><label class="label" for="c-name">Courier</label><input id="c-name" name="name" required maxlength="40" value={o.courier?.name ?? ""} list="couriers" class="input" /></div>
                 <div><label class="label" for="c-track">Tracking ID</label><input id="c-track" name="trackingId" maxlength="60" value={o.courier?.trackingId ?? ""} class="input" /></div>

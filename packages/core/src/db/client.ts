@@ -11,7 +11,8 @@ export type Database = D1Database;
 
 /** Who did an admin write, for activityLogs / statusHistory. */
 export interface Actor {
-  id: number;
+  /** null = the system (a courier webhook or cron), logged with admin_id NULL. */
+  id: number | null;
 }
 
 /** Returns the database, or throws if the binding is missing (misconfigured wrangler.jsonc). */
