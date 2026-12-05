@@ -1,31 +1,59 @@
 ---
 import type { OrderSummary } from "@crossbow/core/db/admin";
 import { formatMoney } from "@crossbow/core/utils/money";
-import { METHOD_LABEL, PAY_STATUS_LABEL, RISK_CLASS, RISK_LABEL, STATUS_CLASS, STATUS_LABEL, fmtDate } from "../lib/orders-ui.ts";
+import { METHOD_LABEL, PAY_STATUS_CLASS, PAY_STATUS_LABEL, RISK_CLASS, RISK_LABEL, fmtDate } from "../lib/orders-ui.ts";
+import EmptyState from "./ui/EmptyState.astro";
+import StatusPill from "./ui/StatusPill.astro";
 interface Props { orders: OrderSummary[]; empty?: string }
 const { orders, empty = "No orders match." } = Astro.props;
 ---
 {orders.length === 0 ? (
-  <p class="px-4 py-10 text-center text-muted">{empty}</p>
+  <EmptyState title={empty} icon="orders" />
 ) : (
-  <div class="overflow-x-auto">
-    <table class="tbl">
-      <thead><tr><th>Order</th><th>Date</th><th>Customer</th><th>Phone</th><th>Risk</th><th class="text-right">Items</th><th class="text-right">Total</th><th>Payment</th><th>Status</th></tr></thead>
-      <tbody>
-        {orders.map((o) => (
-          <tr>
-            <td class="font-medium whitespace-nowrap"><a class="link" href={`/orders/${o.orderNo}`}>{o.orderNo}</a>{o.cancelRequested && <span class="pill ml-1.5 border-accent text-accent">Cancel req.</span>}</td>
-            <td class="whitespace-nowrap text-muted">{fmtDate(o.createdAt)}</td>
-            <td class="max-w-48 truncate">{o.customerName}</td>
-            <td class="whitespace-nowrap tabular-nums">{o.customerPhone}</td>
-            <td>{o.phoneRisk ? <span class:list={["pill", RISK_CLASS[o.phoneRisk]]} title="Phone check">{RISK_LABEL[o.phoneRisk]}</span> : <span class="text-muted">—</span>}</td>
-            <td class="text-right tabular-nums">{o.itemCount}</td>
-            <td class="text-right whitespace-nowrap tabular-nums">{formatMoney(o.total, o.currency)}</td>
-            <td class="whitespace-nowrap">{METHOD_LABEL[o.paymentMethod]} <span class:list={["text-xs", o.paymentStatus === "pending_verification" ? "font-semibold text-accent" : "text-muted"]}>· {PAY_STATUS_LABEL[o.paymentStatus]}</span></td>
-            <td><span class:list={["pill", STATUS_CLASS[o.status]]}>{STATUS_LABEL[o.status]}</span></td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  </div>
+  <>
+    <!-- Phones: one tappable row per order. -->
+    <ul class="divide-y divide-line md:hidden">
+      {orders.map((o) => (
+        <li>
+          <a href={`/orders/${o.orderNo}`} class="block px-5 py-4 active:bg-surface-2">
+            <div class="flex items-center justify-between gap-3">
+              <span class="font-semibold">{o.orderNo}</span>
+              <StatusPill status={o.status} />
+            </div>
+            <div class="mt-1.5 flex items-center justify-between gap-3 text-sm">
+              <span class="min-w-0 truncate">{o.customerName}</span>
+              <span class="font-medium whitespace-nowrap tabular-nums">{formatMoney(o.total, o.currency)}</span>
+            </div>
+            <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[0.8125rem] text-muted">
+              <span>{fmtDate(o.createdAt)}</span><span aria-hidden="true">·</span>
+              <span>{METHOD_LABEL[o.paymentMethod]}</span>
+              <span class:list={["pill", PAY_STATUS_CLASS[o.paymentStatus]]}>{PAY_STATUS_LABEL[o.paymentStatus]}</span>
+              {o.cancelRequested && <span class="pill border-accent text-accent">Cancel req.</span>}
+              {o.phoneRisk && <span class:list={["pill", RISK_CLASS[o.phoneRisk]]}>{RISK_LABEL[o.phoneRisk]}</span>}
+            </div>
+          </a>
+        </li>
+      ))}
+    </ul>
+    <div class="hidden overflow-x-auto md:block">
+      <table class="tbl">
+        <thead><tr><th>Order</th><th>Date</th><th>Customer</th><th>Phone</th><th>Risk</th><th class="text-right">Items</th><th class="text-right">Total</th><th>Payment</th><th>Status</th></tr></thead>
+        <tbody>
+          {orders.map((o) => (
+            <tr>
+              <td class="font-medium whitespace-nowrap"><a class="link" href={`/orders/${o.orderNo}`}>{o.orderNo}</a>{o.cancelRequested && <span class="pill ml-2 border-accent text-accent">Cancel req.</span>}</td>
+              <td class="whitespace-nowrap text-muted">{fmtDate(o.createdAt)}</td>
+              <td class="max-w-48 truncate">{o.customerName}</td>
+              <td class="whitespace-nowrap tabular-nums text-muted">{o.customerPhone}</td>
+              <td>{o.phoneRisk ? <span class:list={["pill", RISK_CLASS[o.phoneRisk]]} title="Phone check">{RISK_LABEL[o.phoneRisk]}</span> : <span class="text-subtle">—</span>}</td>
+              <td class="text-right tabular-nums">{o.itemCount}</td>
+              <td class="text-right font-medium whitespace-nowrap tabular-nums">{formatMoney(o.total, o.currency)}</td>
+              <td class="whitespace-nowrap">{METHOD_LABEL[o.paymentMethod]} <span class:list={["pill ml-1", PAY_STATUS_CLASS[o.paymentStatus]]}>{PAY_STATUS_LABEL[o.paymentStatus]}</span></td>
+              <td><StatusPill status={o.status} /></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  </>
 )}

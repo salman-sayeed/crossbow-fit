@@ -22,7 +22,7 @@ export function toast(message: string, kind: "ok" | "error" = "ok"): void {
   if (!box) return;
   const el = document.createElement("div");
   el.setAttribute("role", kind === "error" ? "alert" : "status");
-  el.className = `rounded-md border px-3 py-2 text-sm bg-bg ${kind === "error" ? "border-accent text-accent" : "border-ink"}`;
+  el.className = kind === "error" ? "toast toast-error" : "toast";
   el.textContent = message;
   box.appendChild(el);
   setTimeout(() => el.remove(), kind === "error" ? 6000 : 3000);

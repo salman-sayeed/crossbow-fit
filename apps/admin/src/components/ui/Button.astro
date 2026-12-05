@@ -1,0 +1,22 @@
+---
+// <Button variant="primary" href="/x" icon="plus">Label</Button>. Renders <a> with href, else <button>.
+// Same look as the .btn classes in global.css; loading = aria-busy (spinner, not clickable).
+import Icon from "../Icon.astro";
+interface Props {
+  variant?: "primary" | "secondary" | "ghost" | "danger";
+  size?: "md" | "sm";
+  href?: string;
+  type?: "button" | "submit";
+  icon?: string;
+  iconRight?: string;
+  loading?: boolean;
+  class?: string;
+  [attr: string]: unknown;
+}
+const { variant = "secondary", size = "md", href, type = "button", icon, iconRight, loading = false, class: cls, ...rest } = Astro.props;
+const classes = ["btn", variant !== "secondary" && `btn-${variant}`, size === "sm" && "btn-sm", cls];
+const Tag = href ? "a" : "button";
+---
+<Tag href={href} type={href ? undefined : type} class:list={classes} aria-busy={loading ? "true" : undefined} {...rest}>
+  {icon && <Icon name={icon} />}<slot />{iconRight && <Icon name={iconRight} />}
+</Tag>

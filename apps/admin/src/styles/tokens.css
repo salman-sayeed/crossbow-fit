@@ -1,0 +1,121 @@
+/*
+ * Admin design tokens: the one place for colours, type, spacing, radius and shadow.
+ * Light values on :root, dark values on [data-theme="dark"] (set before paint by Base.astro,
+ * remembered in localStorage "cbf_admin_theme"). global.css maps these onto Tailwind names.
+ * Dark mode is these variables only: no `dark:` classes in markup.
+ */
+:root {
+  color-scheme: light;
+
+  /* Surfaces */
+  --canvas: #f7f7f5;        /* page background */
+  --surface: #ffffff;       /* cards, tables, inputs, top bar */
+  --surface-2: #f2f2ef;     /* table header, hover rows, subtle fills */
+  --surface-3: #e9e9e5;     /* pressed / skeleton */
+
+  /* Text */
+  --text: #1a1a1a;
+  --text-muted: #6b6b6b;
+  --text-subtle: #8f8f8a;
+
+  /* Lines */
+  --border: #e8e8e8;
+  --border-strong: #cfcfcf;
+
+  /* Primary = ink: primary buttons and active states. */
+  --primary: #1a1a1a;
+  --primary-hover: #000000;
+  --primary-fg: #ffffff;
+  --primary-soft: #efefec;
+
+  /* Brand red (logo): active sidebar indicator, focus ring, small highlights, badge counts. */
+  --accent: #d0002f;
+  --accent-soft: #fbe9ed;
+  --focus: rgb(208 0 47 / 0.2);
+
+  /* Danger: destructive actions and error alerts. Darker than brand red and always drawn with
+     an outline + warning icon, so it doesn't read as decoration. */
+  --danger: #b00027;
+  --danger-soft: #fdeef1;
+  --danger-border: #ecb3bf;
+
+  /* Status tones (text on a soft fill): order + payment pills. */
+  --blue: #1d4ed8;   --blue-soft: #e9effd;
+  --indigo: #4338ca; --indigo-soft: #ecebfc;
+  --amber: #a15c00;  --amber-soft: #fdf3e1;
+  --violet: #7c3aed; --violet-soft: #f3ecfe;
+  --green: #1a7f37;  --green-soft: #e7f4eb;
+  --orange: #c2410c; --orange-soft: #fdeee5;
+  --brown: #8a3b1e;  --brown-soft: #f6ebe5;
+  --red: #b00027;    --red-soft: #fdeef1;
+  --gray: #5f5f5a;   --gray-soft: #efefec;
+  /* Phone-check risk colours (unchanged from before). */
+  --ok: #1a7f37;
+  --warn: #a86200;
+
+  /* Sidebar: dark in both themes. */
+  --side: #141414;
+  --side-hover: #222222;
+  --side-active: #2a2a2a;
+  --side-text: #ffffff;
+  --side-muted: #9a9a9a;
+  --side-line: rgb(255 255 255 / 0.08);
+
+  /* Type scale (rem on a 16px root) */
+  --text-title: 1.75rem;    /* 28px page title (Montserrat 700) */
+  --text-section: 1.125rem; /* 18px section / card title */
+  --text-body: 0.9375rem;   /* 15px body */
+  --text-label: 0.8125rem;  /* 13px labels, table headers */
+
+  /* Spacing: 4px steps (Tailwind's scale is 4px based too) */
+  --space-card: 1.5rem;     /* 24px card padding */
+  --space-page: 2rem;       /* 32px page padding (desktop) */
+
+  /* Shape */
+  --elev-soft: 0 1px 2px rgb(17 17 17 / 0.04), 0 1px 3px rgb(17 17 17 / 0.03);
+  --elev-raise: 0 8px 24px -8px rgb(17 17 17 / 0.14), 0 2px 6px rgb(17 17 17 / 0.05);
+
+  /* Shell */
+  --sidebar-w: 15rem;       /* 240px */
+  --sidebar-rail: 4.25rem;  /* icon-only width */
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --canvas: #0f0f0f;
+  --surface: #181818;
+  --surface-2: #202020;
+  --surface-3: #2a2a2a;
+  --text: #ededed;
+  --text-muted: #a3a3a3;
+  --text-subtle: #767676;
+  --border: #2a2a2a;
+  --border-strong: #3d3d3d;
+  --primary: #ededed;
+  --primary-hover: #ffffff;
+  --primary-fg: #141414;
+  --primary-soft: #262626;
+  --accent: #ff3b63;
+  --accent-soft: #3a1219;
+  --focus: rgb(255 59 99 / 0.3);
+  --danger: #ff6680;
+  --danger-soft: #2e1218;
+  --danger-border: #6b2533;
+  --blue: #8ab4ff;   --blue-soft: #17223a;
+  --indigo: #a5a8ff; --indigo-soft: #1f1f3d;
+  --amber: #f5b942;  --amber-soft: #2e2410;
+  --violet: #c4a1ff; --violet-soft: #261b3d;
+  --green: #4ade80;  --green-soft: #13281b;
+  --orange: #fb923c; --orange-soft: #2f1a0e;
+  --brown: #e0a080;  --brown-soft: #2c1b13;
+  --red: #ff6680;    --red-soft: #2e1218;
+  --gray: #a3a3a3;   --gray-soft: #262626;
+  --ok: #4ade80;
+  --warn: #f5b942;
+  --side: #0b0b0b;
+  --side-hover: #1a1a1a;
+  --side-active: #222222;
+  --side-line: rgb(255 255 255 / 0.07);
+  --elev-soft: 0 1px 2px rgb(0 0 0 / 0.4);
+  --elev-raise: 0 12px 32px -8px rgb(0 0 0 / 0.6), 0 2px 6px rgb(0 0 0 / 0.4);
+}

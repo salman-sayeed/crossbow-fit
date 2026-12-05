@@ -1,0 +1,144 @@
+---
+// Left navigation. Phones: off-canvas drawer (menu button in the top bar). Tablets: icon rail.
+// Desktop: full 240px, collapsible to the rail (remembered in localStorage "cbf_admin_sidebar").
+import Icon from "../Icon.astro";
+import { type NavGroup, isActive } from "./nav.ts";
+interface Props { groups: NavGroup[]; path: string; badges: Record<string, number>; storeUrl: string }
+const { groups, path, badges, storeUrl } = Astro.props;
+---
+<div id="sb-backdrop" class="fixed inset-0 z-40 hidden bg-black/40 md:hidden" aria-hidden="true"></div>
+<aside id="sidebar" class="sb fixed inset-y-0 left-0 z-50 flex flex-col" aria-label="Main">
+  <div class="sb-top flex h-16 shrink-0 items-center gap-3 px-4">
+    <a href="/" class="flex min-w-0 items-center gap-3" aria-label="Crossbow Fit admin, dashboard">
+      <img src="/brand/badge-light-120.webp" srcset="/brand/badge-light-240.webp 2x" alt="" width="36" height="36" class="size-9 shrink-0 object-contain" />
+      <span class="sb-text min-w-0 leading-tight">
+        <span class="block truncate font-heading text-[0.8125rem] font-bold tracking-[0.12em] uppercase">Crossbow Fit</span>
+        <span class="sb-muted block text-xs">Admin</span>
+      </span>
+    </a>
+    <button type="button" id="sb-close" class="sb-close ml-auto grid size-8 place-items-center rounded-[8px] md:hidden" aria-label="Close menu"><Icon name="x" /></button>
+  </div>
+
+  <nav class="flex-1 overflow-y-auto overscroll-contain px-3 py-4">
+    {groups.map((g, gi) => (
+      <div class:list={["sb-group", gi > 0 && "mt-5"]}>
+        {g.label && <p class="sb-text sb-muted mb-1.5 px-3 text-xs font-medium">{g.label}</p>}
+        <ul class="space-y-0.5">
+          {g.items.map((l) => {
+            const active = isActive(path, l.href);
+            const n = badges[l.href] ?? 0;
+            return (
+              <li>
+                {l.soon ? (
+                  <span class="sb-link opacity-50" aria-disabled="true" title={l.label}>
+                    <Icon name={l.icon} class="size-[1.125rem] shrink-0" /><span class="sb-text">{l.label}</span>
+                    <span class="sb-text ml-auto text-xs">soon</span>
+                  </span>
+                ) : (
+                  <a href={l.href} title={l.label} aria-current={active ? "page" : undefined} class:list={["sb-link", active && "is-active"]}>
+                    <Icon name={l.icon} class="size-[1.125rem] shrink-0" />
+                    <span class="sb-text truncate">{l.label}</span>
+                    {n > 0 && <span class="sb-badge" aria-label={`${n} need attention`}>{n > 99 ? "99+" : n}</span>}
+                  </a>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    ))}
+  </nav>
+
+  <div class="sb-foot shrink-0 space-y-0.5 p-3">
+    <a href={storeUrl} target="_blank" rel="noopener" class="sb-link" title="View store">
+      <Icon name="external" class="size-[1.125rem] shrink-0" /><span class="sb-text">View store</span>
+    </a>
+    <button type="button" id="sb-collapse" class="sb-link sb-collapse w-full" aria-pressed="false" title="Collapse sidebar">
+      <Icon name="panel-close" class="sb-ico-close size-[1.125rem] shrink-0" />
+      <Icon name="panel-open" class="sb-ico-open size-[1.125rem] shrink-0" />
+      <span class="sb-text">Collapse</span>
+    </button>
+  </div>
+</aside>
+
+<style is:global>
+  /* --shell-w = space the sidebar takes beside the content. */
+  :root { --shell-w: 0px; }
+  @media (min-width: 768px) { :root { --shell-w: var(--sidebar-rail); } }
+  @media (min-width: 1024px) { :root:not([data-sidebar="rail"]) { --shell-w: var(--sidebar-w); } }
+
+  .sb { background: var(--side); color: var(--side-text); width: var(--sidebar-w); transform: translateX(-100%); transition: transform 0.2s ease, width 0.2s ease; }
+  .sb[data-open] { transform: none; box-shadow: var(--elev-raise); }
+  @media (min-width: 768px) { .sb { width: var(--shell-w); transform: none; } }
+
+  .sb-link {
+    display: flex; align-items: center; gap: 0.75rem; height: 2.5rem; padding: 0 0.75rem; border-radius: 8px;
+    font-size: 0.9375rem; font-weight: 500; color: var(--side-muted); position: relative;
+  }
+  .sb-link:hover, .sb-close:hover { background: var(--side-hover); color: var(--side-text); }
+  .sb-link.is-active { background: var(--side-active); color: var(--side-text); }
+  .sb-close { color: var(--side-muted); }
+  .sb-muted { color: var(--side-muted); }
+  .sb .sb-group p.sb-muted { opacity: 0.75; }
+  .sb-top { border-bottom: 1px solid var(--side-line); }
+  .sb-foot { border-top: 1px solid var(--side-line); }
+  .sb-link.is-active::before {
+    content: ""; position: absolute; left: -0.75rem; top: 0.5rem; bottom: 0.5rem; width: 3px; border-radius: 0 3px 3px 0; background: var(--accent);
+  }
+  .sb-badge {
+    margin-left: auto; min-width: 1.375rem; height: 1.375rem; padding: 0 0.375rem; border-radius: 9999px;
+    display: grid; place-items: center; font-size: 0.75rem; font-weight: 600; font-variant-numeric: tabular-nums;
+    background: var(--accent); color: #fff;
+  }
+
+  /* Display is set here, not with Tailwind classes: these unlayered rules would beat them. */
+  .sb-collapse, .sb-ico-open { display: none; }
+  @media (min-width: 1024px) { .sb-collapse { display: flex; } }
+
+  /* Icon rail: tablets always, desktop when collapsed. */
+  @media (min-width: 768px) and (max-width: 1023.98px) {
+    .sb .sb-text { display: none; }
+    .sb .sb-link { justify-content: center; padding: 0; }
+    .sb .sb-badge { position: absolute; top: 0.25rem; right: 0.25rem; min-width: 0.5rem; height: 0.5rem; padding: 0; font-size: 0; }
+    .sb .sb-group + .sb-group { margin-top: 0.75rem; padding-top: 0.75rem; border-top: 1px solid var(--side-line); }
+  }
+  @media (min-width: 1024px) {
+    [data-sidebar="rail"] .sb .sb-text { display: none; }
+    [data-sidebar="rail"] .sb .sb-link { justify-content: center; padding: 0; }
+    [data-sidebar="rail"] .sb .sb-badge { position: absolute; top: 0.25rem; right: 0.25rem; min-width: 0.5rem; height: 0.5rem; padding: 0; font-size: 0; }
+    [data-sidebar="rail"] .sb .sb-group + .sb-group { margin-top: 0.75rem; padding-top: 0.75rem; border-top: 1px solid var(--side-line); }
+    [data-sidebar="rail"] .sb .sb-ico-close { display: none; }
+    [data-sidebar="rail"] .sb .sb-ico-open { display: block; }
+  }
+</style>
+
+<script>
+  const side = document.getElementById("sidebar")!;
+  const backdrop = document.getElementById("sb-backdrop")!;
+  const menuBtn = document.getElementById("menu-btn");
+  const setOpen = (open: boolean) => {
+    side.toggleAttribute("data-open", open);
+    backdrop.classList.toggle("hidden", !open);
+    menuBtn?.setAttribute("aria-expanded", String(open));
+    document.body.style.overflow = open ? "hidden" : "";
+  };
+  menuBtn?.addEventListener("click", () => setOpen(!side.hasAttribute("data-open")));
+  document.getElementById("sb-close")?.addEventListener("click", () => setOpen(false));
+  backdrop.addEventListener("click", () => setOpen(false));
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && side.hasAttribute("data-open")) setOpen(false); });
+
+  const collapse = document.getElementById("sb-collapse")!;
+  const sync = () => {
+    const rail = document.documentElement.dataset.sidebar === "rail";
+    collapse.setAttribute("aria-pressed", String(rail));
+    collapse.title = rail ? "Expand sidebar" : "Collapse sidebar";
+  };
+  sync();
+  collapse.addEventListener("click", () => {
+    const rail = document.documentElement.dataset.sidebar !== "rail";
+    if (rail) document.documentElement.dataset.sidebar = "rail";
+    else delete document.documentElement.dataset.sidebar;
+    try { localStorage.setItem("cbf_admin_sidebar", rail ? "rail" : "full"); } catch {}
+    sync();
+  });
+</script>

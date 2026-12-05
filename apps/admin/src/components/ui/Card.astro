@@ -1,0 +1,18 @@
+---
+// A white card. With `title`, it gets a header row; `actions` slot sits on the right of that row.
+// `flush` drops the body padding (for tables and lists that run edge to edge).
+interface Props { title?: string; subtitle?: string; flush?: boolean; class?: string; id?: string }
+const { title, subtitle, flush = false, class: cls, id } = Astro.props;
+---
+<section class:list={["card overflow-hidden", cls]} id={id}>
+  {title && (
+    <header class="card-h">
+      <div class="min-w-0">
+        <h2 class="section-title truncate">{title}</h2>
+        {subtitle && <p class="mt-0.5 text-sm font-normal text-muted">{subtitle}</p>}
+      </div>
+      {Astro.slots.has("actions") && <div class="flex shrink-0 items-center gap-2"><slot name="actions" /></div>}
+    </header>
+  )}
+  <div class:list={[!flush && "card-body"]}><slot /></div>
+</section>

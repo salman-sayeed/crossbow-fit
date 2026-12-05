@@ -1,0 +1,8 @@
+---
+// Order status pill (colours: STATUS_CLASS in lib/orders-ui.ts).
+import type { OrderStatus } from "@crossbow/core/constants";
+import { STATUS_CLASS, STATUS_LABEL } from "../../lib/orders-ui.ts";
+interface Props { status: OrderStatus; class?: string }
+const { status, class: cls } = Astro.props;
+---
+<span class:list={["pill", STATUS_CLASS[status], cls]}>{STATUS_LABEL[status]}</span>

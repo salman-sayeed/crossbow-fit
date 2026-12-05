@@ -1,0 +1,120 @@
+---
+// Sticky top bar: menu button (phones), breadcrumb, quick order search, theme toggle, user menu.
+// The search box is only a shortcut to the existing /orders search (?q= order no, phone or name).
+import Icon from "../Icon.astro";
+interface Props {
+  crumbs: { label: string; href?: string }[];
+  admin: { name: string; role: string } | null;
+  canSearch: boolean;
+}
+const { crumbs, admin, canSearch } = Astro.props;
+const initials = (admin?.name ?? "?").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("");
+const ROLE: Record<string, string> = { sysadmin: "Sysadmin", admin: "Admin", mod: "Moderator" };
+---
+<header class="sticky top-0 z-30 border-b border-line bg-surface/85 backdrop-blur supports-[backdrop-filter]:bg-surface/75">
+  <div class="flex h-16 items-center gap-2 px-3 sm:gap-3 md:px-6 lg:px-8">
+    <button type="button" id="menu-btn" class="btn btn-ghost btn-icon -ml-1 md:hidden" aria-controls="sidebar" aria-expanded="false" aria-label="Open menu"><Icon name="menu" class="size-5" /></button>
+
+    <nav aria-label="Breadcrumb" class="min-w-0 flex-1">
+      <ol class="flex min-w-0 items-center gap-1.5 text-sm">
+        {crumbs.map((c, i) => {
+          const last = i === crumbs.length - 1;
+          return (
+            <li class:list={["flex min-w-0 items-center gap-1.5", !last && "hidden sm:flex"]}>
+              {i > 0 && <Icon name="chevron-right" class="hidden size-3.5 shrink-0 text-subtle sm:block" />}
+              {last ? <span class="truncate font-medium text-ink" aria-current="page">{c.label}</span>
+                : c.href ? <a href={c.href} class="truncate text-muted hover:text-ink">{c.label}</a>
+                : <span class="truncate text-muted">{c.label}</span>}
+            </li>
+          );
+        })}
+      </ol>
+    </nav>
+
+    {canSearch && (
+      <form action="/orders" method="get" role="search" id="top-search" class="top-search">
+        <label for="top-q" class="sr-only">Search orders</label>
+        <Icon name="search" class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-subtle" />
+        <input id="top-q" name="q" type="search" placeholder="Order no, phone or name" autocomplete="off"
+          class="input h-9 w-full bg-surface-2 pl-9 text-sm focus:bg-surface" />
+      </form>
+    )}
+    {canSearch && <button type="button" id="search-btn" class="btn btn-ghost btn-icon sm:hidden" aria-label="Search orders" aria-controls="top-search" aria-expanded="false"><Icon name="search" class="size-5" /></button>}
+
+    <button type="button" id="theme-btn" class="btn btn-ghost btn-icon" aria-label="Switch to dark mode" title="Dark mode">
+      <Icon name="moon" class="theme-moon size-5" /><Icon name="sun" class="theme-sun size-5" />
+    </button>
+
+    {admin && (
+      <div class="relative" id="user-menu">
+        <button type="button" id="user-btn" class="flex h-10 items-center gap-2.5 rounded-md pr-1 pl-1 hover:bg-surface-2 sm:pr-2" aria-haspopup="menu" aria-expanded="false" aria-controls="user-pop">
+          <span class="grid size-8 place-items-center rounded-full bg-primary text-xs font-semibold text-primary-fg">{initials}</span>
+          <span class="hidden text-left leading-tight sm:block">
+            <span class="block max-w-36 truncate text-sm font-medium">{admin.name}</span>
+            <span class="block text-xs text-muted">{ROLE[admin.role] ?? admin.role}</span>
+          </span>
+          <Icon name="chevron-down" class="hidden size-4 text-subtle sm:block" />
+        </button>
+        <div id="user-pop" role="menu" hidden class="absolute right-0 mt-2 w-56 overflow-hidden rounded-lg border border-line bg-surface p-1.5 shadow-raise">
+          <div class="px-2.5 py-2 sm:hidden">
+            <p class="truncate text-sm font-medium">{admin.name}</p>
+            <p class="text-xs text-muted">{ROLE[admin.role] ?? admin.role}</p>
+          </div>
+          <a role="menuitem" href="/account" class="flex h-9 items-center gap-2.5 rounded-[8px] px-2.5 text-sm hover:bg-surface-2"><Icon name="user" /> My account</a>
+          <div class="my-1 border-t border-line"></div>
+          <form method="post" action="/logout">
+            <button role="menuitem" type="submit" class="flex h-9 w-full items-center gap-2.5 rounded-[8px] px-2.5 text-sm hover:bg-surface-2"><Icon name="logout" /> Log out</button>
+          </form>
+        </div>
+      </div>
+    )}
+  </div>
+</header>
+
+<style is:global>
+  .top-search { position: relative; display: none; width: 100%; max-width: 22rem; }
+  @media (min-width: 640px) { .top-search { display: block; } }
+  /* Phones: the search button opens the field as a row under the bar. */
+  .top-search[data-open] { display: block; position: absolute; left: 0; right: 0; top: 100%; max-width: none; padding: 0.625rem 0.75rem; background: var(--surface); border-bottom: 1px solid var(--border); }
+  .top-search[data-open] > svg { left: 1.5rem; }
+  .theme-sun { display: none; }
+  [data-theme="dark"] .theme-sun { display: block; }
+  [data-theme="dark"] .theme-moon { display: none; }
+</style>
+
+<script>
+  // Theme toggle (the initial theme is set before paint by the inline script in Base).
+  const root = document.documentElement;
+  const themeBtn = document.getElementById("theme-btn")!;
+  const label = () => {
+    const dark = root.dataset.theme === "dark";
+    themeBtn.setAttribute("aria-label", dark ? "Switch to light mode" : "Switch to dark mode");
+    themeBtn.title = dark ? "Light mode" : "Dark mode";
+  };
+  label();
+  themeBtn.addEventListener("click", () => {
+    const next = root.dataset.theme === "dark" ? "light" : "dark";
+    root.dataset.theme = next;
+    try { localStorage.setItem("cbf_admin_theme", next); } catch {}
+    label();
+  });
+
+  // User menu.
+  const userBtn = document.getElementById("user-btn");
+  const pop = document.getElementById("user-pop");
+  const setMenu = (open: boolean) => { if (pop && userBtn) { pop.hidden = !open; userBtn.setAttribute("aria-expanded", String(open)); } };
+  userBtn?.addEventListener("click", () => setMenu(pop!.hasAttribute("hidden")));
+  document.addEventListener("click", (e) => { if (pop && !pop.hidden && !document.getElementById("user-menu")!.contains(e.target as Node)) setMenu(false); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") setMenu(false); });
+
+  // Phones: the search button shows the box.
+  const form = document.getElementById("top-search");
+  const q = document.getElementById("top-q") as HTMLInputElement | null;
+  const searchBtn = document.getElementById("search-btn");
+  searchBtn?.addEventListener("click", () => {
+    const open = !form!.hasAttribute("data-open");
+    form!.toggleAttribute("data-open", open);
+    searchBtn.setAttribute("aria-expanded", String(open));
+    if (open) q?.focus();
+  });
+</script>
