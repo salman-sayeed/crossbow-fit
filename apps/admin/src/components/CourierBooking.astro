@@ -1,0 +1,180 @@
+---
+// Courier API box on the order page: book (preview → Confirm), booking details, cancel / return pickup / exchange, timeline.
+// Manual entry (the form below it) always works too.
+import type { ProviderOption } from "@crossbow/core/couriers";
+import type { CourierOrder } from "@crossbow/core/db/admin";
+import { formatMoney } from "@crossbow/core/utils/money";
+import { fmtDate } from "../lib/orders-ui.ts";
+interface Props {
+  order: CourierOrder;
+  options: ProviderOption[];
+  events: { provider: string; consignmentId: string; event: string; at: string; summary: string | null }[];
+  canUpdate: boolean;
+  currency: string;
+  /** Sandbox / Production per courier. */
+  modes: Record<string, string | null>;
+}
+const { order: o, options, events, canUpdate, currency, modes } = Astro.props;
+const bookable = canUpdate && ["confirmed", "packed"].includes(o.status) && !o.consignmentId;
+const usable = options.filter((p) => p.capabilities.book);
+const def = usable.find((p) => p.isDefault && p.state === "closed" && !p.setupNeeded) ?? usable.find((p) => p.state === "closed" && !p.setupNeeded);
+const current = options.find((p) => p.id === o.provider);
+const label = (e: string) => e.replace(/^order\.|^booking\./, "").replaceAll("-", " ");
+const money = (n: number | null) => (n === null ? "—" : formatMoney(n, currency));
+---
+<div class="grid gap-3 border-b border-line p-4 text-sm" data-courier-box data-order={o.orderNo} data-currency={currency}>
+  {o.consignmentId ? (
+    <div class="grid gap-1">
+      <p><span class="font-semibold">{current?.label ?? o.provider}</span> · <span class="tabular-nums">{o.consignmentId}</span>{o.provider && modes[o.provider] && <span class="pill ml-1.5 border-line text-muted">{modes[o.provider]}</span>}</p>
+      <p class="text-xs text-muted">Delivery fee {money(o.deliveryFee)} · COD fee {money(o.codFee)} · booked {o.bookedAt ? fmtDate(o.bookedAt) : "—"}</p>
+      <p class="text-xs">Last update: <span class="font-medium">{o.lastStatus ? label(o.lastStatus) : "—"}</span>{o.lastEventAt && ` (${fmtDate(o.lastEventAt)})`}</p>
+      {canUpdate && current && (
+        <div class="mt-1 flex flex-wrap gap-2">
+          {current.capabilities.cancel && ["confirmed", "packed", "shipped"].includes(o.status) && <button type="button" class="btn btn-sm btn-danger" data-cb-cancel>Cancel booking</button>}
+          {current.capabilities.returnPickup && current.returnPickupWhen.includes(o.status) && <button type="button" class="btn btn-sm" data-cb-return>{o.status === "delivered" ? "Return pickup" : "Return request"}</button>}
+          {current.capabilities.exchange && o.status === "delivered" && <button type="button" class="btn btn-sm" data-cb-exchange>Exchange</button>}
+        </div>
+      )}
+    </div>
+  ) : bookable && usable.length > 0 ? (
+    <div class="flex flex-wrap items-end gap-2">
+      <div class="min-w-40 flex-1">
+        <label class="label" for="cb-provider">Send with</label>
+        <select id="cb-provider" class="input" data-cb-provider>
+          {usable.map((p) => (
+            <option value={p.id} selected={p.id === def?.id} disabled={p.state !== "closed" || !!p.setupNeeded}>
+              {p.label}{modes[p.id] ? ` (${modes[p.id]})` : ""}{p.state === "off" ? " (switched off)" : p.state === "open" ? " (paused)" : p.setupNeeded ? ` (${p.setupNeeded})` : ""}
+            </option>
+          ))}
+        </select>
+      </div>
+      <button type="button" class="btn btn-primary btn-sm" data-cb-open disabled={!def}>Send to courier</button>
+    </div>
+  ) : null}
+  {o.flags.length > 0 && <ul class="flex flex-wrap gap-1">{o.flags.map((f) => <li class="pill border-accent text-accent normal-case">{f}</li>)}</ul>}
+  {events.length > 0 && (
+    <details>
+      <summary class="text-xs font-semibold">Courier timeline ({events.length})</summary>
+      <ol class="mt-2 grid gap-1 text-xs">
+        {events.map((e) => (
+          <li><span class="text-muted tabular-nums">{fmtDate(e.at)}</span> · <span class="font-medium">{label(e.event)}</span>{e.consignmentId !== o.consignmentId && ` · ${e.consignmentId}`}{e.summary && <span class="text-muted"> · {e.summary}</span>}</li>
+        ))}
+      </ol>
+    </details>
+  )}
+</div>
+
+<dialog id="cb-dialog" class="m-auto w-[min(94vw,34rem)] rounded-md border border-line p-0" aria-labelledby="cb-h">
+  <form method="dialog" class="grid gap-3 p-5" data-cb-form>
+    <h2 id="cb-h" class="font-heading text-sm font-bold uppercase tracking-wide">Send to courier</h2>
+    <p class="text-sm text-muted" data-cb-loading>Loading…</p>
+    <div class="hidden grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm" data-cb-fields>
+      <span class="text-muted">Courier</span><span data-f="courier"></span>
+      <span class="text-muted">Name</span><span data-f="name"></span>
+      <span class="text-muted">Phone</span><span data-f="phone" class="tabular-nums"></span>
+      <span class="text-muted">Address</span><span data-f="address"></span>
+      <span class="text-muted">Items</span><span data-f="description"></span>
+      <span class="text-muted">COD amount</span><span data-f="cod" class="font-semibold tabular-nums"></span>
+    </div>
+    <fieldset class="hidden gap-2" data-cb-location>
+      <legend class="label">Delivery area <span data-f="locsrc" class="font-normal"></span></legend>
+      <div class="grid gap-2 sm:grid-cols-3">
+        <select class="input" data-loc="city" aria-label="City"></select>
+        <select class="input" data-loc="zone" aria-label="Zone"></select>
+        <select class="input" data-loc="area" aria-label="Area"></select>
+      </div>
+    </fieldset>
+    <div class="hidden grid-cols-[8rem_1fr] gap-2" data-cb-inputs>
+      <div><label class="label" for="cb-weight">Weight (kg)</label><input id="cb-weight" class="input" inputmode="decimal" value="0.5" /></div>
+      <div><label class="label" for="cb-note">Note for the rider</label><input id="cb-note" class="input" maxlength="250" /></div>
+    </div>
+    <div class="hidden rounded-sm border border-accent p-2 text-sm" role="alert" data-cb-error>
+      <p class="font-semibold text-accent" data-f="error"></p>
+      <div class="mt-2 flex flex-wrap gap-2">
+        <button type="button" class="btn btn-sm" data-cb-retry>Retry</button>
+        <button type="button" class="btn btn-sm" data-cb-other>Use another courier</button>
+        <button type="button" class="btn btn-sm" data-cb-manual>Enter manually</button>
+      </div>
+    </div>
+    <div class="flex justify-end gap-2">
+      <button value="cancel" class="btn btn-sm">Close</button>
+      <button type="button" class="btn btn-primary btn-sm" data-cb-confirm disabled>Confirm booking</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+  import { formatMoney } from "@crossbow/core/utils/money";
+  import { book, grams, preview, readLocation, setupLocation } from "../lib/courier-client.ts";
+  import { api, confirmDialog, reloadWith, report, toast } from "../lib/ui-client.ts";
+
+  const box = document.querySelector<HTMLElement>("[data-courier-box]");
+  const dlg = document.getElementById("cb-dialog") as HTMLDialogElement | null;
+  if (box && dlg) {
+    const orderNo = box.dataset.order!;
+    const providerSel = document.querySelector("[data-cb-provider]") as HTMLSelectElement | null;
+    function q<T extends HTMLElement>(s: string): T { return document.querySelector<T>(`#cb-dialog ${s}`)!; }
+    const f = (k: string) => q(`[data-f="${k}"]`);
+    const show = (s: string, on: boolean) => { q(s).classList.toggle("hidden", !on); if (on && s !== "[data-cb-loading]" && s !== "[data-cb-error]") q(s).classList.add("grid"); };
+    const confirmBtn = q<HTMLButtonElement>("[data-cb-confirm]");
+
+    const open = async () => {
+      const provider = providerSel?.value ?? "";
+      const label = providerSel?.selectedOptions[0]?.text ?? provider;
+      show("[data-cb-loading]", true); show("[data-cb-fields]", false); show("[data-cb-location]", false); show("[data-cb-inputs]", false); show("[data-cb-error]", false);
+      confirmBtn.disabled = true;
+      if (!dlg.open) dlg.showModal();
+      const r = await preview(orderNo, provider);
+      show("[data-cb-loading]", false);
+      if (!r.ok) return fail(r.message);
+      const p = r.preview;
+      f("courier").textContent = label; f("name").textContent = p.name; f("phone").textContent = p.phone; f("address").textContent = p.address;
+      f("description").textContent = p.description; f("cod").textContent = formatMoney(p.codAmount, box.dataset.currency!);
+      q<HTMLInputElement>("#cb-weight").value = String(p.weightGrams / 1000);
+      q<HTMLInputElement>("#cb-note").value = p.note;
+      show("[data-cb-fields]", true); show("[data-cb-inputs]", true);
+      if (provider === "carrybee") {
+        f("locsrc").textContent = p.locationSource === "saved" ? "(your earlier choice)" : p.locationSource === "resolved" ? "(guessed from the address: check it)" : "(pick it: Carrybee couldn't tell)";
+        show("[data-cb-location]", true);
+        await setupLocation(document, p.location);
+      }
+      if (p.blocked) return fail(p.blocked);
+      confirmBtn.disabled = false;
+    };
+    const fail = (msg: string) => { f("error").textContent = msg; show("[data-cb-error]", true); confirmBtn.disabled = true; };
+
+    document.querySelector("[data-courier-box] [data-cb-open]")?.addEventListener("click", () => void open());
+    confirmBtn.addEventListener("click", async () => {
+      const weightGrams = grams(q<HTMLInputElement>("#cb-weight").value);
+      if (!weightGrams) return toast("Weight must be between 0.001 and 25 kg.", "error");
+      const provider = providerSel?.value ?? "";
+      const location = provider === "carrybee" ? readLocation(document) : null;
+      confirmBtn.disabled = true;
+      const r = await book(orderNo, { provider, weightGrams, note: q<HTMLInputElement>("#cb-note").value.trim() || null, location });
+      if (r.ok) { dlg.close(); return reloadWith(`Booked: ${r.consignmentId}`); }
+      show("[data-cb-error]", true); f("error").textContent = r.message; confirmBtn.disabled = false;
+    });
+    q("[data-cb-retry]").addEventListener("click", () => { show("[data-cb-error]", false); confirmBtn.click(); });
+    q("[data-cb-other]").addEventListener("click", () => { dlg.close(); providerSel?.focus(); });
+    q("[data-cb-manual]").addEventListener("click", () => { dlg.close(); document.getElementById("c-name")?.focus(); });
+
+    document.querySelector("[data-courier-box] [data-cb-cancel]")?.addEventListener("click", async () => {
+      const reason = window.prompt("Why cancel this booking? (sent to the courier)");
+      if (!reason || reason.trim().length < 3) return;
+      if (report(await api(`/api/orders/${orderNo}/courier/cancel`, { reason: reason.trim() }))) reloadWith("Booking cancelled at the courier.");
+    });
+    document.querySelector("[data-courier-box] [data-cb-return]")?.addEventListener("click", async () => {
+      if (!(await confirmDialog("Ask the courier to bring this parcel back (return)? The courier may charge a fee.", "Book return pickup", false))) return;
+      const r = await api<{ consignmentId: string }>(`/api/orders/${orderNo}/courier/return`, {});
+      if (report(r)) reloadWith(`Return pickup booked: ${r.ok ? r.consignmentId : ""}`);
+    });
+    document.querySelector("[data-courier-box] [data-cb-exchange]")?.addEventListener("click", async () => {
+      const a = window.prompt("Exchange: amount the rider collects from the customer.\n0 = our mistake (free for the customer), or the exchange fee they pay.", "0");
+      if (a === null) return;
+      const amount = Number(a);
+      if (!Number.isInteger(amount) || amount < 0 || amount > 100000) return toast("Enter a whole taka amount.", "error");
+      const r = await api<{ consignmentId: string }>(`/api/orders/${orderNo}/courier/exchange`, { collectableAmount: amount });
+      if (report(r)) reloadWith(`Exchange booked: ${r.ok ? r.consignmentId : ""}`);
+    });
+  }
+</script>

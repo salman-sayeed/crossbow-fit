@@ -1,5 +1,5 @@
 // Server-side labels and colours for order pages (no db code).
-import type { OrderStatus, PaymentMethod, PaymentStatus } from "@crossbow/core/constants";
+import type { OrderStatus, PaymentMethod, PaymentStatus, RiskLevel } from "@crossbow/core/constants";
 
 export const STATUS_LABEL: Record<OrderStatus, string> = {
   placed: "Placed", confirmed: "Confirmed", packed: "Packed", shipped: "Shipped",
@@ -23,4 +23,10 @@ export const fmtDay = (iso: string) => new Date(iso).toLocaleDateString("en-GB",
 export const ZONE_LABEL: Record<string, string> = { inside_dhaka: "Inside Dhaka", dhaka_suburb: "Dhaka suburb", outside_dhaka: "Outside Dhaka" };
 export const CANCEL_REASON_LABEL: Record<string, string> = {
   mistake: "Ordered by mistake", wrong_item: "Wrong item/size", found_cheaper: "Found cheaper", too_slow: "Taking too long", other: "Other",
+};
+
+// ---- phone check (couriers/risk.ts) ----
+export const RISK_LABEL: Record<RiskLevel, string> = { green: "Good", yellow: "Mixed", red: "Risky", new: "New", unavailable: "Unavailable" };
+export const RISK_CLASS: Record<RiskLevel, string> = {
+  green: "border-ok text-ok", yellow: "border-warn text-warn", red: "border-accent bg-accent text-bg", new: "border-line text-muted", unavailable: "border-line text-muted",
 };

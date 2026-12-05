@@ -6,10 +6,13 @@ import { SESSION_COOKIE, clearSessionCookie, isPublicPath, sessionSecret } from 
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 const PASSWORD_CHANGE_PATHS = new Set(["/account", "/api/account/password", "/logout"]);
+// Courier webhooks: no session, no Origin (a server calls them). The route checks the courier's secret header itself.
+export const WEBHOOK_PATHS = new Set(["/api/courier/carrybee/webhook", "/api/courier/steadfast/webhook"]);
 
 export const onRequest = defineMiddleware(async (ctx, next) => {
   const { request, url, cookies, locals } = ctx;
   const isApi = url.pathname.startsWith("/api/");
+  if (WEBHOOK_PATHS.has(url.pathname)) return next();
 
   // CSRF: writes must come from our own pages. (Plus sameSite=lax cookies and JSON-only APIs.)
   if (!SAFE_METHODS.has(request.method)) {

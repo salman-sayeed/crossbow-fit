@@ -39,7 +39,7 @@
   // Custom domain (Cloudflare creates the DNS record and certificate on deploy).
   "routes": [{ "pattern": "sysadmin.crossbowfit.studio", "custom_domain": true }],
   "triggers": {
-    "crons": ["0 21 * * *"],
+    "crons": ["0 21 * * *", "*/5 * * * *"],
   },
   "assets": {
     "binding": "ASSETS",

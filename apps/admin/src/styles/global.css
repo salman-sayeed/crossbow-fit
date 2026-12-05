@@ -11,6 +11,8 @@
   --color-muted: #6b6b6b;
   --color-line: #e8e8e8;
   --color-accent: #d0002f;
+  --color-ok: #1a7f37; /* phone check: good history */
+  --color-warn: #a86200; /* phone check: mixed history */
   --color-canvas: #f7f7f7;
   --color-side: #141414;
   --color-side-active: #2a2a2a;

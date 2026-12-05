@@ -6,6 +6,9 @@ import { getCustomerHistory, listBlockedPhones, listOrders } from "@crossbow/cor
 import { can } from "@crossbow/core/permissions";
 import Base from "../layouts/Base.astro";
 import CustomerHistory from "../components/CustomerHistory.astro";
+import PhoneRisk from "../components/PhoneRisk.astro";
+import { checkPhone } from "@crossbow/core/couriers";
+import { courierContext } from "../lib/couriers.ts";
 import OrdersTable from "../components/OrdersTable.astro";
 import { requirePagePermission } from "../lib/auth.ts";
 import { summaryForViewer } from "../lib/contact.ts";
@@ -23,6 +26,8 @@ const [history, blocked] = await Promise.all([
   canCheck && q ? getCustomerHistory(env.DB, q) : Promise.resolve(null),
   canBlock && tab === "blocked" ? listBlockedPhones(env.DB) : Promise.resolve([]),
 ]);
+// Cached 72 h; a fresh check calls the couriers (4 s timeout each, never throws).
+const phoneCheck = history ? await checkPhone(env.DB, courierContext(), history.phone) : null;
 const orders = history && can(admin, "orders.view") ? (await listOrders(env.DB, { phone: history.phone, pageSize: 50 })).orders.map((o) => summaryForViewer(o, admin)) : [];
 ---
 <Base title="Customers">
@@ -57,7 +62,7 @@ const orders = history && can(admin, "orders.view") ? (await listOrders(env.DB, 
               <OrdersTable orders={orders} empty="No orders with this number." />
             </section>
           )}
-          <section class="panel p-4 text-sm text-muted"><p class="font-medium text-ink">Courier check</p><p>Coming soon: delivery success rate from the couriers for this number.</p></section>
+          <section class="panel p-4"><PhoneRisk check={phoneCheck} recheck={{ phone: history.phone }} /></section>
         </>
       )}
     </div>

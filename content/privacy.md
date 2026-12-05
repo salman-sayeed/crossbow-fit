@@ -36,7 +36,7 @@ We do **not** collect card numbers, and we never ask for your bKash or Nagad PIN
 ## Who we share it with
 
 We never sell your information. We share only what is needed:
-- **Courier companies:** your name, phone, address and the amount to collect, so they can deliver your parcel.
+- **Courier companies:** your name, phone, address and the amount to collect, so they can deliver your parcel, and to check delivery history with courier partners.
 - **Cloudflare:** our website, database and security checks run on Cloudflare's services.
 - **Meta (Facebook/Instagram):** if we run ads, we may use the Meta Pixel to measure which ads lead to visits and orders. This sends limited browsing information to Meta under their own privacy policy.
 - **Authorities:** only if required by law.
