@@ -1,6 +1,8 @@
 ---
 // Categories: the list itself (name, slug, order, active) and the
 // landing page cards per section with their image. Every save is logged.
+import Icon from "../components/Icon.astro";
+import PageHeader from "../components/ui/PageHeader.astro";
 import { env } from "cloudflare:workers";
 import { MAX_SECTION_CARDS, SECTIONS, type Section } from "@crossbow/core/constants";
 import { listCategories, listSectionCards } from "@crossbow/core/db/admin";
@@ -29,12 +31,12 @@ const addable = categories.filter((c) => !onPage.has(c.id));
 const thumb = (key: string) => (key.startsWith("dev/") ? `/media/${key}` : `/media/${key.replace(/\.webp$/, "-400.webp")}`);
 ---
 <Base title="Categories">
-  <div class="mb-4 flex items-center justify-between"><h1 class="caps text-base font-bold">Categories</h1></div>
+  <PageHeader title="Categories" subtitle="Menus and filters, the home page row and each section's landing page cards." />
 
   <div class="grid gap-4 xl:grid-cols-2">
     {canCards && (
       <section class="panel" data-cat-list>
-        <div class="panel-h">All categories <span class="text-2xs font-normal normal-case tracking-normal text-muted">Order = menus and filters</span></div>
+        <div class="panel-h">All categories <span class="text-sm font-normal text-muted">Order = menus and filters</span></div>
         <div class="overflow-x-auto">
           <table class="tbl">
             <thead><tr><th>Name</th><th>Slug</th><th>Active</th><th></th></tr></thead>
@@ -45,8 +47,8 @@ const thumb = (key: string) => (key.startsWith("dev/") ? `/media/${key}` : `/med
                   <td><input name="slug" value={c.slug} maxlength="80" class="input min-w-32" aria-label="Slug" /></td>
                   <td><input type="checkbox" name="active" checked={c.active} aria-label={`${c.name} active`} /></td>
                   <td class="whitespace-nowrap">
-                    <button type="button" class="btn btn-sm" data-cat-move="-1" disabled={i === 0} aria-label={`Move ${c.name} up`}>↑</button>
-                    <button type="button" class="btn btn-sm" data-cat-move="1" disabled={i === categories.length - 1} aria-label={`Move ${c.name} down`}>↓</button>
+                    <button type="button" class="btn btn-ghost btn-sm btn-icon" data-cat-move="-1" disabled={i === 0} aria-label={`Move ${c.name} up`}><Icon name="chevron-up" /></button>
+                    <button type="button" class="btn btn-ghost btn-sm btn-icon" data-cat-move="1" disabled={i === categories.length - 1} aria-label={`Move ${c.name} down`}><Icon name="chevron-down" /></button>
                     <button type="button" class="btn btn-sm btn-primary" data-cat-save>Save</button>
                     {canDelete && <button type="button" class="btn btn-sm btn-danger" data-cat-delete data-name={c.name} aria-label={`Delete ${c.name}`}>Delete</button>}
                     <button type="button" class="btn btn-sm" data-cat-image-toggle aria-expanded="false" aria-controls={`cat-image-${c.id}`}>
@@ -79,22 +81,22 @@ const thumb = (key: string) => (key.startsWith("dev/") ? `/media/${key}` : `/med
   {canCards && (
     <section class="panel mt-4" data-cards-form data-section={section}>
       <div class="panel-h">Landing page cards</div>
-      <nav class="flex gap-1 border-b border-line px-2" aria-label="Sections">
+      <nav class="tabs tabs-inset" aria-label="Sections">
         {SECTIONS.map((s) => (
           <a href={`/categories?section=${s}`} aria-current={s === section ? "page" : undefined}
-            class:list={["-mb-px border-b-2 px-3 py-2 text-sm", s === section ? "border-accent font-semibold" : "border-transparent text-muted hover:text-ink"]}>{LABELS[s]}</a>
+            class="tab">{LABELS[s]}{s === section && <span class="tab-count">{cards.length}</span>}</a>
         ))}
       </nav>
       <p class="px-4 pt-3 text-xs text-muted">The big category cards on the store's {LABELS[section]} page, top first, up to {MAX_SECTION_CARDS}. No image = the category's newest product photo.</p>
       <div class="p-4" data-collapse-group>
-      {cards.length > 1 && <div class="mb-2 flex justify-end"><button type="button" class="link text-sm" data-collapse-all>Expand all</button></div>}
+      {cards.length > 1 && <div class="mb-2 flex justify-end"><button type="button" class="btn btn-ghost btn-sm" data-collapse-all>Expand all</button></div>}
       <ol class="space-y-2" data-cards>
         {cards.map((c, i) => (
-          <li class="rounded-md border border-line" data-card data-category-id={c.categoryId} data-collapse-item>
-            <div class="flex cursor-pointer items-center gap-3 px-3 py-2" data-collapse-head>
+          <li data-card data-category-id={c.categoryId} data-collapse-item>
+            <div class="flex cursor-pointer items-center gap-3 px-4 py-2.5" data-collapse-head>
               <span class="flex flex-col">
-                <button type="button" class="btn btn-sm px-1.5 py-0" data-move="-1" disabled={i === 0} aria-label={`Move ${c.name} up`}>↑</button>
-                <button type="button" class="btn btn-sm px-1.5 py-0" data-move="1" disabled={i === cards.length - 1} aria-label={`Move ${c.name} down`}>↓</button>
+                <button type="button" class="btn btn-ghost btn-sm btn-icon h-6" data-move="-1" disabled={i === 0} aria-label={`Move ${c.name} up`}><Icon name="chevron-up" /></button>
+                <button type="button" class="btn btn-ghost btn-sm btn-icon h-6" data-move="1" disabled={i === cards.length - 1} aria-label={`Move ${c.name} down`}><Icon name="chevron-down" /></button>
               </span>
               {c.imageKey ? <img src={thumb(c.imageKey)} alt="" width="40" height="50" loading="lazy" class="h-[50px] w-10 shrink-0 rounded-sm border border-line object-cover" />
                 : <span class="flex h-[50px] w-10 shrink-0 items-center justify-center rounded-sm border border-dashed border-line text-2xs text-muted" title="Newest product photo">auto</span>}
@@ -105,7 +107,7 @@ const thumb = (key: string) => (key.startsWith("dev/") ? `/media/${key}` : `/med
               </span>
               <span data-dirty-dot hidden class="size-2 shrink-0 rounded-full bg-accent" title="Unsaved changes"><span class="sr-only">Unsaved changes</span></span>
               <button type="button" class="btn btn-sm" data-remove data-name={c.name} aria-label={`Remove ${c.name} card`}>Remove</button>
-              <button type="button" class="btn btn-sm" data-collapse-toggle aria-expanded="false" aria-controls={`card-body-${c.categoryId}`}>Edit <span aria-hidden="true">▾</span></button>
+              <button type="button" class="btn btn-sm" data-collapse-toggle aria-expanded="false" aria-controls={`card-body-${c.categoryId}`}>Edit <Icon name="chevron-down" class="chev size-4" /></button>
             </div>
             <div id={`card-body-${c.categoryId}`} data-collapse-body hidden class="border-t border-line p-3">
               <ImageUploader id={`card-${c.categoryId}`} scope="categories" owner={c.categoryId} aspect="4:5" altText={false} label="Card image" value={c.imageKey ? [{ key: c.imageKey }] : []} />
@@ -115,7 +117,7 @@ const thumb = (key: string) => (key.startsWith("dev/") ? `/media/${key}` : `/med
       </ol>
       </div>
       {cards.length === 0 && <p class="px-4 pb-3 text-sm text-muted">No cards: the store shows "No categories yet" with a link to all products.</p>}
-      <div class="sticky bottom-0 flex flex-wrap items-center gap-2 border-t border-line bg-bg p-3">
+      <div class="savebar mx-4 mb-4 md:mx-6 md:mb-6">
         <select class="input w-auto" data-add-select aria-label="Category to add" disabled={addable.length === 0 || cards.length >= MAX_SECTION_CARDS}>
           {addable.map((c) => <option value={c.id}>{c.name}{c.active ? "" : " (inactive)"}</option>)}
         </select>
@@ -126,9 +128,9 @@ const thumb = (key: string) => (key.startsWith("dev/") ? `/media/${key}` : `/med
   )}
 
   {canDelete && (
-    <dialog id="cat-delete" class="m-auto w-[min(92vw,28rem)] rounded-md border border-line p-0" aria-labelledby="cat-delete-h">
-      <form method="dialog" class="grid gap-3 p-4" data-del-form>
-        <h2 id="cat-delete-h" class="caps text-sm font-bold">Delete <span data-del-name></span>?</h2>
+    <dialog id="cat-delete" class="modal" aria-labelledby="cat-delete-h">
+      <form method="dialog" class="grid gap-4 p-6" data-del-form>
+        <h2 id="cat-delete-h" class="section-title">Delete <span data-del-name></span>?</h2>
         <p class="text-sm" data-del-loading>Checking what uses it…</p>
         <ul class="list-disc pl-5 text-sm" data-del-impact hidden></ul>
         <div data-del-move hidden>
@@ -145,7 +147,7 @@ const thumb = (key: string) => (key.startsWith("dev/") ? `/media/${key}` : `/med
         </div>
         <div class="flex justify-end gap-2">
           <button value="cancel" class="btn" formnovalidate>Cancel</button>
-          <button type="button" class="btn border-accent bg-accent text-bg disabled:opacity-40" data-del-ok disabled>DELETE</button>
+          <button type="button" class="btn btn-danger" data-del-ok disabled>Delete for good</button>
         </div>
       </form>
     </dialog>

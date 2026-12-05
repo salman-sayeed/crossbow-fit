@@ -1,9 +1,11 @@
 ---
+import Icon from "../../components/Icon.astro";
 import { can } from "@crossbow/core/permissions";
 import { env } from "cloudflare:workers";
 import { listOrders, type ListOrdersOptions } from "@crossbow/core/db/admin";
 import { ORDER_STATUSES, PAYMENT_METHODS, PAYMENT_STATUSES, type OrderStatus, type PaymentMethod, type PaymentStatus } from "@crossbow/core/constants";
 import Base from "../../layouts/Base.astro";
+import PageHeader from "../../components/ui/PageHeader.astro";
 import OrdersTable from "../../components/OrdersTable.astro";
 import { requirePagePermission } from "../../lib/auth.ts";
 import { summaryForViewer } from "../../lib/contact.ts";
@@ -51,13 +53,14 @@ const withParams = (changes: Record<string, string | null>) => {
 const filtered = Boolean(method || pay || cancel || q || from || to);
 ---
 <Base title="Orders">
-  <div class="mb-4 flex items-center justify-between gap-2"><h1 class="caps text-base font-bold">Orders</h1>
-    {can(admin, "orders.update") && <a href="/orders/send" class="btn btn-sm">Send packed to courier</a>}</div>
+  <PageHeader title="Orders">
+    {can(admin, "orders.update") && <a slot="actions" href="/orders/send" class="btn"><Icon name="truck" /> Send packed to courier</a>}
+  </PageHeader>
 
-  <nav class="mb-3 flex gap-1 overflow-x-auto border-b border-line" aria-label="Status">
+  <nav class="tabs" aria-label="Status">
     {tabs.map(([v, label]) => (
       <a href={withParams({ status: v || null })} aria-current={tab === v ? "page" : undefined}
-        class:list={["-mb-px border-b-2 px-3 py-2 text-sm whitespace-nowrap", tab === v ? "border-accent font-semibold" : "border-transparent text-muted hover:text-ink"]}>{label}</a>
+        class="tab">{label}</a>
     ))}
   </nav>
 
@@ -75,7 +78,7 @@ const filtered = Boolean(method || pay || cancel || q || from || to);
   </form>
 
   <section class="panel">
-    <OrdersTable orders={orders.map((o) => summaryForViewer(o, admin))} empty={filtered || tab ? "No orders match these filters." : "No orders yet."} />
+    <OrdersTable orders={orders.map((o) => summaryForViewer(o, admin))} empty={filtered || tab ? "No orders match these filters." : "No orders yet."} emptyText={filtered || tab ? undefined : "Share your store link to get the first one."} />
     {(sp.get("cursor") || nextCursor) && (
       <div class="flex justify-between border-t border-line px-3 py-2">
         {sp.get("cursor") ? <a href={withParams({})} class="btn btn-sm">« First page</a> : <span />}

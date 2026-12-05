@@ -5,6 +5,7 @@
 // Remove only detaches; the sysadmin also gets "Delete file" (removes it from R2).
 import { can } from "@crossbow/core/permissions";
 import type { MediaScope } from "@crossbow/core/media";
+import Icon from "./Icon.astro";
 interface Props {
   id: string;
   scope: MediaScope;
@@ -25,15 +26,16 @@ const thumbClass = aspect === "9:5" ? "aspect-[9/5]" : aspect === "free" ? "aspe
 <div data-uploader id={id} data-scope={scope} data-owner={owner ?? ""} data-ratio={ratio} data-multiple={multiple ? "1" : ""}
   data-alt={altText ? "1" : ""} data-can-delete={canDelete ? "1" : ""} data-thumb={thumbClass}>
   <input type="hidden" data-uploader-value value={JSON.stringify(value.map((v) => ({ key: v.key, alt: v.alt ?? "" })))} />
-  <p class="label">{label}{multiple && " · first = main image · drag to reorder"}</p>
+  <p class="label">{label}{multiple && <span class="font-normal text-muted"> · first = main image · drag to reorder</span>}</p>
   {owner === null && scope !== "hero" ? (
-    <p class="rounded-md border border-dashed border-line p-4 text-sm text-muted">Save first, then add images.</p>
+    <p class="flex items-center gap-3 rounded-lg border-2 border-dashed border-line px-4 py-5 text-sm text-muted"><Icon name="image" class="size-5 shrink-0" />Save first, then add images.</p>
   ) : (
     <>
-      <ul data-tiles class:list={["grid gap-2", aspect === "9:5" ? "grid-cols-1 sm:grid-cols-2" : "grid-cols-2 sm:grid-cols-4 xl:grid-cols-6"]}></ul>
-      <label data-drop class="mt-2 flex cursor-pointer flex-col items-center justify-center gap-1 rounded-md border border-dashed border-line bg-canvas p-4 text-center text-sm text-muted hover:border-ink">
-        <span><strong class="text-ink">Choose {multiple ? "images" : "an image"}</strong> or drop {multiple ? "them" : "it"} here</span>
-        <span class="text-xs">JPG, PNG or WebP, up to 5 MB{ratio ? ` · cropped to ${aspect} from the centre` : ""}</span>
+      <ul data-tiles class:list={["grid gap-3", aspect === "9:5" ? "grid-cols-1 sm:grid-cols-2" : "grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 2xl:grid-cols-6"]}></ul>
+      <label data-drop class="uploader-drop">
+        <span class="mb-1 grid size-10 place-items-center rounded-full bg-surface text-muted shadow-soft"><Icon name="upload" class="size-5" /></span>
+        <span><strong class="font-medium text-ink">Choose {multiple ? "images" : "an image"}</strong> or drop {multiple ? "them" : "it"} here</span>
+        <span class="text-xs text-subtle">JPG, PNG or WebP, up to 5 MB{ratio ? ` · cropped to ${aspect} from the centre` : ""}</span>
         <input type="file" accept="image/jpeg,image/png,image/webp" multiple={multiple} class="sr-only" data-file />
       </label>
     </>

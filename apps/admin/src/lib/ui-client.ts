@@ -35,24 +35,67 @@ export function report(r: ApiResult<unknown>, okMessage?: string): boolean {
   return r.ok;
 }
 
-export function confirmDialog(message: string, confirmLabel = "Confirm", danger = true): Promise<boolean> {
-  const dlg = document.getElementById("confirm-dialog") as HTMLDialogElement | null;
-  if (!dlg) return Promise.resolve(window.confirm(message));
+function openDialog(message: string, confirmLabel: string, danger: boolean, field?: PromptField): Promise<string | null> {
+  const dlg = document.getElementById("confirm-dialog") as HTMLDialogElement;
   dlg.querySelector("[data-msg]")!.textContent = message;
   const ok = dlg.querySelector<HTMLButtonElement>("[data-ok]")!;
   ok.textContent = confirmLabel;
   ok.classList.toggle("btn-danger", danger);
   ok.classList.toggle("btn-primary", !danger);
+  const wrap = dlg.querySelector<HTMLElement>("[data-field]")!;
+  const input = dlg.querySelector<HTMLInputElement>("[data-input]")!;
+  wrap.hidden = !field;
+  if (field) {
+    dlg.querySelector("[data-field-label]")!.textContent = field.label;
+    input.type = field.type ?? "text";
+    input.inputMode = field.type === "number" ? "numeric" : "";
+    input.placeholder = field.placeholder ?? "";
+    input.value = field.value ?? "";
+  }
   dlg.returnValue = "";
   dlg.showModal();
-  return new Promise((resolve) => dlg.addEventListener("close", () => resolve(dlg.returnValue === "ok"), { once: true }));
+  if (field) input.select();
+  // Enter in the field confirms (the form's first button is Cancel).
+  const onKey = (e: KeyboardEvent) => { if (e.key === "Enter") { e.preventDefault(); dlg.close("ok"); } };
+  input.addEventListener("keydown", onKey);
+  return new Promise((resolve) =>
+    dlg.addEventListener("close", () => {
+      input.removeEventListener("keydown", onKey);
+      resolve(dlg.returnValue === "ok" ? input.value : null);
+    }, { once: true }),
+  );
 }
+
+export function confirmDialog(message: string, confirmLabel = "Confirm", danger = true): Promise<boolean> {
+  if (!document.getElementById("confirm-dialog")) return Promise.resolve(window.confirm(message));
+  return openDialog(message, confirmLabel, danger).then((v) => v !== null);
+}
+
+export type PromptField = { label: string; value?: string; type?: "text" | "number"; placeholder?: string };
+
+/** Like window.prompt in the confirm dialog: the typed text, or null when cancelled. */
+export function promptDialog(message: string, field: PromptField, confirmLabel = "OK", danger = false): Promise<string | null> {
+  return openDialog(message, confirmLabel, danger, field);
+}
+
+let discarding = false;
 
 /** Warn before leaving while `isDirty()` is true. */
 export function guardUnsaved(isDirty: () => boolean): void {
   window.addEventListener("beforeunload", (e) => {
-    if (isDirty()) e.preventDefault();
+    if (!discarding && isDirty()) e.preventDefault();
   });
+}
+
+/** Save bars: <button data-discard> reloads the page, dropping unsaved changes (after a confirm). */
+export function bindDiscardButtons(): void {
+  document.querySelectorAll<HTMLButtonElement>("[data-discard]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      if (!(await confirmDialog("Discard your unsaved changes?", "Discard"))) return;
+      discarding = true;
+      location.reload();
+    }),
+  );
 }
 
 /** Reload the page and show `message` as a toast once it has loaded. */
@@ -69,13 +112,16 @@ export function showFlash(): void {
   }
 }
 
-/** Copy buttons: <button data-copy="text">. */
+/** Copy buttons: <button data-copy="text">. Shows a tick for a moment (CSS: [data-copied]). */
 export function bindCopyButtons(root: ParentNode = document): void {
   root.querySelectorAll<HTMLElement>("[data-copy]").forEach((b) =>
     b.addEventListener("click", async () => {
       try {
         await navigator.clipboard.writeText(b.dataset.copy ?? "");
-        toast("Copied");
+        b.setAttribute("data-copied", "");
+        const label = b.getAttribute("aria-label");
+        if (label) b.setAttribute("aria-label", "Copied");
+        setTimeout(() => { b.removeAttribute("data-copied"); if (label) b.setAttribute("aria-label", label); }, 1500);
       } catch {
         toast("Couldn't copy", "error");
       }

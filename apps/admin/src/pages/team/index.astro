@@ -1,8 +1,11 @@
 ---
+import Icon from "../../components/Icon.astro";
 import { env } from "cloudflare:workers";
 import { listTeam } from "@crossbow/core/db/admin";
 import { can, canManageAdmin } from "@crossbow/core/permissions";
 import Base from "../../layouts/Base.astro";
+import EmptyState from "../../components/ui/EmptyState.astro";
+import PageHeader from "../../components/ui/PageHeader.astro";
 import { requirePagePermission } from "../../lib/auth.ts";
 import { fmtDate } from "../../lib/orders-ui.ts";
 import { ROLE_CLASS, permissionSummary } from "../../lib/team-ui.ts";
@@ -11,12 +14,11 @@ if (admin instanceof Response) return admin;
 const team = await listTeam(env.DB, admin);
 ---
 <Base title="Team">
-  <div class="mb-4 flex items-center justify-between">
-    <h1 class="caps text-base font-bold">Team</h1>
-    <a href="/team/new" class="btn btn-primary">Add {can(admin, "admins.manage") ? "member" : "mod"}</a>
-  </div>
+  <PageHeader title="Team" subtitle="Who can use the admin, and what they can do.">
+    <a slot="actions" href="/team/new" class="btn btn-primary"><Icon name="plus" /> Add {can(admin, "admins.manage") ? "member" : "mod"}</a>
+  </PageHeader>
   <section class="panel overflow-x-auto">
-    {team.length === 0 ? <p class="px-4 py-10 text-center text-muted">No team members yet.</p> : (
+    {team.length === 0 ? <EmptyState title="No team members yet." text="Add a mod to help with orders or the catalog."><a href="/team/new" class="btn">Add {can(admin, "admins.manage") ? "member" : "mod"}</a></EmptyState> : (
       <table class="tbl">
         <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Permissions</th><th>Status</th><th>Last login</th></tr></thead>
         <tbody>{team.map((m) => (

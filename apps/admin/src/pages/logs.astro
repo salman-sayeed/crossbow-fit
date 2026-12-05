@@ -3,6 +3,8 @@
 import { env } from "cloudflare:workers";
 import { listActivity, listActivityPeople } from "@crossbow/core/db/admin";
 import Base from "../layouts/Base.astro";
+import EmptyState from "../components/ui/EmptyState.astro";
+import PageHeader from "../components/ui/PageHeader.astro";
 import { requirePagePermission } from "../lib/auth.ts";
 import { ACTION_GROUPS, dhakaDayIso, diffLines, targetHref } from "../lib/logs.ts";
 import { fmtDate } from "../lib/orders-ui.ts";
@@ -39,7 +41,7 @@ const who = (r: (typeof page.rows)[number]) =>
   r.adminName ?? (r.adminId === null ? ((r.after as { actor?: string } | null)?.actor === "customer" ? "Customer" : "System") : `#${r.adminId}`);
 ---
 <Base title="Activity log" wide>
-  <h1 class="caps mb-3 text-base font-bold">Activity log</h1>
+  <PageHeader title="Activity log" subtitle="Every change made in the admin, newest first." />
 
   <form method="get" class="panel mb-4 flex flex-wrap items-end gap-2 p-3">
     <div><label class="label" for="l-person">Person</label>
@@ -58,7 +60,7 @@ const who = (r: (typeof page.rows)[number]) =>
   </form>
 
   <section class="panel overflow-x-auto">
-    {page.rows.length === 0 ? <p class="px-4 py-10 text-center text-muted">No activity{filtered && " for these filters"}.</p> : (
+    {page.rows.length === 0 ? <EmptyState title={filtered ? "No activity for these filters." : "No activity yet."} text={filtered ? "Try a wider date range or another person." : undefined} /> : (
       <table class="tbl">
         <thead><tr><th>When</th><th>Who</th><th>Action</th><th>Target</th><th>Changes</th></tr></thead>
         <tbody>{page.rows.map((r) => {

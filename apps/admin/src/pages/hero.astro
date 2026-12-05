@@ -1,6 +1,8 @@
 ---
 // Homepage, in tabs: Hero slides (+ seconds between slides), Side image, Sections
 // (show/hide product sections, "Shop by category" row). Images go to R2 with ImageUploader. Every save is logged.
+import PageHeader from "../components/ui/PageHeader.astro";
+import Icon from "../components/Icon.astro";
 import { env } from "cloudflare:workers";
 import { HERO_INTERVAL, MAX_ACTIVE_HERO_SLIDES } from "@crossbow/core/constants";
 import { type AdminHeroSlide, getSettings, listCategories, listHeroSlides } from "@crossbow/core/db/admin";
@@ -25,12 +27,13 @@ const rows: (typeof blank & { id?: number })[] = [...slides, blank];
 const thumb = (key: string) => (key.startsWith("dev/") ? `/media/${key}` : `/media/${key.replace(/\.webp$/, "-400.webp")}`);
 ---
 <Base title="Homepage">
-  <div class="mb-3 flex items-center justify-between"><h1 class="caps text-base font-bold">Homepage</h1>
-    <a href={storeUrl} target="_blank" rel="noopener" class="btn btn-sm">Preview store ↗</a></div>
-  <div class="mb-4 flex gap-1 overflow-x-auto border-b border-line" role="tablist">
+  <PageHeader title="Homepage" subtitle="Hero slides, the side image and which sections show on the store's home page.">
+    <a slot="actions" href={storeUrl} target="_blank" rel="noopener" class="btn"><Icon name="external" /> Preview store</a>
+  </PageHeader>
+  <div class="tabs" role="tablist">
     {TABS.map(([t, label]) => (
       <button type="button" role="tab" id={`tab-${t}`} aria-controls={`panel-${t}`} aria-selected={t === tab ? "true" : "false"} data-tab={t}
-        class="-mb-px border-b-2 border-transparent px-3 py-2 text-sm whitespace-nowrap text-muted hover:text-ink aria-selected:border-accent aria-selected:font-semibold aria-selected:text-ink">{label}</button>
+        class="tab">{label}{t === "slides" && <span class="tab-count">{slides.length}</span>}</button>
     ))}
   </div>
 
@@ -46,15 +49,15 @@ const thumb = (key: string) => (key.startsWith("dev/") ? `/media/${key}` : `/med
   </p>
 
   <div class="max-w-5xl" data-collapse-group data-slides-group>
-  <div class="mb-2 flex justify-end"><button type="button" class="link text-sm" data-collapse-all>Expand all</button></div>
+  <div class="mb-2 flex justify-end"><button type="button" class="btn btn-ghost btn-sm" data-collapse-all>Expand all</button></div>
   <ol class="space-y-2" data-slides>
     {rows.map((s, i) => (
-      <li class="panel" data-slide data-id={s.id} data-collapse-item>
-        <div class="flex cursor-pointer items-center gap-3 px-3 py-2" data-collapse-head>
+      <li data-slide data-id={s.id} data-collapse-item>
+        <div class="flex cursor-pointer items-center gap-3 px-4 py-2.5" data-collapse-head>
           {s.id ? (
             <span class="flex flex-col">
-              <button type="button" class="btn btn-sm px-1.5 py-0" data-move="-1" aria-label={`Move slide ${i + 1} up`} disabled={i === 0}>↑</button>
-              <button type="button" class="btn btn-sm px-1.5 py-0" data-move="1" aria-label={`Move slide ${i + 1} down`} disabled={i === slides.length - 1}>↓</button>
+              <button type="button" class="btn btn-ghost btn-sm btn-icon h-6" data-move="-1" aria-label={`Move slide ${i + 1} up`} disabled={i === 0}><Icon name="chevron-up" /></button>
+              <button type="button" class="btn btn-ghost btn-sm btn-icon h-6" data-move="1" aria-label={`Move slide ${i + 1} down`} disabled={i === slides.length - 1}><Icon name="chevron-down" /></button>
             </span>
           ) : <span class="w-7 text-center text-lg text-muted" aria-hidden="true">＋</span>}
           {s.desktopImageKey ? <img src={thumb(s.desktopImageKey)} alt="" width="90" height="50" loading="lazy" class="h-[50px] w-[90px] shrink-0 rounded-sm border border-line object-cover" />
@@ -65,7 +68,7 @@ const thumb = (key: string) => (key.startsWith("dev/") ? `/media/${key}` : `/med
           </span>
           <span data-dirty-dot hidden class="size-2 shrink-0 rounded-full bg-accent" title="Unsaved changes"><span class="sr-only">Unsaved changes</span></span>
           <label class="flex items-center gap-1.5 text-xs"><input type="checkbox" name="active" form={`slide-${i}`} checked={s.active} data-active-toggle={s.id ? "" : undefined} /> Active</label>
-          <button type="button" class="btn btn-sm" data-collapse-toggle aria-expanded="false" aria-controls={`slide-body-${i}`}>Edit <span aria-hidden="true">▾</span></button>
+          <button type="button" class="btn btn-sm" data-collapse-toggle aria-expanded="false" aria-controls={`slide-body-${i}`}>Edit <Icon name="chevron-down" class="chev size-4" /></button>
         </div>
         <div id={`slide-body-${i}`} data-collapse-body hidden class="border-t border-line">
         <form id={`slide-${i}`} class="grid gap-3 p-4 sm:grid-cols-2" data-slide-form>
@@ -75,9 +78,9 @@ const thumb = (key: string) => (key.startsWith("dev/") ? `/media/${key}` : `/med
           <div><label class="label">Alt text</label><input name="alt" value={s.alt} required maxlength="200" placeholder="What the image shows" class="input" /></div>
           <div><label class="label">Starts (optional)</label><input type="datetime-local" name="startsAt" data-iso={s.startsAt ?? ""} class="input" /></div>
           <div><label class="label">Ends (optional)</label><input type="datetime-local" name="endsAt" data-iso={s.endsAt ?? ""} class="input" /></div>
-          <div class="sticky bottom-0 -mx-4 -mb-4 flex flex-wrap items-center gap-2 border-t border-line bg-bg px-4 py-3 sm:col-span-2">
-            <button type="submit" class="btn btn-primary" data-desk={`desk-${i}`} data-mob={`mob-${i}`}>{s.id ? "Save" : "Add slide"}</button>
-            {s.id && <button type="button" class="btn btn-danger ml-auto" data-delete>Delete slide</button>}
+          <div class="savebar savebar-inset">
+            <button type="submit" class="btn btn-primary order-last ml-auto" data-desk={`desk-${i}`} data-mob={`mob-${i}`}>{s.id ? "Save" : "Add slide"}</button>
+            {s.id && <button type="button" class="btn btn-danger" data-delete>Delete slide</button>}
           </div>
         </form>
         </div>
@@ -89,9 +92,9 @@ const thumb = (key: string) => (key.startsWith("dev/") ? `/media/${key}` : `/med
   </div>
 
   <div role="tabpanel" id="panel-side" aria-labelledby="tab-side" hidden={tab !== "side"}>
-    <section class="panel max-w-3xl" data-collapse-group>
+    <section class="max-w-3xl" data-collapse-group>
       <div data-collapse-item>
-        <div class="flex cursor-pointer items-center gap-3 px-3 py-2" data-collapse-head>
+        <div class="flex cursor-pointer items-center gap-3 px-4 py-2.5" data-collapse-head>
           {settings.heroSide.imageKey ? <img src={thumb(settings.heroSide.imageKey)} alt="" width="40" height="50" loading="lazy" class="h-[50px] w-10 shrink-0 rounded-sm border border-line object-cover" />
             : <span class="h-[50px] w-10 shrink-0 rounded-sm border border-dashed border-line"></span>}
           <span class="min-w-0 flex-1">
@@ -99,14 +102,14 @@ const thumb = (key: string) => (key.startsWith("dev/") ? `/media/${key}` : `/med
             <span class="block truncate text-xs text-muted">{settings.heroSide.imageKey ? settings.heroSide.link || "No link" : "None: the slides use the full width"}</span>
           </span>
           <span data-dirty-dot hidden class="size-2 shrink-0 rounded-full bg-accent" title="Unsaved changes"><span class="sr-only">Unsaved changes</span></span>
-          <button type="button" class="btn btn-sm" data-collapse-toggle aria-expanded="false" aria-controls="side-body">Edit <span aria-hidden="true">▾</span></button>
+          <button type="button" class="btn btn-sm" data-collapse-toggle aria-expanded="false" aria-controls="side-body">Edit <Icon name="chevron-down" class="chev size-4" /></button>
         </div>
         <div id="side-body" data-collapse-body hidden class="border-t border-line">
       <form class="grid gap-3 p-4 sm:grid-cols-2" data-side-form>
         <div class="sm:col-span-2"><ImageUploader id="side-img" scope="hero" owner={null} aspect="4:5" altText={false} label="Image (desktop only, beside the slides; none = no side image)" value={settings.heroSide.imageKey ? [{ key: settings.heroSide.imageKey }] : []} /></div>
         <div><label class="label" for="side-link">Link</label><input id="side-link" name="link" value={settings.heroSide.link} maxlength="300" placeholder="/accessories" class="input" /></div>
         <div><label class="label" for="side-alt">Alt text</label><input id="side-alt" name="alt" value={settings.heroSide.alt} maxlength="200" class="input" /></div>
-        <div class="sticky bottom-0 -mx-4 -mb-4 border-t border-line bg-bg px-4 py-3 sm:col-span-2"><button type="submit" class="btn btn-primary">Save side image</button></div>
+        <div class="savebar savebar-inset"><button type="submit" class="btn btn-primary ml-auto">Save side image</button></div>
       </form>
         </div>
       </div>

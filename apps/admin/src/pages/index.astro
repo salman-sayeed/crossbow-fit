@@ -16,24 +16,25 @@ const admin = await requirePagePermission(Astro);
 if (admin instanceof Response) return admin;
 
 const canOrders = can(admin, "orders.view");
+const storeUrl = env.STORE_URL ?? "https://crossbowfit.studio";
 const canMessages = can(admin, "messages.view");
 const [[dash, latest], newMessages] = await Promise.all([
   canOrders ? Promise.all([getOrderDashboard(env.DB), listOrders(env.DB, { pageSize: 10 })]) : Promise.resolve([null, null] as const),
   canMessages ? countNewContactMessages(env.DB) : Promise.resolve(0),
 ]);
 
-type Stat = { label: string; value: number | string; href: string; icon: string; alert: boolean; hint: string };
+type Stat = { label: string; value: number | string; href: string; icon: string; color: string; alert: boolean; hint: string };
 const waiting = (n: number, hint: string) => (n > 0 ? hint : "All clear");
 const cards: Stat[] = dash
   ? [
-      { label: "New orders", value: dash.placed, href: "/orders?status=placed", icon: "orders", alert: dash.placed > 0, hint: waiting(dash.placed, "Waiting for a call") },
-      { label: "Payments to verify", value: dash.paymentsToVerify, href: "/orders?pay=pending_verification", icon: "card", alert: dash.paymentsToVerify > 0, hint: waiting(dash.paymentsToVerify, "Check the TrxIDs") },
-      { label: "Cancel requests", value: dash.cancelRequests, href: "/orders?cancel=1", icon: "circle-x", alert: dash.cancelRequests > 0, hint: waiting(dash.cancelRequests, "Customers asked to cancel") },
-      { label: "Ready to ship", value: dash.packed, href: "/orders?status=packed", icon: "package-check", alert: false, hint: dash.packed > 0 ? "Packed, waiting for courier" : "Nothing packed" },
-      { label: "Today's orders", value: dash.today.count, href: `/orders?from=${new Date(Date.now() + 6 * 3_600_000).toISOString().slice(0, 10)}`, icon: "clock", alert: false, hint: `${formatMoney(dash.today.total, "BDT")} total` },
+      { label: "New orders", value: dash.placed, href: "/orders?status=placed", icon: "orders", color: "blue", alert: dash.placed > 0, hint: waiting(dash.placed, "Waiting for a call") },
+      { label: "Payments to verify", value: dash.paymentsToVerify, href: "/orders?pay=pending_verification", icon: "card", color: "amber", alert: dash.paymentsToVerify > 0, hint: waiting(dash.paymentsToVerify, "Check the TrxIDs") },
+      { label: "Cancel requests", value: dash.cancelRequests, href: "/orders?cancel=1", icon: "circle-x", color: "orange", alert: dash.cancelRequests > 0, hint: waiting(dash.cancelRequests, "Customers asked to cancel") },
+      { label: "Ready to ship", value: dash.packed, href: "/orders?status=packed", icon: "package-check", color: "violet", alert: false, hint: dash.packed > 0 ? "Packed, waiting for courier" : "Nothing packed" },
+      { label: "Today's orders", value: dash.today.count, href: `/orders?from=${new Date(Date.now() + 6 * 3_600_000).toISOString().slice(0, 10)}`, icon: "clock", color: "green", alert: false, hint: `${formatMoney(dash.today.total, "BDT")} total` },
     ]
   : [];
-if (canMessages) cards.push({ label: "New messages", value: newMessages, href: "/messages", icon: "message", alert: newMessages > 0, hint: waiting(newMessages, "Unread in the inbox") });
+if (canMessages) cards.push({ label: "New messages", value: newMessages, href: "/messages", icon: "message", color: "indigo", alert: newMessages > 0, hint: waiting(newMessages, "Unread in the inbox") });
 
 // Greeting and date in Dhaka time.
 const now = new Date();
@@ -53,20 +54,20 @@ const subtitle = !canOrders && !canMessages ? today
 
   {!canOrders && !canMessages ? (
     <Card>
-      <EmptyState icon="home" title={`Welcome, ${admin.name}`} text="Use the menu to get started." />
+      <EmptyState title={`Welcome, ${admin.name}`} text="Use the menu to get started." />
     </Card>
   ) : (
     <div class="space-y-6 lg:space-y-8">
       <div class="grid grid-cols-1 gap-4 min-[420px]:grid-cols-2 md:grid-cols-3 2xl:grid-cols-6">
         {cards.map((c) => (
-          <StatCard label={c.label} value={c.value} href={c.href} icon={c.icon} tone={c.alert ? "alert" : "default"} hint={c.hint} />
+          <StatCard label={c.label} value={c.value} href={c.href} icon={c.icon} color={c.color} tone={c.alert ? "alert" : "default"} hint={c.hint} />
         ))}
       </div>
 
       {latest && (
-        <Card title="Latest orders" subtitle="The 10 most recent orders" flush>
+        <Card title="Latest orders" subtitle="The 10 most recent orders" icon="orders" flush>
           <Button slot="actions" variant="ghost" size="sm" href="/orders" iconRight="arrow">View all</Button>
-          <OrdersTable orders={latest.orders.map((o) => summaryForViewer(o, admin))} empty="No orders yet." />
+          <OrdersTable orders={latest.orders.map((o) => summaryForViewer(o, admin))} empty="No orders yet." emptyText="Share your store link to get the first one." emptyAction={{ href: storeUrl, label: "Open the store" }} />
         </Card>
       )}
     </div>

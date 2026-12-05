@@ -1,11 +1,12 @@
 ---
 import Base from "../../layouts/Base.astro";
+import PageHeader from "../../components/ui/PageHeader.astro";
 import SizeChartForm from "../../components/SizeChartForm.astro";
 import { requirePagePermission } from "../../lib/auth.ts";
 const admin = await requirePagePermission(Astro, "products.edit");
 if (admin instanceof Response) return admin;
 ---
 <Base title="New size chart">
-  <div class="mb-4 flex items-center gap-2"><a href="/size-charts" class="text-muted hover:text-ink">Size charts /</a><h1 class="caps text-base font-bold">New</h1></div>
+  <PageHeader title="New size chart" back={{ href: "/size-charts", label: "Size charts" }} />
   <SizeChartForm chart={null} products={[]} />
 </Base>

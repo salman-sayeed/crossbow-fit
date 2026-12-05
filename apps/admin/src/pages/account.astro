@@ -2,11 +2,12 @@
 // My account: every admin changes their own name and password here.
 // Forced here (by the middleware) after a temporary password.
 import Base from "../layouts/Base.astro";
+import PageHeader from "../components/ui/PageHeader.astro";
 import { ROLE_CLASS, permissionSummary } from "../lib/team-ui.ts";
 const me = Astro.locals.admin!;
 ---
 <Base title="My account">
-  <h1 class="caps mb-4 text-base font-bold">My account</h1>
+  <PageHeader title="My account" subtitle="Your name and password." />
   {me.mustChangePassword && (
     <p class="panel mb-4 max-w-xl border-accent p-3 text-sm" role="alert">You're using a temporary password. Choose your own password to continue.</p>
   )}

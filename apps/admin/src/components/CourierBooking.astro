@@ -64,7 +64,7 @@ const money = (n: number | null) => (n === null ? "—" : formatMoney(n, currenc
   )}
 </div>
 
-<dialog id="cb-dialog" class="m-auto w-[min(94vw,34rem)] rounded-md border border-line p-0" aria-labelledby="cb-h">
+<dialog id="cb-dialog" class="modal w-[min(94vw,34rem)]" aria-labelledby="cb-h">
   <form method="dialog" class="grid gap-3 p-5" data-cb-form>
     <h2 id="cb-h" class="font-heading text-sm font-bold uppercase tracking-wide">Send to courier</h2>
     <p class="text-sm text-muted" data-cb-loading>Loading…</p>
@@ -106,7 +106,7 @@ const money = (n: number | null) => (n === null ? "—" : formatMoney(n, currenc
 <script>
   import { formatMoney } from "@crossbow/core/utils/money";
   import { book, grams, preview, readLocation, setupLocation } from "../lib/courier-client.ts";
-  import { api, confirmDialog, reloadWith, report, toast } from "../lib/ui-client.ts";
+  import { api, confirmDialog, promptDialog, reloadWith, report, toast } from "../lib/ui-client.ts";
 
   const box = document.querySelector<HTMLElement>("[data-courier-box]");
   const dlg = document.getElementById("cb-dialog") as HTMLDialogElement | null;
@@ -159,7 +159,7 @@ const money = (n: number | null) => (n === null ? "—" : formatMoney(n, currenc
     q("[data-cb-manual]").addEventListener("click", () => { dlg.close(); document.getElementById("c-name")?.focus(); });
 
     document.querySelector("[data-courier-box] [data-cb-cancel]")?.addEventListener("click", async () => {
-      const reason = window.prompt("Why cancel this booking? (sent to the courier)");
+      const reason = await promptDialog("Cancel this booking at the courier?", { label: "Why cancel this booking? (sent to the courier)" }, "Cancel booking", true);
       if (!reason || reason.trim().length < 3) return;
       if (report(await api(`/api/orders/${orderNo}/courier/cancel`, { reason: reason.trim() }))) reloadWith("Booking cancelled at the courier.");
     });
@@ -169,7 +169,7 @@ const money = (n: number | null) => (n === null ? "—" : formatMoney(n, currenc
       if (report(r)) reloadWith(`Return pickup booked: ${r.ok ? r.consignmentId : ""}`);
     });
     document.querySelector("[data-courier-box] [data-cb-exchange]")?.addEventListener("click", async () => {
-      const a = window.prompt("Exchange: amount the rider collects from the customer.\n0 = our mistake (free for the customer), or the exchange fee they pay.", "0");
+      const a = await promptDialog("Exchange: 0 = our mistake (free for the customer), or the exchange fee they pay.", { label: "Amount the rider collects from the customer (taka)", type: "number", value: "0" }, "Book exchange");
       if (a === null) return;
       const amount = Number(a);
       if (!Number.isInteger(amount) || amount < 0 || amount > 100000) return toast("Enter a whole taka amount.", "error");

@@ -158,6 +158,7 @@
   .tbl td { @apply border-b border-line px-4 py-3.5 align-middle; }
   .tbl tbody tr:last-child td { @apply border-b-0; }
   .tbl tbody tr:hover td { @apply bg-surface-2; }
+  .tbl tbody tr:hover td:first-child { box-shadow: inset 2px 0 0 var(--text); }
   .link { @apply font-medium underline decoration-transparent underline-offset-4 hover:decoration-current; }
 
   /* ---------- Feedback: toasts (ui-client.ts → toast()), skeletons, the confirm dialog ---------- */
@@ -172,6 +173,100 @@
   .modal { @apply m-auto w-[min(92vw,28rem)] rounded-lg border border-line p-0 shadow-raise; }
 }
 
+@layer components {
+  /* ---------- Hover lift: clickable cards (.lift) and table rows (.tbl tbody tr) ---------- */
+  .lift { transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease; }
+  .lift:hover { transform: translateY(-2px); box-shadow: var(--elev-raise); border-color: var(--border-strong); }
+  .lift:active { transform: translateY(0); }
+  /* "Needs action": brand red bar on the left. */
+  .needs-action { box-shadow: inset 3px 0 0 var(--accent), var(--elev-soft); }
+  .needs-action.lift:hover { box-shadow: inset 3px 0 0 var(--accent), var(--elev-raise); }
+
+  /* ---------- Section cards: icon tile + title ---------- */
+  .icon-tile { @apply grid size-9 shrink-0 place-items-center rounded-md; }
+  .tone-neutral { color: var(--text-muted); background: var(--surface-2); }
+  .tone-accent { color: var(--accent); background: var(--accent-soft); }
+  .tone-blue { color: var(--blue); background: var(--blue-soft); }
+  .tone-indigo { color: var(--indigo); background: var(--indigo-soft); }
+  .tone-amber { color: var(--amber); background: var(--amber-soft); }
+  .tone-violet { color: var(--violet); background: var(--violet-soft); }
+  .tone-green { color: var(--green); background: var(--green-soft); }
+  .tone-orange { color: var(--orange); background: var(--orange-soft); }
+  .tone-brown { color: var(--brown); background: var(--brown-soft); }
+  .tone-gray { color: var(--gray); background: var(--gray-soft); }
+
+  /* ---------- Tabs: <div class="tabs"> + .tab (aria-selected or aria-current = active) ---------- */
+  .tabs { @apply -mx-4 mb-6 flex gap-1 overflow-x-auto border-b border-line px-4 md:mx-0 md:px-0; scrollbar-width: none; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tab {
+    @apply relative -mb-px inline-flex h-11 shrink-0 items-center gap-2 border-b-2 border-transparent px-3 text-sm font-medium whitespace-nowrap text-muted hover:text-ink;
+  }
+  .tab[aria-selected="true"], .tab[aria-current="page"] { @apply text-ink; border-bottom-color: var(--accent); }
+  .tab-count { @apply inline-grid h-5 min-w-5 place-items-center rounded-full bg-surface-2 px-1.5 text-xs font-semibold tabular-nums text-muted; }
+  .tab[aria-selected="true"] .tab-count, .tab[aria-current="page"] .tab-count { background: var(--accent); color: #fff; }
+  .tabs-inset { @apply mx-0 mb-0 px-4 md:px-6; }
+
+  /* ---------- Sticky save bar: <div class="savebar"> [dirty note] … [data-discard] [Save] ---------- */
+  .savebar {
+    @apply sticky bottom-4 z-20 mt-6 flex flex-wrap items-center gap-2 rounded-lg border border-line bg-surface px-4 py-3 shadow-raise;
+  }
+  .savebar-dirty { @apply inline-flex items-center gap-2 text-sm font-medium text-ink; }
+  .savebar-dirty::before { content: ""; width: 8px; height: 8px; border-radius: 9999px; background: var(--accent); }
+  .savebar-actions { @apply ml-auto flex items-center gap-2; }
+  /* Discard only while there is something to discard. */
+  .savebar:has(.savebar-dirty[hidden]) [data-discard] { display: none; }
+  .savebar-inset { @apply -mx-4 -mb-4 mt-2 rounded-none rounded-b-lg border-x-0 border-b-0 shadow-none sm:col-span-2; }
+
+  /* ---------- Collapsible rows (lib/collapsible.ts) ---------- */
+  [data-collapse-item] { @apply overflow-hidden rounded-lg border border-line bg-surface; transition: border-color 0.15s, box-shadow 0.15s; }
+  [data-collapse-head] { @apply min-h-16; transition: background-color 0.15s; }
+  [data-collapse-head]:hover { background: var(--surface-2); }
+  [data-collapse-item][data-open] { border-color: var(--border-strong); box-shadow: var(--elev-soft); }
+  [data-collapse-item][data-open] > [data-collapse-head] { background: var(--surface-2); }
+  [data-collapse-toggle] .chev { transition: transform 0.15s; }
+  [data-collapse-toggle][aria-expanded="true"] .chev { transform: rotate(180deg); }
+
+  /* ---------- Image uploader (components/ImageUploader.astro + lib/image-uploader.ts) ---------- */
+  .uploader-drop {
+    @apply mt-3 flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-lg border-2 border-dashed border-line-strong bg-surface-2 px-4 py-7 text-center text-sm text-muted;
+    transition: border-color 0.15s, background-color 0.15s;
+  }
+  .uploader-drop:hover, .uploader-drop[data-over] { border-color: var(--text); background: var(--surface-3); }
+  .uploader-drop:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .uploader-tile { @apply relative rounded-lg border border-line bg-surface p-2 shadow-soft; transition: box-shadow 0.15s, transform 0.15s; }
+  .uploader-tile:hover { box-shadow: var(--elev-raise); }
+  .uploader-tile[draggable="true"] { cursor: grab; }
+  .uploader-tile.is-dragging { opacity: 0.5; }
+  .uploader-tile.is-target { outline: 2px dashed var(--accent); outline-offset: 2px; }
+  .uploader-progress { @apply absolute inset-x-2 bottom-2 h-1 overflow-hidden rounded-full bg-black/25; }
+  .uploader-progress::after { content: ""; position: absolute; inset: 0; width: 40%; border-radius: inherit; background: #fff; animation: indeterminate 1.1s ease-in-out infinite; }
+
+  /* ---------- Copy buttons: tick for a moment after copying (ui-client.ts → bindCopyButtons) ---------- */
+  [data-copy][data-copied] { color: var(--green); border-color: var(--green); }
+  [data-copy][data-copied] > svg { display: none; }
+  [data-copy][data-copied]::before { content: ""; width: 1rem; height: 1rem; background: currentColor; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / contain no-repeat; }
+
+  /* ---------- Empty states and loading ---------- */
+  .empty-art { width: 4.5rem; height: 4.5rem; background: var(--text-subtle); opacity: 0.35; mask: url("/brand/crossbow-mask-180.png") center / contain no-repeat; }
+  .fade-in { animation: fade-in 0.2s ease-out both; }
+  .skeleton[data-done] { animation: fade-out 0.15s ease-out forwards; }
+
+  /* ---------- Order timeline ---------- */
+  .stepper { @apply flex items-start overflow-x-auto pb-1; scrollbar-width: none; }
+  .step { @apply relative flex min-w-[5.5rem] flex-1 flex-col items-center text-center; }
+  .step + .step::before { content: ""; position: absolute; top: 1.125rem; right: 50%; width: 100%; height: 2px; background: var(--border); }
+  .step + .step:not(.is-todo)::before { background: var(--text); }
+  .step + .step.is-problem::before { background: var(--danger-border); }
+  .step-dot { @apply relative z-[1] grid size-9 place-items-center rounded-full border-2 border-line bg-surface text-subtle; }
+  .step.is-done .step-dot { border-color: var(--text); background: var(--text); color: var(--surface); }
+  .step.is-current .step-dot { box-shadow: 0 0 0 4px var(--accent-soft); border-color: var(--accent); background: var(--accent); color: #fff; }
+  .step.is-problem .step-dot { border-color: var(--danger); background: var(--danger-soft); color: var(--danger); }
+}
+
+@keyframes indeterminate { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+@keyframes fade-in { from { opacity: 0; transform: translateY(4px); } }
+@keyframes fade-out { to { opacity: 0; } }
+
 :root {
   /* Lucide "triangle-alert", used as a CSS mask by danger buttons, field errors, alerts and error toasts. */
   --icon-warn: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3'/%3E%3Cpath d='M12 9v4'/%3E%3Cpath d='M12 17h.01'/%3E%3C/svg%3E");
@@ -183,5 +278,5 @@
 
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
-  .btn-primary:hover { transform: none; }
+  .btn-primary:hover, .lift:hover { transform: none; }
 }

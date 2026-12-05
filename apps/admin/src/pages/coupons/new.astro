@@ -1,11 +1,12 @@
 ---
 import Base from "../../layouts/Base.astro";
+import PageHeader from "../../components/ui/PageHeader.astro";
 import CouponForm from "../../components/CouponForm.astro";
 import { requirePagePermission } from "../../lib/auth.ts";
 const admin = await requirePagePermission(Astro, "coupons.manage");
 if (admin instanceof Response) return admin;
 ---
 <Base title="New coupon">
-  <div class="mb-4 flex items-center gap-2"><a href="/coupons" class="text-muted hover:text-ink">Coupons /</a><h1 class="caps text-base font-bold">New</h1></div>
+  <PageHeader title="New coupon" back={{ href: "/coupons", label: "Coupons" }} />
   <CouponForm coupon={null} />
 </Base>

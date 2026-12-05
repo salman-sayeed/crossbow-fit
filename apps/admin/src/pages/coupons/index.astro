@@ -1,9 +1,12 @@
 ---
+import Icon from "../../components/Icon.astro";
 import { env } from "cloudflare:workers";
 import { COUPON_STATUSES, type CouponStatus, couponStatus, listCoupons } from "@crossbow/core/db/admin";
 import { DEFAULT_CURRENCY } from "@crossbow/core/constants";
 import { formatMoney } from "@crossbow/core/utils/money";
 import Base from "../../layouts/Base.astro";
+import EmptyState from "../../components/ui/EmptyState.astro";
+import PageHeader from "../../components/ui/PageHeader.astro";
 import { requirePagePermission } from "../../lib/auth.ts";
 import { COUPON_STATUS_CLASS } from "../../lib/coupons.ts";
 import { fmtDay } from "../../lib/orders-ui.ts";
@@ -16,13 +19,15 @@ const coupons = await listCoupons(env.DB, { status, now });
 const money = (n: number) => formatMoney(n, DEFAULT_CURRENCY);
 ---
 <Base title="Coupons">
-  <div class="mb-4 flex items-center justify-between"><h1 class="caps text-base font-bold">Coupons</h1><a href="/coupons/new" class="btn btn-primary">New coupon</a></div>
+  <PageHeader title="Coupons" subtitle="Discounts on the subtotal, never on delivery.">
+    <a slot="actions" href="/coupons/new" class="btn btn-primary"><Icon name="plus" /> New coupon</a>
+  </PageHeader>
   <nav class="mb-3 flex flex-wrap gap-1" aria-label="Filter by status">
     <a href="/coupons" class:list={["btn btn-sm", !status && "btn-primary"]}>All</a>
     {COUPON_STATUSES.map((st) => <a href={`/coupons?status=${st}`} class:list={["btn btn-sm capitalize", status === st && "btn-primary"]}>{st}</a>)}
   </nav>
   <section class="panel overflow-x-auto">
-    {coupons.length === 0 ? <p class="px-4 py-10 text-center text-muted">{status ? `No ${status} coupons.` : "No coupons yet."}</p> : (
+    {coupons.length === 0 ? <EmptyState title={status ? `No ${status} coupons.` : "No coupons yet."} text={status ? undefined : "Make a code to share with your customers."}>{!status && <a href="/coupons/new" class="btn">New coupon</a>}</EmptyState> : (
       <table class="tbl">
         <thead><tr><th>Code</th><th>Type</th><th class="text-right">Value</th><th class="text-right">Min order</th><th class="text-right">Used / limit</th><th>Valid</th><th>Status</th></tr></thead>
         <tbody>{coupons.map((c) => {
