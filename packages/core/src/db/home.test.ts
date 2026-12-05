@@ -98,7 +98,7 @@ describe("getHomePage", () => {
       .toEqual({ ok: false, error: "category_not_found" });
   });
 
-  it("category image: home image, else first section card image (section order), else newest product", async () => {
+  it("category image: home image, else card image (unisex, men, women, accessories), else newest product", async () => {
     const tees = { name: "TEES", slug: "tees", sortOrder: 0, active: true, id: cat.tees! };
     const homeImage = async () => (await getHomePage(db, { now: NOW })).categories.find((c) => c.slug === "tees")?.image;
     const cards = (section: string, imageKey: string | null) =>
@@ -112,6 +112,16 @@ describe("getHomePage", () => {
     // The landing page keeps its own card image, and falls back to the same chain.
     expect((await getSectionCards(db, "accessories"))[0]?.image?.key).toBe("categories/1/acc.webp");
     expect((await getSectionCards(db, "men"))[0]?.image?.key).toBe("categories/1/unisex.webp");
+    // Unisex comes before men; men before women and accessories.
+    await cards("men", "categories/1/men.webp");
+    await cards("women", "categories/1/women.webp");
+    expect((await homeImage())?.key).toBe("categories/1/unisex.webp");
+    await cards("unisex", null);
+    expect((await homeImage())?.key).toBe("categories/1/men.webp");
+    await cards("men", null);
+    expect((await homeImage())?.key).toBe("categories/1/women.webp");
+    await cards("women", null);
+    await cards("unisex", "categories/1/unisex.webp");
 
     expect((await upsertCategory(db, { ...tees, homeImageKey: "categories/1/home.webp" }, me)).ok).toBe(true);
     expect(await homeImage()).toEqual({ key: "categories/1/home.webp", alt: "TEES" });
@@ -121,7 +131,7 @@ describe("getHomePage", () => {
     await upsertCategory(db, { ...tees, homeImageKey: null }, me);
     expect((await homeImage())?.key).toBe("categories/1/unisex.webp");
 
-    for (const s of ["men", "unisex", "accessories"]) await setSectionCards(db, sectionCardsInput.parse({ section: s, cards: [] }), me);
+    for (const s of ["men", "women", "unisex", "accessories"]) await setSectionCards(db, sectionCardsInput.parse({ section: s, cards: [] }), me);
     expect(await homeImage()).toEqual({ key: "dev/p12.webp", alt: "P12" });
   });
 

@@ -133,7 +133,7 @@ Tokens live in `apps/store/src/styles/global.css` (`@theme`) as CSS variables an
 
 ## Data model (D1 tables)
 - `categories` — name, slug (unique), sort_order, active, show_on_home, home_sort_order (home page row; partial index `categories_home`; `setHomeCategories`, logged `category.home`), home_image_key (nullable; "Homepage image" on the Categories list). Accessories is a category.
-  - **Category image** (one rule, `db/categoryImage.ts → resolveCategoryImage`): home row = home_image_key → first section card image (men, women, unisex, accessories) → newest active product photo; a landing card = its own image → that chain.
+  - **Category image** (one rule, `db/categoryImage.ts → resolveCategoryImage`): home row = home_image_key → section card image in `CARD_IMAGE_ORDER` (unisex, men, women, accessories) → newest active product photo; a landing card = its own image → that chain.
 - `products` — slug (unique), name, description, audience (`men|women|unisex`), category_id, price, compare_at_price, currency, images (JSON `[{key, alt}]`), status (`draft|active|archived`), featured, timestamps. Archive, never hard-delete (except sysadmin).
   - Colours are **separate products**: products sharing `group_key` (nullable, partial index) are colour siblings, shown as swatches from `color_name` + `color_hex` (#RRGGBB). Also `fabric_care` (text).
   - Product page: `getProductPage(db, slug)` (product + variants + size chart + siblings, 4 statements in one batch) and `getRelatedProducts(db, {productId, categoryId, audience, limit})` (same category, then same audience; in stock first; no self/siblings).
