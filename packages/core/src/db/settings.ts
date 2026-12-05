@@ -39,8 +39,9 @@ export async function getPublicSettings(db: Database): Promise<PublicSettings> {
  */
 export async function updateSettings(db: Database, patch: SettingsPatch, actor: Actor, action = "settings.update"): Promise<Settings> {
   const current = await getSettings(db);
-  const next = settingsSchema.parse({ ...current, ...patch });
-  const keys = Object.keys(patch) as (keyof Settings)[];
+  // Only the fields in the patch change; anything left out keeps its saved value.
+  const next = settingsSchema.parse(mergePatch(current, patch));
+  const keys = Object.keys(patch).filter((k) => patch[k as keyof SettingsPatch] !== undefined) as (keyof Settings)[];
   const pick = (s: Settings) => Object.fromEntries(keys.map((k) => [k, s[k]]));
   const before = pick(current);
   const at = nowIso();
@@ -53,6 +54,16 @@ export async function updateSettings(db: Database, patch: SettingsPatch, actor: 
     logStatement(db, actor, { action, target: "settings", before, after: pick(next) }, at),
   ]);
   return next;
+}
+
+const isPlainObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** Deep merge: nested objects field by field, arrays and values replaced, undefined ignored. */
+export function mergePatch<T>(current: T, patch: unknown): T {
+  if (!isPlainObject(current) || !isPlainObject(patch)) return (patch === undefined ? current : patch) as T;
+  const out: Record<string, unknown> = { ...current };
+  for (const [k, v] of Object.entries(patch)) if (v !== undefined) out[k] = mergePatch(current[k], v);
+  return out as T;
 }
 
 export interface SettingsChange {

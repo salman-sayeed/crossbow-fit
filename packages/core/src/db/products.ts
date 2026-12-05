@@ -113,7 +113,8 @@ export async function listActiveProducts(db: Database, opts: ListProductsOptions
   const where = ["p.status = 'active'", "c.active = 1"];
   const params: (string | number)[] = [];
 
-  const audiences = opts.audience === undefined ? [] : Array.isArray(opts.audience) ? opts.audience : [opts.audience];
+  // One audience follows the store rule (men/women include unisex); a list is taken as given.
+  const audiences = opts.audience === undefined ? [] : Array.isArray(opts.audience) ? opts.audience : audiencesFor(opts.audience);
   if (audiences.length) {
     where.push(`p.audience IN (${placeholders(audiences.length)})`);
     params.push(...audiences);

@@ -102,16 +102,33 @@ export const settingsSchema = z.object({
 });
 export type Settings = z.infer<typeof settingsSchema>;
 
-/** Admin edit: any subset of top-level fields. */
-export const settingsPatch = settingsSchema.partial();
-export type SettingsPatch = z.infer<typeof settingsPatch>;
+/** Any subset of the fields, nested objects included (arrays are replaced whole). */
+export type SettingsPatch = DeepPartial<Settings>;
+type DeepPartial<T> = {
+  [K in keyof T]?: T[K] extends readonly unknown[] ? T[K] : T[K] extends object ? DeepPartial<T[K]> : T[K];
+};
+
+/**
+ * A patch schema: every field optional and WITHOUT its default, nested objects too.
+ * Zod 4 fills `.default()` values even inside `.partial()`, so a plain partial
+ * turned `{ heroInterval: 7 }` into one that also reset heroSide (the side image)
+ * and homeSections. A field left out must stay left out: `updateSettings` then
+ * keeps the saved value and validates the merged document with the full schema.
+ */
+function patchOf(field: z.ZodType): z.ZodType {
+  const inner = field instanceof z.ZodDefault ? (field.unwrap() as z.ZodType) : field;
+  if (!(inner instanceof z.ZodObject)) return inner;
+  return z.object(Object.fromEntries(Object.entries(inner.shape).map(([k, f]) => [k, patchOf(f as z.ZodType).optional()])));
+}
+
+/** Admin edit: any subset of fields. */
+export const settingsPatch = patchOf(settingsSchema) as z.ZodType<SettingsPatch>;
 
 /** Admin → Homepage page: the home page settings it edits, any of them (each tab saves its own). */
-export const heroSettingsInput = settingsSchema
-  .pick({ heroInterval: true, heroSide: true, homeSections: true })
-  .partial()
-  .refine((v) => Object.keys(v).length > 0, "Nothing to save");
-export type HeroSettingsInput = z.infer<typeof heroSettingsInput>;
+export type HeroSettingsInput = Pick<SettingsPatch, "heroInterval" | "heroSide" | "homeSections">;
+export const heroSettingsInput = (
+  patchOf(settingsSchema.pick({ heroInterval: true, heroSide: true, homeSections: true })) as z.ZodType<HeroSettingsInput>
+).refine((v) => Object.keys(v).length > 0, "Nothing to save");
 
 /**
  * Admin → Settings page tabs: which fields each saves, and who may save it.
