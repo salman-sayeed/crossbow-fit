@@ -1,12 +1,19 @@
 ---
-// Page title row: title + optional subtitle on the left, `actions` slot on the right (wraps under on phones).
-interface Props { title: string; subtitle?: string }
-const { title, subtitle } = Astro.props;
+// Page title row: optional back link, title (+ `meta` slot for pills beside it), subtitle;
+// `actions` slot on the right (wraps under on phones). Every admin page starts with this.
+import Icon from "../Icon.astro";
+interface Props { title: string; subtitle?: string; back?: { href: string; label: string } }
+const { title, subtitle, back } = Astro.props;
 ---
 <div class="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between lg:mb-8">
   <div class="min-w-0">
-    <h1 class="page-title">{title}</h1>
-    {subtitle && <p class="mt-1.5 text-[0.9375rem] text-muted">{subtitle}</p>}
+    {back && <a href={back.href} class="mb-2 inline-flex items-center gap-1 text-sm text-muted hover:text-ink"><Icon name="chevron-left" />{back.label}</a>}
+    <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+      <h1 class="page-title min-w-0 break-words">{title}</h1>
+      <slot name="meta" />
+    </div>
+    {subtitle && <p class="mt-1.5 max-w-3xl text-[0.9375rem] text-muted">{subtitle}</p>}
+    <slot name="below" />
   </div>
   {Astro.slots.has("actions") && <div class="flex shrink-0 flex-wrap items-center gap-2"><slot name="actions" /></div>}
 </div>

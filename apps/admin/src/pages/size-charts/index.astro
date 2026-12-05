@@ -1,7 +1,10 @@
 ---
+import Icon from "../../components/Icon.astro";
 import { env } from "cloudflare:workers";
 import { listSizeCharts } from "@crossbow/core/db/admin";
 import Base from "../../layouts/Base.astro";
+import EmptyState from "../../components/ui/EmptyState.astro";
+import PageHeader from "../../components/ui/PageHeader.astro";
 import { requirePagePermission } from "../../lib/auth.ts";
 import { fmtDay } from "../../lib/orders-ui.ts";
 const admin = await requirePagePermission(Astro, "products.edit");
@@ -9,9 +12,11 @@ if (admin instanceof Response) return admin;
 const charts = await listSizeCharts(env.DB);
 ---
 <Base title="Size charts">
-  <div class="mb-4 flex items-center justify-between"><h1 class="caps text-base font-bold">Size charts</h1><a href="/size-charts/new" class="btn btn-primary">New size chart</a></div>
+  <PageHeader title="Size charts" subtitle="One chart can be attached to many products.">
+    <a slot="actions" href="/size-charts/new" class="btn btn-primary"><Icon name="plus" /> New size chart</a>
+  </PageHeader>
   <section class="panel">
-    {charts.length === 0 ? <p class="px-4 py-10 text-center text-muted">No size charts yet.</p> : (
+    {charts.length === 0 ? <EmptyState title="No size charts yet." text="Add one so customers can pick the right size."><a href="/size-charts/new" class="btn">New size chart</a></EmptyState> : (
       <table class="tbl">
         <thead><tr><th>Name</th><th class="text-right">Products</th><th>Updated</th></tr></thead>
         <tbody>{charts.map((c) => (

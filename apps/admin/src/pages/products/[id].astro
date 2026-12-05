@@ -1,8 +1,11 @@
 ---
+import Icon from "../../components/Icon.astro";
 import { env } from "cloudflare:workers";
 import { getAdminProduct, listCategories, listColorGroups, listSizeCharts, productHasOrders } from "@crossbow/core/db/admin";
 import { can } from "@crossbow/core/permissions";
 import Base from "../../layouts/Base.astro";
+import EmptyState from "../../components/ui/EmptyState.astro";
+import PageHeader from "../../components/ui/PageHeader.astro";
 import ProductForm from "../../components/ProductForm.astro";
 import { requirePagePermission } from "../../lib/auth.ts";
 import { PRODUCT_STATUS_CLASS } from "../../lib/products.ts";
@@ -24,26 +27,24 @@ const storeUrl = env.STORE_URL ?? "https://crossbowfit.studio";
 ---
 <Base title={product?.name ?? "Product not found"}>
   {!product ? (
-    <div class="panel p-6"><h1 class="mb-2 font-semibold">Product not found</h1><a href="/products" class="link">Back to products</a></div>
+    <div class="card"><EmptyState title="Product not found"><a href="/products" class="btn">Back to products</a></EmptyState></div>
   ) : (
     <>
-      <div class="mb-4 flex flex-wrap items-center gap-2">
-        <a href="/products" class="text-muted hover:text-ink">Products /</a>
-        <h1 class="caps truncate text-base font-bold">{product.name}</h1>
-        <span class:list={["pill", PRODUCT_STATUS_CLASS[product.status]]}>{product.status}</span>
-        <div class="ml-auto flex gap-2">
-          {product.status === "active" && <a href={`${storeUrl}/product/${product.slug}`} target="_blank" rel="noopener" class="btn btn-sm">View in store</a>}
-          {can(admin, "products.edit") && <button type="button" id="duplicate" data-id={product.id} class="btn btn-sm">Duplicate (new colour)</button>}
+      <PageHeader title={product.name} back={{ href: "/products", label: "Products" }}>
+        <span slot="meta" class:list={["pill", PRODUCT_STATUS_CLASS[product.status]]}>{product.status}</span>
+        <Fragment slot="actions">
+          {product.status === "active" && <a href={`${storeUrl}/product/${product.slug}`} target="_blank" rel="noopener" class="btn"><Icon name="external" /> View in store</a>}
+          {can(admin, "products.edit") && <button type="button" id="duplicate" data-id={product.id} class="btn"><Icon name="copy" /> Duplicate (new colour)</button>}
           {canDelete && (
-            <button type="button" id="delete-product" class="btn btn-sm btn-danger" disabled={hasOrders}
+            <button type="button" id="delete-product" class="btn btn-danger" disabled={hasOrders}
               title={hasOrders ? "In orders: archive it instead" : undefined}>Delete</button>
           )}
-        </div>
-      </div>
+        </Fragment>
+      </PageHeader>
       {canDelete && !hasOrders && (
-        <dialog id="product-delete" class="m-auto w-[min(92vw,28rem)] rounded-md border border-line p-0" aria-labelledby="product-delete-h">
-          <form method="dialog" class="grid gap-3 p-4">
-            <h2 id="product-delete-h" class="caps text-sm font-bold">Delete {product.name}?</h2>
+        <dialog id="product-delete" class="modal" aria-labelledby="product-delete-h">
+          <form method="dialog" class="grid gap-4 p-6">
+            <h2 id="product-delete-h" class="section-title">Delete {product.name}?</h2>
             <p class="text-sm">This removes the product, its {product.variants.length} variant{product.variants.length === 1 ? "" : "s"} and all its images for good. It can't be undone. To only hide it from the store, archive it instead.</p>
             <div>
               <label class="label" for="product-delete-confirm">Type <strong>{product.name}</strong> to confirm</label>
@@ -51,7 +52,7 @@ const storeUrl = env.STORE_URL ?? "https://crossbowfit.studio";
             </div>
             <div class="flex justify-end gap-2">
               <button value="cancel" class="btn" formnovalidate>Cancel</button>
-              <button type="button" class="btn border-accent bg-accent text-bg disabled:opacity-40" id="product-delete-ok" data-id={product.id} disabled>DELETE</button>
+              <button type="button" class="btn btn-danger" id="product-delete-ok" data-id={product.id} disabled>Delete for good</button>
             </div>
           </form>
         </dialog>

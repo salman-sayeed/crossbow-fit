@@ -51,13 +51,17 @@ crumbs.push({ label: title ?? item?.label ?? "Admin" });
     <div class="shell-main flex min-h-screen min-w-0 flex-col">
       <Topbar crumbs={crumbs} admin={admin ? { name: admin.name, role: admin.role } : null} canSearch={can(admin, "orders.view")} />
       <main class:list={["mx-auto w-full min-w-0 flex-1 px-4 pt-6 pb-24 md:px-6 lg:px-8 lg:pt-8", !wide && "max-w-[100rem]"]}>
-        <slot />
+        <div class="fade-in"><slot /></div>
       </main>
     </div>
     <div id="toasts" class="fixed right-4 bottom-4 z-[60] flex flex-col items-end gap-2" aria-live="polite"></div>
     <dialog id="confirm-dialog" class="modal">
       <form method="dialog" class="p-6">
         <p data-msg class="mb-6 text-[0.9375rem] leading-relaxed"></p>
+        <div data-field hidden class="-mt-2 mb-6">
+          <label class="label" for="confirm-input" data-field-label></label>
+          <input id="confirm-input" class="input" data-input autocomplete="off" />
+        </div>
         <div class="flex justify-end gap-2">
           <button value="cancel" class="btn">Cancel</button>
           <button value="ok" data-ok class="btn btn-danger">Confirm</button>
@@ -68,9 +72,10 @@ crumbs.push({ label: title ?? item?.label ?? "Admin" });
       .shell-main { padding-left: var(--shell-w); transition: padding-left 0.2s ease; }
     </style>
     <script>
-      import { bindCopyButtons, showFlash } from "../lib/ui-client.ts";
+      import { bindCopyButtons, bindDiscardButtons, showFlash } from "../lib/ui-client.ts";
       showFlash();
       bindCopyButtons();
+      bindDiscardButtons();
     </script>
   </body>
 </html>

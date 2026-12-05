@@ -2,6 +2,7 @@
 // Product create/edit form, split into tabs. products.edit sees every tab; a stock.edit-only
 // user sees just "Variants & stock" (sizes read-only) and saves through /stock.
 // Stock of existing variants is always saved through /api/products/:id/stock (guarded by the value seen).
+import Icon from "./Icon.astro";
 import { AUDIENCES, PRODUCT_STATUSES } from "@crossbow/core/constants";
 import type { AdminProduct, Category, SizeChartSummary } from "@crossbow/core/db/admin";
 import { can } from "@crossbow/core/permissions";
@@ -29,10 +30,10 @@ const state = p
   : { id: null, featured: false, currency: "BDT", status: "draft" };
 ---
 <form id="product-form" novalidate data-can-edit={canEdit ? "1" : ""} data-can-stock={canStock ? "1" : ""} data-state={JSON.stringify(state)}>
-  <div class="mb-3 flex gap-1 overflow-x-auto border-b border-line" role="tablist">
+  <div class="tabs" role="tablist">
     {tabs.map(([t, label]) => (
       <button type="button" role="tab" id={`tab-${t}`} aria-controls={`panel-${t}`} aria-selected={t === active ? "true" : "false"} data-tab={t}
-        class="-mb-px border-b-2 border-transparent px-3 py-2 text-sm whitespace-nowrap text-muted hover:text-ink aria-selected:border-accent aria-selected:font-semibold aria-selected:text-ink">{label}</button>
+        class="tab">{label}{t === "images" && p && p.images.length > 0 && <span class="tab-count">{p.images.length}</span>}{t === "variants" && p && <span class="tab-count">{p.variants.length}</span>}</button>
     ))}
   </div>
 
@@ -75,7 +76,7 @@ const state = p
               <td><input name="sku" value={v.sku} maxlength="40" class="input w-52 uppercase" readonly={!canEdit} aria-label="SKU" data-auto={v.sku ? "" : "1"} /></td>
               <td class="text-right"><input name="stock" type="number" min="0" max="100000" step="1" value={v.stock} class="input w-24 text-right" readonly={!canEdit && !canStock} aria-label="Stock" /></td>
               <td><button type="button" class="btn btn-sm" data-plus10 disabled={!canEdit && !canStock}>+10</button></td>
-              {canEdit && <td><button type="button" class="btn btn-sm" data-remove-variant aria-label="Remove size">✕</button></td>}
+              {canEdit && <td><button type="button" class="btn btn-ghost btn-sm btn-icon" data-remove-variant aria-label="Remove size"><Icon name="x" /></button></td>}
             </tr>
           ))}
         </tbody>
@@ -119,9 +120,9 @@ const state = p
     </>
   )}
 
-  <div class="sticky bottom-0 z-10 -mx-3 mt-4 flex items-center gap-2 border-t border-line bg-bg px-3 py-2.5 md:-mx-6 md:px-6 2xl:-mx-8 2xl:px-8">
-    <span id="dirty-note" class="text-sm text-muted" hidden>Unsaved changes</span>
-    <button type="submit" class="btn btn-primary ml-auto" id="save-btn">{p ? (canEdit ? "Save product" : "Save stock") : "Create product"}</button>
+  <div class="savebar">
+    <span id="dirty-note" class="savebar-dirty" hidden>Unsaved changes</span>
+    <span class="savebar-actions"><button type="button" class="btn btn-ghost" data-discard>Discard</button><button type="submit" class="btn btn-primary" id="save-btn">{p ? (canEdit ? "Save product" : "Save stock") : "Create product"}</button></span>
   </div>
 </form>
 

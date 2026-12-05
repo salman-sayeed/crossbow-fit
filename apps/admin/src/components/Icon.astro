@@ -5,7 +5,8 @@ import {
   ArrowRight, ChartColumn, ChevronDown, ChevronLeft, ChevronRight, CircleUser, Clock, ContactRound, Copy, CreditCard,
   Download, ExternalLink, House, Image, Inbox, LayoutGrid, LogOut, Menu, MessageSquare, Moon, Package, PackageCheck,
   PanelLeftClose, PanelLeftOpen, Phone, Plug, Plus, Printer, Ruler, ScrollText, Search, Settings, ShoppingBag, Sun,
-  Tag, Ticket, Truck, Users, X, CircleX,
+  Tag, Ticket, Truck, Users, X, CircleX, ArrowUp, ArrowDown, Check, CircleCheck, House as HouseIcon, PhoneOff, Undo2,
+  ClipboardCheck, Wallet, UserRound, MapPin, Store, ShieldAlert, Upload, ChevronUp,
 } from "lucide";
 
 type Node = [string, Record<string, string | number>][];
@@ -16,7 +17,9 @@ const I: Record<string, Node> = {
   moon: Moon, "chevron-down": ChevronDown, "chevron-left": ChevronLeft, "chevron-right": ChevronRight,
   "panel-close": PanelLeftClose, "panel-open": PanelLeftOpen, logout: LogOut, external: ExternalLink, card: CreditCard,
   package: Package, "package-check": PackageCheck, truck: Truck, message: MessageSquare, arrow: ArrowRight, plus: Plus,
-  clock: Clock, x: X, "circle-x": CircleX,
+  clock: Clock, x: X, "circle-x": CircleX, "arrow-up": ArrowUp, "arrow-down": ArrowDown, check: Check,
+  "circle-check": CircleCheck, delivered: HouseIcon, "phone-off": PhoneOff, undo: Undo2, "clipboard-check": ClipboardCheck,
+  wallet: Wallet, "user-round": UserRound, pin: MapPin, store: Store, "shield-alert": ShieldAlert, upload: Upload, "chevron-up": ChevronUp,
 } as Record<string, Node>;
 
 interface Props { name: string; class?: string; stroke?: number }

@@ -1,4 +1,5 @@
 ---
+import Icon from "../../components/Icon.astro";
 import { env } from "cloudflare:workers";
 import { AUDIENCES, PRODUCT_STATUSES } from "@crossbow/core/constants";
 import { listAdminProducts, listCategories } from "@crossbow/core/db/admin";
@@ -6,6 +7,8 @@ import { can } from "@crossbow/core/permissions";
 import { adminProductQuery } from "@crossbow/core/schema";
 import { formatMoney } from "@crossbow/core/utils/money";
 import Base from "../../layouts/Base.astro";
+import EmptyState from "../../components/ui/EmptyState.astro";
+import PageHeader from "../../components/ui/PageHeader.astro";
 import { requirePagePermission } from "../../lib/auth.ts";
 import { AUDIENCE_LABEL, PRODUCT_STATUS_CLASS } from "../../lib/products.ts";
 import { thumbUrl } from "../../lib/image-uploader.ts";
@@ -26,10 +29,9 @@ const withParams = (changes: Record<string, string | null>) => {
 const filtered = Boolean(q.q || q.audience || q.categoryId || q.status || q.stock);
 ---
 <Base title="Products">
-  <div class="mb-4 flex items-center justify-between gap-2">
-    <h1 class="caps text-base font-bold">Products</h1>
-    {canEdit && <a href="/products/new" class="btn btn-primary">New product</a>}
-  </div>
+  <PageHeader title="Products">
+    {canEdit && <a slot="actions" href="/products/new" class="btn btn-primary"><Icon name="plus" /> New product</a>}
+  </PageHeader>
 
   <form method="get" class="panel mb-3 grid grid-cols-2 gap-2 p-3 md:grid-cols-3 xl:grid-cols-7 xl:items-end">
     <div class="col-span-2"><label class="label" for="q">Search</label><input id="q" name="q" value={q.q} class="input" placeholder="Name or SKU" /></div>
@@ -46,7 +48,7 @@ const filtered = Boolean(q.q || q.audience || q.categoryId || q.status || q.stoc
 
   <section class="panel">
     {products.length === 0 ? (
-      <p class="px-4 py-10 text-center text-muted">{filtered ? "No products match these filters." : "No products yet."}</p>
+      <EmptyState title={filtered ? "No products match these filters." : "No products yet."} text={filtered ? "Try fewer filters." : "Add your first product to start selling."}>{!filtered && canEdit && <a href="/products/new" class="btn">New product</a>}</EmptyState>
     ) : (
       <div class="overflow-x-auto">
         <table class="tbl">

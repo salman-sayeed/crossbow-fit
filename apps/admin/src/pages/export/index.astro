@@ -2,6 +2,7 @@
 // CSV export (sysadmin, data.export). Files stream from /export/*.csv; every export is logged.
 import { dhakaToday } from "@crossbow/core/db/admin";
 import Base from "../../layouts/Base.astro";
+import PageHeader from "../../components/ui/PageHeader.astro";
 import { requirePagePermission } from "../../lib/auth.ts";
 const admin = await requirePagePermission(Astro, "data.export");
 if (admin instanceof Response) return admin;
@@ -9,7 +10,7 @@ const today = dhakaToday();
 const monthStart = `${today.slice(0, 8)}01`;
 ---
 <Base title="Export">
-  <h1 class="caps mb-3 text-base font-bold">Export</h1>
+  <PageHeader title="Export" subtitle="Download orders or products as CSV (opens in Excel or Google Sheets)." />
   <div class="grid max-w-4xl gap-4 md:grid-cols-2">
     <form method="post" action="/export/orders.csv" class="panel flex flex-col gap-3 p-4">
       <h2 class="font-semibold">Orders</h2>

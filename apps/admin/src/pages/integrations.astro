@@ -4,6 +4,7 @@ import { env } from "cloudflare:workers";
 import { BREAKER_FAILURES } from "@crossbow/core/constants";
 import { breakerState, defaultIntegrationRow, listIntegrationRows } from "@crossbow/core/db/admin";
 import Base from "../layouts/Base.astro";
+import PageHeader from "../components/ui/PageHeader.astro";
 import { requirePagePermission } from "../lib/auth.ts";
 import { PROVIDER_LABEL, configuredProviders, courierContext, providerMode } from "../lib/couriers.ts";
 import { fmtDate } from "../lib/orders-ui.ts";
@@ -26,8 +27,7 @@ const USES: Record<string, string> = {
 const defaultProvider = items.find((i) => i.row.isDefault)?.row.provider ?? "";
 ---
 <Base title="Integrations">
-  <h1 class="caps mb-1 text-base font-bold">Integrations</h1>
-  <p class="mb-4 max-w-3xl text-sm text-muted">Courier APIs are optional helpers. If one fails or is switched off, everything still works by hand. After {BREAKER_FAILURES} failures in a row a courier is paused for 15 minutes.</p>
+  <PageHeader title="Integrations" subtitle={`Courier APIs are optional helpers. If one fails or is switched off, everything still works by hand. After ${BREAKER_FAILURES} failures in a row a courier is paused for 15 minutes.`} />
   {items.length === 0 ? (
     <p class="panel max-w-3xl p-6 text-sm text-muted">No courier has API keys set. Add them as Worker secrets (for example <code>STEADFAST_API_KEY</code> and <code>STEADFAST_SECRET_KEY</code>) and reload.</p>
   ) : (
@@ -83,7 +83,7 @@ const defaultProvider = items.find((i) => i.row.isDefault)?.row.provider ?? "";
   )}
 </Base>
 
-<dialog id="stores-dlg" class="m-auto w-[min(94vw,30rem)] rounded-md border border-line p-0" aria-labelledby="stores-h">
+<dialog id="stores-dlg" class="modal w-[min(94vw,30rem)]" aria-labelledby="stores-h">
   <form method="dialog" class="grid gap-3 p-5">
     <h2 id="stores-h" class="font-heading text-sm font-bold uppercase tracking-wide">Pickup store</h2>
     <p class="text-sm text-muted" data-stores-msg>Loading…</p>

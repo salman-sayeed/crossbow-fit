@@ -8,6 +8,7 @@ import { can } from "@crossbow/core/permissions";
 import { formatMoney } from "@crossbow/core/utils/money";
 import { maskPhone } from "@crossbow/core/utils/phone";
 import Base from "../../layouts/Base.astro";
+import PageHeader from "../../components/ui/PageHeader.astro";
 import { requirePagePermission } from "../../lib/auth.ts";
 import { courierContext, providerModes } from "../../lib/couriers.ts";
 const admin = await requirePagePermission(Astro, "orders.update");
@@ -23,8 +24,7 @@ const modes = providerModes(cctx);
 const showPhone = can(admin, "orders.view_contact");
 ---
 <Base title="Send to courier">
-  <h1 class="caps mb-1 text-base font-bold">Send packed orders to courier</h1>
-  <p class="mb-4 text-sm text-muted">Tick orders, press Preview to check each delivery area, then Confirm. Failed ones stay here to retry or book by hand.</p>
+  <PageHeader title="Send packed orders to courier" back={{ href: "/orders", label: "Orders" }} subtitle="Tick orders, press Preview to check each delivery area, then Confirm. Failed ones stay here to retry or book by hand." />
   {usable.length === 0 ? (
     <p class="panel max-w-3xl p-6 text-sm text-muted">No courier is ready for booking. Check the Integrations page (keys, pickup store, switched on).</p>
   ) : orders.length === 0 ? (

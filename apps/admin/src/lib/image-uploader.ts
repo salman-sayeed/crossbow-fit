@@ -3,6 +3,15 @@ import { MAX_SOURCE_BYTES, MEDIA_WIDTHS } from "@crossbow/core/media";
 import { api, confirmDialog, toast } from "./ui-client.ts";
 
 type Item = { key: string; alt: string };
+// Lucide icons (inline: this file runs in the browser).
+const ICON = {
+  grip: '<svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="12" r="1"/><circle cx="9" cy="5" r="1"/><circle cx="9" cy="19" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="5" r="1"/><circle cx="15" cy="19" r="1"/></svg>',
+  x: '<svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>',
+  left: '<svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>',
+  right: '<svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>',
+  trash: '<svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>',
+};
+
 const TYPES = ["image/jpeg", "image/png", "image/webp"];
 
 /** Centre-crop to `ratio` (w/h, 0 = keep) and encode WebP at every width. */
@@ -56,16 +65,20 @@ function init(root: HTMLElement) {
     tiles!.replaceChildren();
     items.forEach((it, i) => {
       const li = document.createElement("li");
-      li.className = "rounded-md border border-line bg-bg p-1.5";
+      li.className = "uploader-tile";
       li.draggable = multiple;
+      const uploading = it.key.startsWith("blob:");
       li.innerHTML = `
-        <div class="relative ${root.dataset.thumb} overflow-hidden rounded-sm bg-canvas"><img alt="" class="size-full object-cover" loading="lazy">
-          ${multiple && i === 0 ? '<span class="pill absolute top-1 left-1 border-ink bg-bg">Main</span>' : ""}</div>
-        ${withAlt ? '<input class="input mt-1.5 h-7 text-xs" placeholder="Alt text" maxlength="200" data-alt-input>' : ""}
-        <div class="mt-1.5 flex gap-1">
-          ${multiple ? '<button type="button" class="btn btn-sm" data-left aria-label="Move left">←</button><button type="button" class="btn btn-sm" data-right aria-label="Move right">→</button>' : ""}
-          <button type="button" class="btn btn-sm ml-auto" data-remove>Remove</button>
-          ${canDelete && it.key.includes("/") && !it.key.startsWith("dev/") ? '<button type="button" class="btn btn-sm btn-danger" data-delete title="Delete the file from storage">Delete</button>' : ""}
+        <div class="relative ${root.dataset.thumb} overflow-hidden rounded-md bg-surface-2"><img alt="" class="size-full object-cover" loading="lazy">
+          ${multiple && i === 0 ? '<span class="pill absolute top-2 left-2 bg-surface text-ink shadow-soft">Main</span>' : ""}
+          ${multiple ? `<span class="absolute top-2 right-2 grid size-7 place-items-center rounded-md bg-surface/90 text-muted shadow-soft" title="Drag to reorder">${ICON.grip}</span>` : ""}
+          ${uploading ? '<span class="uploader-progress" role="progressbar" aria-label="Uploading"></span>' : ""}
+        </div>
+        ${withAlt ? '<input class="input mt-2 h-9 text-sm" placeholder="Alt text (what the photo shows)" maxlength="200" data-alt-input>' : ""}
+        <div class="mt-2 flex items-center gap-1">
+          ${multiple ? `<button type="button" class="btn btn-ghost btn-sm btn-icon" data-left aria-label="Move left">${ICON.left}</button><button type="button" class="btn btn-ghost btn-sm btn-icon" data-right aria-label="Move right">${ICON.right}</button>` : ""}
+          ${canDelete && it.key.includes("/") && !it.key.startsWith("dev/") ? `<button type="button" class="btn btn-ghost btn-sm btn-icon ml-auto text-danger" data-delete title="Delete the file from storage" aria-label="Delete the file from storage">${ICON.trash}</button>` : ""}
+          <button type="button" class="btn btn-ghost btn-sm btn-icon ${canDelete && it.key.includes("/") && !it.key.startsWith("dev/") ? "" : "ml-auto"}" data-remove title="Remove from this item" aria-label="Remove image">${ICON.x}</button>
         </div>`;
       const img = li.querySelector("img")!;
       img.src = it.key.startsWith("blob:") ? it.key : thumbUrl(it.key);
@@ -89,10 +102,11 @@ function init(root: HTMLElement) {
         commit();
         toast("File deleted. Save to keep the change.");
       });
-      li.addEventListener("dragstart", () => { dragFrom = i; li.classList.add("opacity-50"); });
-      li.addEventListener("dragend", () => li.classList.remove("opacity-50"));
-      li.addEventListener("dragover", (e) => e.preventDefault());
-      li.addEventListener("drop", (e) => { e.preventDefault(); if (dragFrom >= 0 && dragFrom !== i) { const [x] = items.splice(dragFrom, 1); items.splice(i, 0, x!); commit(); } dragFrom = -1; });
+      li.addEventListener("dragstart", () => { dragFrom = i; li.classList.add("is-dragging"); });
+      li.addEventListener("dragend", () => li.classList.remove("is-dragging"));
+      li.addEventListener("dragover", (e) => { e.preventDefault(); if (dragFrom >= 0 && dragFrom !== i) li.classList.add("is-target"); });
+      li.addEventListener("dragleave", () => li.classList.remove("is-target"));
+      li.addEventListener("drop", (e) => { e.preventDefault(); li.classList.remove("is-target"); if (dragFrom >= 0 && dragFrom !== i) { const [x] = items.splice(dragFrom, 1); items.splice(i, 0, x!); commit(); } dragFrom = -1; });
       tiles!.appendChild(li);
     });
     drop!.hidden = !multiple && items.length > 0;
@@ -129,9 +143,9 @@ function init(root: HTMLElement) {
   }
 
   fileInput.addEventListener("change", () => { upload([...(fileInput.files ?? [])]); fileInput.value = ""; });
-  drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("border-ink"); });
-  drop.addEventListener("dragleave", () => drop.classList.remove("border-ink"));
-  drop.addEventListener("drop", (e) => { e.preventDefault(); drop.classList.remove("border-ink"); upload([...(e.dataTransfer?.files ?? [])]); });
+  drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.setAttribute("data-over", ""); });
+  drop.addEventListener("dragleave", () => drop.removeAttribute("data-over"));
+  drop.addEventListener("drop", (e) => { e.preventDefault(); drop.removeAttribute("data-over"); upload([...(e.dataTransfer?.files ?? [])]); });
   render();
 }
 

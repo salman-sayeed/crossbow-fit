@@ -22,10 +22,10 @@ const table = chart?.rows ?? { columns: ["Size", "Chest (in)", "Length (in)"], r
     <section class="panel p-4">
       <ImageUploader id="chart-image" scope="size-charts" owner={chart?.id ?? null} aspect="free" altText={false} label="Image (optional)" value={chart?.imageKey ? [{ key: chart.imageKey }] : []} />
     </section>
-    <div class="sticky bottom-0 z-10 -mx-3 flex items-center gap-2 border-t border-line bg-bg px-3 py-2.5 md:-mx-6 md:px-6 2xl:-mx-8 2xl:px-8">
-      <span id="dirty-note" class="text-sm text-muted" hidden>Unsaved changes</span>
+    <div class="savebar">
+      <span id="dirty-note" class="savebar-dirty" hidden>Unsaved changes</span>
       {chart && <button type="button" id="delete-chart" class="btn btn-danger">Delete chart</button>}
-      <button type="submit" class="btn btn-primary ml-auto">{chart ? "Save chart" : "Create chart"}</button>
+      <span class="savebar-actions"><button type="button" class="btn btn-ghost" data-discard>Discard</button><button type="submit" class="btn btn-primary">{chart ? "Save chart" : "Create chart"}</button></span>
     </div>
   </form>
 

@@ -7,6 +7,8 @@ import { env } from "cloudflare:workers";
 import { CONTACT_MESSAGE_DONE_TTL_DAYS, CONTACT_MESSAGE_TTL_DAYS, contactTopicLabel } from "@crossbow/core/constants";
 import { listContactMessages } from "@crossbow/core/db/admin";
 import Base from "../layouts/Base.astro";
+import EmptyState from "../components/ui/EmptyState.astro";
+import PageHeader from "../components/ui/PageHeader.astro";
 import Icon from "../components/Icon.astro";
 import { requirePagePermission } from "../lib/auth.ts";
 import { fmtDate } from "../lib/orders-ui.ts";
@@ -25,16 +27,16 @@ const wa = (phone: string, name: string) =>
 const firstLine = (text: string) => text.split(/\r?\n/).find((l) => l.trim())?.trim() ?? "";
 ---
 <Base title="Messages">
-  <h1 class="caps mb-3 text-base font-bold">Messages</h1>
-  <nav class="mb-4 flex gap-1 border-b border-line" aria-label="Message status">
+  <PageHeader title="Messages" subtitle="Questions sent from the store's contact form." />
+  <nav class="tabs" aria-label="Message status">
     {(["new", "done"] as const).map((t) => (
       <a href={`/messages?status=${t}`} aria-current={t === status ? "page" : undefined}
-        class:list={["-mb-px border-b-2 px-3 py-2 text-sm", t === status ? "border-accent font-semibold text-ink" : "border-transparent text-muted hover:text-ink"]}>{t === "new" ? "New" : "Done"}</a>
+        class="tab">{t === "new" ? "New" : "Done"}</a>
     ))}
   </nav>
   <section class="panel max-w-5xl">
     {page.messages.length === 0 ? (
-      <p class="px-4 py-10 text-center text-muted">{status === "new" ? "No new messages." : "No messages marked done."}</p>
+      <EmptyState title={status === "new" ? "No new messages. All caught up." : "No messages marked done."} text={status === "new" ? "New questions from the contact page show up here." : undefined} />
     ) : (
       <ul class="divide-y divide-line">
         {page.messages.map((m) => (

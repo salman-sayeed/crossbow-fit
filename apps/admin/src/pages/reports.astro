@@ -5,6 +5,8 @@ import { DEFAULT_CURRENCY } from "@crossbow/core/constants";
 import { REPORT_RANGES, getReport, resolveReportRange } from "@crossbow/core/db/admin";
 import { formatMoney } from "@crossbow/core/utils/money";
 import Base from "../layouts/Base.astro";
+import PageHeader from "../components/ui/PageHeader.astro";
+import StatCard from "../components/ui/StatCard.astro";
 import { requirePagePermission } from "../lib/auth.ts";
 import { METHOD_LABEL, fmtDay } from "../lib/orders-ui.ts";
 const admin = await requirePagePermission(Astro, "reports.view");
@@ -18,14 +20,25 @@ const pct = (x: number | null) => (x === null ? "—" : `${(x * 100).toFixed(1)}
 const SECTION_LABEL: Record<string, string> = { men: "Men", women: "Women", unisex: "Unisex", accessories: "Accessories" };
 const dayLabel = (d: string) => fmtDay(`${d}T06:00:00Z`);
 
+// Trend for the orders/delivered cards: second half of the range vs the first half (ranges of 4+ days).
+const half = (key: "orders" | "delivered") => {
+  const days = r.perDay;
+  if (days.length < 4) return null;
+  const mid = Math.floor(days.length / 2);
+  const sum = (list: typeof days) => list.reduce((t, d) => t + d[key], 0);
+  const before = sum(days.slice(0, mid));
+  const after = sum(days.slice(days.length - mid));
+  if (before === 0) return null;
+  return { pct: Math.round(((after - before) / before) * 100), label: "2nd half vs 1st" };
+};
 const cards = [
-  ["Orders", String(r.orders), "All orders placed in the range"],
-  ["Delivered", String(r.delivered), "Of those, delivered so far"],
-  ["Revenue", money(r.revenue), "Delivered order totals"],
-  ["Average order", r.averageOrder === null ? "—" : money(r.averageOrder), "Revenue ÷ delivered"],
-  ["Cancellation rate", pct(r.cancellationRate), `${r.cancelled} cancelled ÷ orders`],
-  ["Return rate", pct(r.returnRate), `${r.returned} returned ÷ (delivered + returned)`],
-] as const;
+  { label: "Orders", value: String(r.orders), hint: "All orders placed in the range", icon: "orders", color: "blue", trend: half("orders"), spark: r.perDay.map((d) => d.orders) },
+  { label: "Delivered", value: String(r.delivered), hint: "Of those, delivered so far", icon: "delivered", color: "green", trend: half("delivered"), spark: r.perDay.map((d) => d.delivered) },
+  { label: "Revenue", value: money(r.revenue), hint: "Delivered order totals", icon: "wallet", color: "violet" },
+  { label: "Average order", value: r.averageOrder === null ? "—" : money(r.averageOrder), hint: "Revenue ÷ delivered", icon: "chart", color: "indigo" },
+  { label: "Cancellation rate", value: pct(r.cancellationRate), hint: `${r.cancelled} cancelled ÷ orders`, icon: "circle-x", color: "orange" },
+  { label: "Return rate", value: pct(r.returnRate), hint: `${r.returned} returned ÷ (delivered + returned)`, icon: "undo", color: "brown" },
+];
 
 // Bar chart: one bar per day in a stretched viewBox; text stays in HTML so it isn't distorted.
 const max = Math.max(1, ...r.perDay.map((d) => d.orders));
@@ -33,7 +46,7 @@ const n = r.perDay.length;
 const ticks = n <= 1 ? [0] : [0, Math.floor((n - 1) / 2), n - 1];
 ---
 <Base title="Reports">
-  <h1 class="caps mb-3 text-base font-bold">Reports</h1>
+  <PageHeader title="Reports" subtitle="How the store is doing, by order date (Dhaka time)." />
 
   <div class="mb-4 flex flex-wrap items-end gap-2">
     <nav class="flex flex-wrap gap-1" aria-label="Date range">
@@ -52,13 +65,9 @@ const ticks = n <= 1 ? [0] : [0, Math.floor((n - 1) / 2), n - 1];
   {range.invalid && <p class="panel mb-4 p-3 text-sm text-accent">That custom range isn't valid (From after To, or longer than a year). Showing the last 7 days.</p>}
   <p class="mb-4 text-sm text-muted">{dayLabel(range.fromDay)}{range.fromDay !== range.toDay && ` – ${dayLabel(range.toDay)}`} · by order date (Dhaka time)</p>
 
-  <div class="mb-4 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-    {cards.map(([label, value, hint]) => (
-      <div class="panel p-4">
-        <p class="text-xs text-muted">{label}</p>
-        <p class="mt-1 text-xl font-semibold tabular-nums">{value}</p>
-        <p class="mt-1 text-2xs text-muted">{hint}</p>
-      </div>
+  <div class="mb-6 grid grid-cols-1 gap-4 min-[420px]:grid-cols-2 md:grid-cols-3 2xl:grid-cols-6">
+    {cards.map((c) => (
+      <StatCard label={c.label} value={c.value} hint={c.hint} icon={c.icon} color={c.color} trend={c.trend} spark={c.spark} />
     ))}
   </div>
 

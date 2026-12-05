@@ -2,6 +2,8 @@
 import { env } from "cloudflare:workers";
 import { couponStatus, getCouponByCode, listOrders } from "@crossbow/core/db/admin";
 import Base from "../../layouts/Base.astro";
+import EmptyState from "../../components/ui/EmptyState.astro";
+import PageHeader from "../../components/ui/PageHeader.astro";
 import CouponForm from "../../components/CouponForm.astro";
 import OrdersTable from "../../components/OrdersTable.astro";
 import { requirePagePermission } from "../../lib/auth.ts";
@@ -17,10 +19,11 @@ const { orders, nextCursor } = showOrders ? await listOrders(env.DB, { couponCod
 if (!coupon) Astro.response.status = 404;
 ---
 <Base title={coupon?.code ?? "Coupon not found"}>
-  {!coupon ? <div class="panel p-6"><h1 class="mb-2 font-semibold">Coupon not found</h1><a href="/coupons" class="link">Back</a></div> : (
+  {!coupon ? <div class="card"><EmptyState title="Coupon not found"><a href="/coupons" class="btn">Back to coupons</a></EmptyState></div> : (
     <>
-      <div class="mb-4 flex items-center gap-2"><a href="/coupons" class="text-muted hover:text-ink">Coupons /</a><h1 class="caps font-mono text-base font-bold">{coupon.code}</h1>
-        <span class:list={["pill", COUPON_STATUS_CLASS[couponStatus(coupon)]]}>{couponStatus(coupon)}</span></div>
+      <PageHeader title={coupon.code} back={{ href: "/coupons", label: "Coupons" }}>
+        <span slot="meta" class:list={["pill", COUPON_STATUS_CLASS[couponStatus(coupon)]]}>{couponStatus(coupon)}</span>
+      </PageHeader>
       <CouponForm coupon={coupon} />
       {showOrders && (
         <section class="panel mt-4" id="orders">

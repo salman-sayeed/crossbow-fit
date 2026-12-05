@@ -3,6 +3,8 @@ import { env } from "cloudflare:workers";
 import { getTeamMember } from "@crossbow/core/db/admin";
 import { canManageAdmin } from "@crossbow/core/permissions";
 import Base from "../../layouts/Base.astro";
+import EmptyState from "../../components/ui/EmptyState.astro";
+import PageHeader from "../../components/ui/PageHeader.astro";
 import TeamForm from "../../components/TeamForm.astro";
 import { requirePagePermission } from "../../lib/auth.ts";
 import { intParam } from "../../lib/route.ts";
@@ -15,10 +17,11 @@ const member = found && canManageAdmin(admin, found) ? found : null;
 if (!member) Astro.response.status = 404;
 ---
 <Base title={member?.name ?? "Not found"}>
-  {!member ? <div class="panel p-6"><h1 class="mb-2 font-semibold">Team member not found</h1><a href="/team" class="link">Back</a></div> : (
+  {!member ? <div class="card"><EmptyState title="Team member not found"><a href="/team" class="btn">Back to team</a></EmptyState></div> : (
     <>
-      <div class="mb-4 flex items-center gap-2"><a href="/team" class="text-muted hover:text-ink">Team /</a><h1 class="caps text-base font-bold">{member.name}</h1>
-        {!member.active && <span class="pill border-line bg-canvas text-muted">disabled</span>}</div>
+      <PageHeader title={member.name} back={{ href: "/team", label: "Team" }}>
+        {!member.active && <span slot="meta" class="pill pill-gray">Disabled</span>}
+      </PageHeader>
       <TeamForm actor={admin} member={member} />
     </>
   )}

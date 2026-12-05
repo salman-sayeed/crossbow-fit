@@ -15,7 +15,12 @@ import CourierBooking from "../../../components/CourierBooking.astro";
 import { listCourierOptions } from "@crossbow/core/couriers";
 import { getCourierOrders, listCourierEvents } from "@crossbow/core/db/admin";
 import { courierContext, providerModes } from "../../../lib/couriers.ts";
-import { CANCEL_REASON_LABEL, METHOD_LABEL, PAY_STATUS_LABEL, STATUS_CLASS, STATUS_LABEL, ZONE_LABEL, fmtDate } from "../../../lib/orders-ui.ts";
+import { CANCEL_REASON_LABEL, METHOD_LABEL, PAY_STATUS_CLASS, PAY_STATUS_LABEL, STATUS_LABEL, ZONE_LABEL, fmtDate } from "../../../lib/orders-ui.ts";
+import type { OrderStatus } from "@crossbow/core/constants";
+import Card from "../../../components/ui/Card.astro";
+import EmptyState from "../../../components/ui/EmptyState.astro";
+import PageHeader from "../../../components/ui/PageHeader.astro";
+import StatusPill from "../../../components/ui/StatusPill.astro";
 const admin = await requirePagePermission(Astro, "orders.view");
 if (admin instanceof Response) return admin;
 
@@ -51,25 +56,67 @@ const courierLocked = !!o && ["delivered", "cancelled", "returned"].includes(o.s
 const next = o ? ORDER_STATUS_TRANSITIONS[o.status] : [];
 const fullAddress = o ? [o.address.full, o.address.district, o.address.postalCode].filter(Boolean).join(", ") : "";
 const notes = o ? [...o.callNotes].reverse() : [];
+
+// Horizontal timeline: the normal flow, plus the problem status at the end if the order ended there.
+// Each step's date = the last time the order reached it (statusHistory).
+const FLOW: { status: OrderStatus; icon: string }[] = [
+  { status: "placed", icon: "orders" }, { status: "confirmed", icon: "circle-check" }, { status: "packed", icon: "package" },
+  { status: "shipped", icon: "truck" }, { status: "delivered", icon: "delivered" },
+];
+const PROBLEM_ICON: Partial<Record<OrderStatus, string>> = { cancelled: "circle-x", unreachable: "phone-off", returned: "undo" };
+const reachedAt = new Map<OrderStatus, string>();
+for (const h of o?.statusHistory ?? []) reachedAt.set(h.status, h.at);
+const problem = o && PROBLEM_ICON[o.status] ? o.status : null;
+const steps = o
+  ? [
+      ...FLOW.filter((f) => !problem || reachedAt.has(f.status) || f.status === "placed").map((f) => ({
+        ...f, at: reachedAt.get(f.status) ?? null,
+        state: f.status === o.status ? "current" : reachedAt.has(f.status) ? "done" : "todo",
+      })),
+      ...(problem ? [{ status: problem, icon: PROBLEM_ICON[problem]!, at: reachedAt.get(problem) ?? null, state: "problem" }] : []),
+    ]
+  : [];
+const initials = o ? o.customer.name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("") : "";
 ---
 <Base title={o?.orderNo ?? "Order not found"}>
   {!o ? (
-    <div class="panel p-6"><h1 class="mb-2 font-semibold">Order not found</h1><a href="/orders" class="link">Back to orders</a></div>
+    <div class="card"><EmptyState title="Order not found" text="Check the order number."><a href="/orders" class="btn">Back to orders</a></EmptyState></div>
   ) : (
     <div data-order={o.orderNo} data-currency={o.currency}>
-      <div class="mb-4 flex flex-wrap items-center gap-2">
-        <a href="/orders" class="text-muted hover:text-ink">Orders /</a>
-        <h1 class="caps text-base font-bold">{o.orderNo}</h1>
-        <span class:list={["pill", STATUS_CLASS[o.status]]}>{STATUS_LABEL[o.status]}</span>
-        <span class="text-xs text-muted">{fmtDate(o.createdAt)}</span>
-        <a href={`/orders/${o.orderNo}/invoice`} target="_blank" class="btn btn-sm ml-auto"><Icon name="print" /> Print invoice</a>
-      </div>
+      <PageHeader title={o.orderNo} back={{ href: "/orders", label: "Orders" }} subtitle={`Placed ${fmtDate(o.createdAt)} · ${money(o.total)}`}>
+        <StatusPill slot="meta" status={o.status} />
+        <a slot="actions" href={`/orders/${o.orderNo}/invoice`} target="_blank" class="btn"><Icon name="print" /> Print invoice</a>
+      </PageHeader>
 
-      <div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
-        <div class="flex min-w-0 flex-col gap-4">
+      <!-- Status timeline -->
+      <Card class="mb-6" flush>
+        <ol class="stepper px-4 pt-6 pb-4 md:px-6" aria-label="Order progress">
+          {steps.map((st) => (
+            <li class:list={["step", `is-${st.state}`]} aria-current={st.state === "current" || st.state === "problem" ? "step" : undefined}>
+              <span class="step-dot"><Icon name={st.icon} class="size-4" stroke={2} /></span>
+              <span class:list={["mt-2 text-sm font-medium", st.state === "todo" ? "text-subtle" : st.state === "problem" ? "text-danger" : "text-ink"]}>{STATUS_LABEL[st.status]}</span>
+              <span class="mt-0.5 text-xs text-muted tabular-nums">{st.at ? fmtDate(st.at) : "—"}</span>
+            </li>
+          ))}
+        </ol>
+        <details class="border-t border-line">
+          <summary class="flex cursor-pointer items-center gap-2 px-4 py-3 text-sm text-muted hover:text-ink md:px-6">Full history ({o.statusHistory.length})</summary>
+          <ol class="px-4 pb-4 md:px-6">
+            {o.statusHistory.map((h) => (
+              <li class="relative border-l border-line pb-3 pl-4 last:pb-0">
+                <span class="absolute top-1.5 -left-[4.5px] size-2 rounded-full bg-ink" />
+                <span class="font-medium">{STATUS_LABEL[h.status]}</span>
+                <span class="text-sm text-muted"> · {fmtDate(h.at)} · {who(h.by)}</span>
+              </li>
+            ))}
+          </ol>
+        </details>
+      </Card>
+
+      <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
+        <div class="flex min-w-0 flex-col gap-6">
           <!-- Items -->
-          <section class="panel">
-            <div class="panel-h">Items {canEdit && <span class="text-2xs font-normal normal-case tracking-normal text-muted">Editable until confirmed</span>}</div>
+          <Card title="Items" subtitle={canEdit ? "Editable until confirmed" : `${o.items.length} ${o.items.length === 1 ? "item" : "items"}`} icon="orders" flush>
             <div class="overflow-x-auto">
               <table class="tbl" id="items">
                 <thead><tr><th>Item</th><th>SKU</th><th class="text-right">Qty</th><th class="text-right">Price</th><th class="text-right">Line</th>{canEdit && <th />}</tr></thead>
@@ -83,7 +130,7 @@ const notes = o ? [...o.callNotes].reverse() : [];
                           <td class="text-right"><input type="number" min="1" max="99" value={i.qty} data-qty class="input w-16 text-right" aria-label={`Quantity of ${i.sku}`} /></td>
                           <td class="text-right"><input type="number" min="0" value={i.unitPrice} data-price class="input w-24 text-right" aria-label={`Price of ${i.sku}`} /></td>
                           <td class="text-right tabular-nums" data-line>{money(i.unitPrice * i.qty)}</td>
-                          <td><button type="button" data-remove class="btn btn-sm" aria-label={`Remove ${i.sku}`}>✕</button></td>
+                          <td><button type="button" data-remove class="btn btn-ghost btn-sm btn-icon" aria-label={`Remove ${i.sku}`}><Icon name="x" /></button></td>
                         </>
                       ) : (
                         <>
@@ -98,13 +145,13 @@ const notes = o ? [...o.callNotes].reverse() : [];
               </table>
             </div>
             {canEdit && (
-              <div class="flex flex-wrap items-center gap-2 border-t border-line p-3">
+              <div class="flex flex-wrap items-center gap-2 border-t border-line px-4 py-3 md:px-6">
                 <input id="add-sku" class="input w-44" placeholder="SKU to add" aria-label="SKU to add" />
                 <button type="button" id="add-item" class="btn btn-sm">Add item</button>
                 <button type="button" id="save-items" class="btn btn-primary btn-sm ml-auto" disabled>Save items</button>
               </div>
             )}
-            <dl class="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 border-t border-line p-4 text-sm tabular-nums">
+            <dl class="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1.5 border-t border-line bg-surface-2/50 px-4 py-4 text-sm tabular-nums md:px-6">
               <dt class="text-muted">Subtotal</dt><dd class="text-right">{money(o.subtotal)}</dd>
               {o.discount > 0 && <><dt class="text-muted">Discount {o.couponCode && `(${o.couponCode})`}</dt><dd class="text-right">−{money(o.discount)}</dd></>}
               <dt class="text-muted">Delivery ({ZONE_LABEL[o.address.zone] ?? o.address.zone})</dt><dd class="text-right">{money(o.deliveryCharge)}</dd>
@@ -112,44 +159,29 @@ const notes = o ? [...o.callNotes].reverse() : [];
               {o.payment.amountPaid > 0 && <><dt class="text-muted">Paid</dt><dd class="text-right">−{money(o.payment.amountPaid)}</dd></>}
               <dt class="font-semibold">COD to collect</dt><dd class="text-right font-semibold">{money(o.payment.codAmount)}</dd>
             </dl>
-          </section>
-
-          <!-- Timeline -->
-          <section class="panel">
-            <div class="panel-h">Status timeline</div>
-            <ol class="p-4">
-              {o.statusHistory.map((h) => (
-                <li class="relative border-l border-line pb-3 pl-4 last:pb-0">
-                  <span class="absolute top-1 -left-[4.5px] size-2 rounded-full bg-ink" />
-                  <span class="font-medium">{STATUS_LABEL[h.status]}</span>
-                  <span class="text-xs text-muted"> · {fmtDate(h.at)} · {who(h.by)}</span>
-                </li>
-              ))}
-            </ol>
-          </section>
+          </Card>
 
           <!-- Call notes -->
-          <section class="panel">
-            <div class="panel-h">Call notes</div>
+          <Card title="Call notes" icon="message" flush>
             {canUpdate && (
-              <form id="note-form" class="flex gap-2 border-b border-line p-3">
+              <form id="note-form" class="flex flex-col gap-2 border-b border-line px-4 py-4 sm:flex-row md:px-6">
                 <textarea name="text" rows="2" maxlength="1000" required class="input" placeholder="What did the customer say?" aria-label="Call note"></textarea>
                 <button class="btn btn-primary self-start">Add note</button>
               </form>
             )}
-            {notes.length === 0 ? <p class="p-4 text-muted">No notes yet.</p> : (
+            {notes.length === 0 ? <EmptyState title="No notes yet." text="Write down what the customer says on each call." compact /> : (
               <ul class="divide-y divide-line">
-                {notes.map((n) => <li class="px-4 py-2.5"><p class="whitespace-pre-wrap">{n.text}</p><p class="mt-0.5 text-xs text-muted">{who(n.by)} · {fmtDate(n.at)}</p></li>)}
+                {notes.map((n) => <li class="px-4 py-3 md:px-6"><p class="whitespace-pre-wrap">{n.text}</p><p class="mt-1 text-xs text-muted">{who(n.by)} · {fmtDate(n.at)}</p></li>)}
               </ul>
             )}
-          </section>
+          </Card>
         </div>
 
-        <div class="flex flex-col gap-4">
+        <div class="flex flex-col gap-6">
           <!-- Status actions -->
           {canUpdate && next.length > 0 && (
-            <section class="panel p-3">
-              <p class="label">Move to</p>
+            <section class="card p-5">
+              <p class="mb-3 text-sm font-semibold">Move to</p>
               <div class="flex flex-wrap gap-2">
                 {next.map((s) => (
                   <button type="button" data-status={s}
@@ -160,15 +192,15 @@ const notes = o ? [...o.callNotes].reverse() : [];
                   </button>
                 ))}
               </div>
-              {next.includes("shipped") && !o.courier && <p class="mt-2 text-xs text-muted">Save the courier below to enable Shipped.</p>}
+              {next.includes("shipped") && !o.courier && <p class="help">Save the courier below to enable Shipped.</p>}
             </section>
           )}
 
           <!-- Cancel request -->
           {o.cancelRequest && (
-            <section class:list={["panel", o.cancelRequest.state === "pending" && "border-accent"]}>
-              <div class="panel-h">Cancel request <span class:list={["pill", o.cancelRequest.state === "pending" ? "border-accent text-accent" : "border-line text-muted"]}>{o.cancelRequest.state}</span></div>
-              <div class="space-y-1 p-4">
+            <Card title="Cancel request" icon="circle-x" tone={o.cancelRequest.state === "pending" ? "accent" : "neutral"} class={o.cancelRequest.state === "pending" ? "needs-action" : undefined} flush>
+              <span slot="actions" class:list={["pill", o.cancelRequest.state === "pending" ? "border-accent text-accent" : "pill-gray"]}>{o.cancelRequest.state}</span>
+              <div class="space-y-1 px-5 py-4">
                 <p>{o.cancelRequest.reason ? CANCEL_REASON_LABEL[o.cancelRequest.reason] : "No reason given"}</p>
                 {o.cancelRequest.note && <p class="whitespace-pre-wrap text-muted">“{o.cancelRequest.note}”</p>}
                 <p class="text-xs text-muted">Requested {fmtDate(o.cancelRequest.requestedAt)}{o.cancelRequest.resolvedAt && ` · resolved by ${who(o.cancelRequest.resolvedBy)} ${fmtDate(o.cancelRequest.resolvedAt)}`}</p>
@@ -176,52 +208,61 @@ const notes = o ? [...o.callNotes].reverse() : [];
                   <button type="button" id="resolve-cancel" class="btn btn-sm mt-2">Mark resolved</button>
                 )}
               </div>
-            </section>
+            </Card>
           )}
 
           <!-- Customer -->
-          <section class="panel">
-            <div class="panel-h">Customer</div>
-            <div class="space-y-2 p-4">
-              <p class="font-medium">{o.customer.name}</p>
-              <p class="flex items-center gap-2 tabular-nums">
-                {can(admin, "orders.view_contact") ? <a href={`tel:${o.customer.phone}`} class="link">{o.customer.phone}</a> : o.customer.phone}
-                {can(admin, "orders.view_contact") && <button type="button" class="btn btn-sm" data-copy={o.customer.phone} aria-label="Copy phone"><Icon name="copy" /></button>}
-              </p>
-              {o.customer.altPhone && <p class="text-muted tabular-nums">Alt: {o.customer.altPhone}</p>}
-              {o.customer.email && <p class="text-muted">{o.customer.email}</p>}
-              <div class="border-t border-line pt-2">
-                <p class="flex items-start gap-2"><span class="flex-1">{fullAddress}</span><button type="button" class="btn btn-sm" data-copy={fullAddress} aria-label="Copy address"><Icon name="copy" /></button></p>
-                <p class="text-xs text-muted">{ZONE_LABEL[o.address.zone] ?? o.address.zone}{o.address.area && ` · ${o.address.area}`}</p>
-                {o.address.note && <p class="mt-1 text-xs">Note: {o.address.note}</p>}
+          <Card flush>
+            <div class="flex items-center gap-3 border-b border-line px-5 py-4">
+              <span class="grid size-11 shrink-0 place-items-center rounded-full bg-primary text-sm font-semibold text-primary-fg" aria-hidden="true">{initials}</span>
+              <div class="min-w-0">
+                <p class="truncate font-semibold">{o.customer.name}</p>
+                <p class="text-sm text-muted">Customer</p>
               </div>
             </div>
-          </section>
+            <div class="space-y-3 px-5 py-4 text-sm">
+              <p class="flex items-center gap-2 tabular-nums">
+                <Icon name="phone" class="size-4 shrink-0 text-subtle" />
+                {can(admin, "orders.view_contact") ? <a href={`tel:${o.customer.phone}`} class="link">{o.customer.phone}</a> : o.customer.phone}
+                {can(admin, "orders.view_contact") && <button type="button" class="btn btn-ghost btn-sm btn-icon ml-auto" data-copy={o.customer.phone} aria-label="Copy phone"><Icon name="copy" /></button>}
+              </p>
+              {o.customer.altPhone && <p class="pl-6 text-muted tabular-nums">Alt: {o.customer.altPhone}</p>}
+              {o.customer.email && <p class="pl-6 text-muted">{o.customer.email}</p>}
+              <div class="flex items-start gap-2 border-t border-line pt-3">
+                <Icon name="pin" class="mt-0.5 size-4 shrink-0 text-subtle" />
+                <div class="min-w-0 flex-1">
+                  <p>{fullAddress}</p>
+                  <p class="mt-0.5 text-xs text-muted">{ZONE_LABEL[o.address.zone] ?? o.address.zone}{o.address.area && ` · ${o.address.area}`}</p>
+                  {o.address.note && <p class="mt-1 text-xs">Note: {o.address.note}</p>}
+                </div>
+                <button type="button" class="btn btn-ghost btn-sm btn-icon" data-copy={fullAddress} aria-label="Copy address"><Icon name="copy" /></button>
+              </div>
+            </div>
+          </Card>
 
           {history && (
-            <section class="panel">
-              <div class="panel-h">Customer history
-                {can(admin, "orders.view_contact") && <a href={`/customers?tab=lookup&phone=${history.phone}`} class="text-2xs font-normal normal-case tracking-normal link">All orders</a>}</div>
-              <div class="grid gap-3 p-4">
+            <Card title="Customer history" icon="shield-alert" flush>
+              {can(admin, "orders.view_contact") && <a slot="actions" href={`/customers?tab=lookup&phone=${history.phone}`} class="btn btn-ghost btn-sm">All orders</a>}
+              <div class="grid gap-3 px-5 py-4">
                 <CustomerHistory history={history} currency={o!.currency} compact />
                 <PhoneRisk check={phoneCheck} recheck={{ orderNo: o!.orderNo }} />
               </div>
-            </section>
+            </Card>
           )}
 
           <!-- Payment -->
-          <section class="panel">
-            <div class="panel-h">Payment <span class="pill border-line text-muted">{METHOD_LABEL[o.payment.method]} · {PAY_STATUS_LABEL[o.payment.status]}</span></div>
-            <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 p-4 text-sm">
+          <Card title="Payment" subtitle={METHOD_LABEL[o.payment.method]} icon="wallet" tone="green" class={o.payment.status === "pending_verification" ? "needs-action" : undefined} flush>
+            <span slot="actions" class:list={["pill", PAY_STATUS_CLASS[o.payment.status]]}>{PAY_STATUS_LABEL[o.payment.status]}</span>
+            <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 px-5 py-4 text-sm">
               <dt class="text-muted">Paid</dt><dd class="tabular-nums">{money(o.payment.amountPaid)}</dd>
-              <dt class="text-muted">COD due</dt><dd class="tabular-nums">{money(o.payment.codAmount)} {o.payment.codCollected && <span class="pill border-ink">Collected</span>}</dd>
+              <dt class="text-muted">COD due</dt><dd class="tabular-nums">{money(o.payment.codAmount)} {o.payment.codCollected && <span class="pill pill-green ml-1">Collected</span>}</dd>
               {o.payment.trxId && <><dt class="text-muted">TrxID</dt><dd>{o.payment.trxId}</dd></>}
               {o.payment.senderNumber && <><dt class="text-muted">Sender</dt><dd class="tabular-nums">{o.payment.senderNumber}</dd></>}
               {o.payment.verifiedAt && <><dt class="text-muted">Checked</dt><dd class="text-xs">{who(o.payment.verifiedBy)} · {fmtDate(o.payment.verifiedAt)}</dd></>}
               {o.payment.codCollectedAt && <><dt class="text-muted">Collected</dt><dd class="text-xs">{who(o.payment.codCollectedBy)} · {fmtDate(o.payment.codCollectedAt)}</dd></>}
             </dl>
             {canVerify && (
-              <form id="verify-form" class="grid grid-cols-2 gap-2 border-t border-line p-4">
+              <form id="verify-form" class="grid grid-cols-2 gap-3 border-t border-line px-5 py-4">
                 <p class="col-span-2 text-xs text-muted">Check the {METHOD_LABEL[o.payment.method]} statement, then type what you see.</p>
                 <div><label class="label" for="v-amount">Amount received</label><input id="v-amount" name="amountPaid" type="number" min="1" max={o.total} required class="input" /></div>
                 <div><label class="label" for="v-trx">TrxID</label><input id="v-trx" name="trxId" required class="input uppercase" autocomplete="off" /></div>
@@ -230,26 +271,25 @@ const notes = o ? [...o.callNotes].reverse() : [];
                 <button type="button" id="reject-payment" class="btn btn-danger">Reject</button>
               </form>
             )}
-            {canCod && <div class="border-t border-line p-4"><button type="button" id="cod-collected" class="btn btn-primary w-full">Mark COD collected ({money(o.payment.codAmount)})</button></div>}
-          </section>
+            {canCod && <div class="border-t border-line px-5 py-4"><button type="button" id="cod-collected" class="btn btn-primary w-full">Mark COD collected ({money(o.payment.codAmount)})</button></div>}
+          </Card>
 
           <!-- Courier -->
-          <section class="panel">
-            <div class="panel-h">Courier</div>
+          <Card title="Courier" subtitle={o.courier ? o.courier.name : "Not set"} icon="truck" tone="violet" flush>
             {courierOrder && (courierOptions.length > 0 || courierOrder.consignmentId || courierEvents.length > 0 || courierOrder.flags.length > 0) && (
               <CourierBooking order={courierOrder} options={courierOptions} events={courierEvents} canUpdate={canUpdate} currency={o.currency} modes={providerModes(cctx)} />
             )}
             {canUpdate && !courierLocked && !courierOrder?.consignmentId ? (
-              <form id="courier-form" class="grid grid-cols-2 gap-2 p-4">
+              <form id="courier-form" class="grid grid-cols-2 gap-3 px-5 py-4">
                 <div><label class="label" for="c-name">Courier</label><input id="c-name" name="name" required maxlength="40" value={o.courier?.name ?? ""} list="couriers" class="input" /></div>
                 <div><label class="label" for="c-track">Tracking ID</label><input id="c-track" name="trackingId" maxlength="60" value={o.courier?.trackingId ?? ""} class="input" /></div>
                 <datalist id="couriers"><option value="Pathao" /><option value="Steadfast" /><option value="RedX" /><option value="Paperfly" /><option value="Sundarban" /></datalist>
                 <button class="btn btn-sm col-span-2">Save courier</button>
               </form>
             ) : (
-              <p class="p-4">{o.courier ? `${o.courier.name} · ${o.courier.trackingId || "no tracking ID"}` : <span class="text-muted">Not set</span>}</p>
+              <p class="px-5 py-4">{o.courier ? `${o.courier.name} · ${o.courier.trackingId || "no tracking ID"}` : <span class="text-muted">Not set</span>}</p>
             )}
-          </section>
+          </Card>
         </div>
       </div>
     </div>
@@ -378,7 +418,7 @@ const notes = o ? [...o.callNotes].reverse() : [];
           tr.innerHTML = `<td><span class="font-medium"></span> <span class="text-muted"></span></td><td class="text-muted"></td>
             <td class="text-right"><input type="number" min="1" max="99" value="1" data-qty class="input w-16 text-right"></td>
             <td class="text-right"><input type="number" min="0" data-price class="input w-24 text-right"></td>
-            <td class="text-right tabular-nums" data-line></td><td><button type="button" data-remove class="btn btn-sm">✕</button></td>`;
+            <td class="text-right tabular-nums" data-line></td><td><button type="button" data-remove class="btn btn-ghost btn-sm btn-icon" aria-label="Remove">✕</button></td>`;
           const spans = tr.querySelectorAll("td:first-child span");
           spans[0]!.textContent = v.name;
           spans[1]!.textContent = [v.size, v.color].filter(Boolean).join(" · ") + (v.stock <= 0 ? " · out of stock" : "");

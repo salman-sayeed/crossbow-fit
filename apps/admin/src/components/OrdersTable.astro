@@ -4,11 +4,14 @@ import { formatMoney } from "@crossbow/core/utils/money";
 import { METHOD_LABEL, PAY_STATUS_CLASS, PAY_STATUS_LABEL, RISK_CLASS, RISK_LABEL, fmtDate } from "../lib/orders-ui.ts";
 import EmptyState from "./ui/EmptyState.astro";
 import StatusPill from "./ui/StatusPill.astro";
-interface Props { orders: OrderSummary[]; empty?: string }
-const { orders, empty = "No orders match." } = Astro.props;
+interface Props { orders: OrderSummary[]; empty?: string; emptyText?: string; emptyAction?: { href: string; label: string } }
+const { orders, empty = "No orders match.", emptyText, emptyAction } = Astro.props;
+const external = emptyAction?.href.startsWith("http");
 ---
 {orders.length === 0 ? (
-  <EmptyState title={empty} icon="orders" />
+  <EmptyState title={empty} text={emptyText}>
+    {emptyAction && <a href={emptyAction.href} class="btn" target={external ? "_blank" : undefined} rel={external ? "noopener" : undefined}>{emptyAction.label}</a>}
+  </EmptyState>
 ) : (
   <>
     <!-- Phones: one tappable row per order. -->
