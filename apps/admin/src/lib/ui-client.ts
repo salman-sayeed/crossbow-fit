@@ -28,7 +28,7 @@ async function request<T>(url: string, body: unknown, method: string): Promise<A
 
 // ---- Toasts: top-centre under the top bar, newest on top, at most 3 ----
 export type ToastKind = "ok" | "error" | "warn" | "info";
-const TOAST_MS = 5000;
+const TOAST_MS = 3000;
 const MAX_TOASTS = 3;
 const svg = (d: string) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const WARN = '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>';
@@ -45,7 +45,7 @@ function closeToast(el: HTMLElement): void {
   el.classList.add("toast-out");
   const done = () => el.remove();
   el.addEventListener("animationend", done, { once: true });
-  setTimeout(done, 250); // reduced motion / no animation
+  setTimeout(done, 200); // reduced motion / no animation
 }
 
 /** Keep the toast box above open <dialog>s (both live in the top layer; the last one shown wins). */
