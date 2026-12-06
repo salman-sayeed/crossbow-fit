@@ -163,13 +163,6 @@
 
   /* ---------- Feedback: toasts (ui-client.ts → toast()), skeletons, the confirm dialog ---------- */
   .skeleton { @apply rounded-md bg-surface-3; animation: pulse 1.6s ease-in-out infinite; }
-  .toast {
-    @apply flex max-w-sm items-start gap-2.5 rounded-lg border border-line bg-surface px-4 py-3 text-sm text-ink shadow-raise;
-    animation: toast-in 0.18s ease-out;
-  }
-  .toast::before { content: ""; flex: none; margin-top: 0.45rem; width: 8px; height: 8px; border-radius: 9999px; background: var(--green); }
-  .toast-error { @apply border-danger-border text-danger; }
-  .toast-error::before { margin-top: 0.125rem; width: 1rem; height: 1rem; border-radius: 0; background: currentColor; mask: var(--icon-warn) center / contain no-repeat; }
   .modal { @apply m-auto w-[min(92vw,28rem)] rounded-lg border border-line p-0 shadow-raise; }
 }
 
@@ -308,10 +301,66 @@
 
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes pulse { 50% { opacity: 0.5; } }
-@keyframes toast-in { from { opacity: 0; transform: translateY(6px); } }
+@keyframes toast-in { from { opacity: 0; transform: translateY(-12px); } }
+@keyframes toast-out { to { opacity: 0; transform: translateY(-8px); } }
+@keyframes toast-bar { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+@keyframes shake { 0%, 100% { transform: translateX(0); } 20%, 60% { transform: translateX(-5px); } 40%, 80% { transform: translateX(5px); } }
+
+/* ---------- Toasts (ui-client.ts → toast()): top-centre under the 64px top bar, newest on top ---------- */
+#toasts {
+  position: fixed; inset: auto; top: 4.75rem; left: 50%; transform: translateX(-50%); z-index: 60;
+  margin: 0; padding: 0; border: 0; background: transparent; overflow: visible;
+  display: flex; flex-direction: column; align-items: center; gap: 0.5rem;
+  width: min(30rem, calc(100vw - 1.5rem)); pointer-events: none;
+}
+.toast {
+  position: relative; overflow: hidden; pointer-events: auto;
+  display: flex; align-items: flex-start; gap: 0.75rem; width: 100%; min-width: min(360px, 100%);
+  padding: 0.875rem 0.75rem 0.875rem 1rem; border-radius: 12px;
+  background: var(--toast-bg); color: #fff; font-size: 15px; line-height: 1.45;
+  box-shadow: 0 10px 30px -8px rgb(0 0 0 / 0.35), 0 2px 6px rgb(0 0 0 / 0.12);
+  animation: toast-in 0.22s ease-out;
+}
+.toast-out { animation: toast-out 0.18s ease-in forwards; }
+.toast-icon { display: grid; place-items: center; flex: none; width: 1.5rem; height: 1.5rem; border-radius: 9999px; margin-top: -0.0625rem; }
+.toast-icon svg { width: 0.9375rem; height: 0.9375rem; }
+.toast-ok .toast-icon { background: #22a052; color: #fff; }
+.toast-info .toast-icon { background: #3b82f6; color: #fff; }
+.toast-warn .toast-icon { background: #f5b942; color: #1a1a1a; }
+.toast-error { background: var(--toast-danger); }
+.toast-error .toast-icon { color: #fff; border-radius: 0; }
+.toast-error .toast-icon svg { width: 1.25rem; height: 1.25rem; }
+.toast-msg { flex: 1; min-width: 0; padding-top: 0.0625rem; font-weight: 500; overflow-wrap: anywhere; }
+.toast-x { display: grid; place-items: center; flex: none; width: 1.75rem; height: 1.75rem; margin: -0.125rem 0 -0.125rem 0.25rem; border-radius: 8px; color: rgb(255 255 255 / 0.7); }
+.toast-x:hover { color: #fff; background: rgb(255 255 255 / 0.14); }
+.toast-x svg { width: 1rem; height: 1rem; }
+.toast-x:focus-visible { outline: 2px solid #fff; outline-offset: 0; }
+.toast-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgb(255 255 255 / 0.45); transform-origin: left; animation: toast-bar linear forwards; }
+.toast-ok .toast-bar { background: #22a052; }
+.toast-info .toast-bar { background: #3b82f6; }
+.toast-warn .toast-bar { background: #f5b942; }
+.toast.is-paused .toast-bar { animation-play-state: paused; }
+
+/* ---------- Save buttons (ui-client.ts → api()): Saving… → Saved ✓ (2 s), shake on error ---------- */
+.btn[data-save-state] { color: transparent !important; pointer-events: none; }
+.btn[data-save-state]::after {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 0.5rem;
+  color: var(--primary-fg); white-space: nowrap;
+}
+.btn[data-save-state="saving"]::after { content: "Saving…"; padding-left: 1.5rem; }
+.btn[data-save-state="saving"]::before {
+  content: ""; position: absolute; top: 50%; left: 50%; width: 0.875rem; height: 0.875rem; margin: -0.4375rem 0 0 -3rem;
+  border-radius: 9999px; border: 2px solid currentColor; border-color: var(--primary-fg); border-right-color: transparent; animation: spin 0.7s linear infinite;
+}
+.btn:not(.btn-primary)[data-save-state]::after, .btn:not(.btn-primary)[data-save-state="saving"]::before { color: var(--text); border-color: var(--text); border-right-color: transparent; }
+.btn[data-save-state="saved"] { background: var(--save-ok) !important; border-color: var(--save-ok) !important; transform: none !important; }
+.btn[data-save-state="saved"]::after { content: "✓  Saved"; color: #fff; white-space: pre; }
+.btn-shake { animation: shake 0.4s ease-in-out; }
 
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+  .toast, .toast-out, .btn-shake { animation: none !important; }
+  .toast-bar { display: none; }
   .btn-primary:hover, .lift:hover { transform: none; }
 }
 
