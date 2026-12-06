@@ -2,10 +2,10 @@
 import { formatMoney } from "@crossbow/core/utils/money";
 
 export const COUPON_STATUS_CLASS = {
-  active: "border-ink text-ink",
-  scheduled: "border-line text-ink",
-  expired: "border-line text-muted",
-  disabled: "border-line bg-canvas text-muted",
+  active: "pill-green pill-dot",
+  scheduled: "pill-blue pill-dot",
+  expired: "pill-gray",
+  disabled: "pill-outline",
 } as const;
 
 const DHAKA_MS = 6 * 60 * 60 * 1000; // Dhaka is UTC+6, no DST

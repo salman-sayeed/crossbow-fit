@@ -15,35 +15,48 @@ if (admin instanceof Response) return admin;
 const s = Astro.url.searchParams.get("status");
 const status = (COUPON_STATUSES as readonly string[]).includes(s ?? "") ? (s as CouponStatus) : undefined;
 const now = new Date();
-const coupons = await listCoupons(env.DB, { status, now });
+// One read of every coupon (a small table, capped at 500): the tab counts and the list come from it.
+const all = (await listCoupons(env.DB, { now })).map((c) => ({ ...c, st: couponStatus(c, now) }));
+const count = (st?: CouponStatus) => (st ? all.filter((c) => c.st === st).length : all.length);
+const coupons = status ? all.filter((c) => c.st === status) : all;
 const money = (n: number) => formatMoney(n, DEFAULT_CURRENCY);
+const TAB_LABEL: Record<CouponStatus, string> = { active: "Active", scheduled: "Scheduled", expired: "Expired", disabled: "Disabled" };
 ---
 <Base title="Coupons">
-  <PageHeader title="Coupons" subtitle="Discounts on the subtotal, never on delivery.">
+  <PageHeader title="Coupons" subtitle="Discount codes for your customers. They take money off the subtotal, never off delivery.">
     <a slot="actions" href="/coupons/new" class="btn btn-primary"><Icon name="plus" /> New coupon</a>
   </PageHeader>
-  <nav class="mb-3 flex flex-wrap gap-1" aria-label="Filter by status">
-    <a href="/coupons" class:list={["btn btn-sm", !status && "btn-primary"]}>All</a>
-    {COUPON_STATUSES.map((st) => <a href={`/coupons?status=${st}`} class:list={["btn btn-sm capitalize", status === st && "btn-primary"]}>{st}</a>)}
+  <nav class="tabs" aria-label="Filter by status">
+    <a href="/coupons" class="tab" aria-current={!status ? "page" : undefined}>All <span class="tab-count">{count()}</span></a>
+    {COUPON_STATUSES.map((st) => <a href={`/coupons?status=${st}`} class="tab" aria-current={status === st ? "page" : undefined}>{TAB_LABEL[st]} <span class="tab-count">{count(st)}</span></a>)}
   </nav>
-  <section class="panel overflow-x-auto">
-    {coupons.length === 0 ? <EmptyState title={status ? `No ${status} coupons.` : "No coupons yet."} text={status ? undefined : "Make a code to share with your customers."}>{!status && <a href="/coupons/new" class="btn">New coupon</a>}</EmptyState> : (
-      <table class="tbl">
-        <thead><tr><th>Code</th><th>Type</th><th class="text-right">Value</th><th class="text-right">Min order</th><th class="text-right">Used / limit</th><th>Valid</th><th>Status</th></tr></thead>
-        <tbody>{coupons.map((c) => {
-          const st = couponStatus(c, now);
-          return (
-            <tr>
-              <td><a href={`/coupons/${encodeURIComponent(c.code)}`} class="link font-mono font-medium">{c.code}</a></td>
-              <td class="capitalize">{c.type}</td>
-              <td class="text-right tabular-nums">{c.type === "percent" ? `${c.value}%` : money(c.value)}{c.maxDiscount ? <span class="text-muted"> (max {money(c.maxDiscount)})</span> : null}</td>
-              <td class="text-right tabular-nums">{c.minSubtotal ? money(c.minSubtotal) : "—"}</td>
-              <td class="text-right tabular-nums">{c.usedCount} / {c.usageLimit ?? "∞"}</td>
-              <td class="whitespace-nowrap text-muted">{c.startsAt ? fmtDay(c.startsAt) : "Now"} → {c.endsAt ? fmtDay(c.endsAt) : "no end"}</td>
-              <td><span class:list={["pill", COUPON_STATUS_CLASS[st]]}>{st}</span></td>
-            </tr>
-          );
-        })}</tbody>
+  <section class="card overflow-hidden">
+    {coupons.length === 0 ? (
+      <EmptyState title={status ? `No ${status} coupons.` : "No coupons yet."} text={status ? "Coupons move here by their dates, usage and the Active switch." : "Make a code to share on Facebook or with your regulars."}>
+        {status ? <a href="/coupons" class="btn">Show all coupons</a> : <a href="/coupons/new" class="btn btn-primary"><Icon name="plus" /> New coupon</a>}
+      </EmptyState>
+    ) : (
+      <table class="tbl tbl-rows tbl-stack">
+        <thead><tr><th>Code</th><th class="text-right">Discount</th><th class="text-right">Min order</th><th class="text-right">Used</th><th>Valid</th><th>Status</th><th class="w-8"><span class="sr-only">Open</span></th></tr></thead>
+        <tbody>{coupons.map((c) => (
+          <tr>
+            <td data-stack="full">
+              <div class="flex items-center gap-3">
+                <span class="icon-tile tone-neutral"><Icon name="ticket" class="size-[1.125rem]" /></span>
+                <div class="min-w-0">
+                  <a href={`/coupons/${encodeURIComponent(c.code)}`} class="row-target font-mono font-semibold tracking-wide">{c.code}</a>
+                  <p class="text-[0.8125rem] text-muted">{c.type === "percent" ? "Percent" : "Fixed amount"}</p>
+                </div>
+              </div>
+            </td>
+            <td data-label="Discount" class="text-right font-medium tabular-nums"><span>{c.type === "percent" ? `${c.value}%` : money(c.value)}{c.maxDiscount ? <span class="block text-[0.8125rem] font-normal text-muted">max {money(c.maxDiscount)}</span> : null}</span></td>
+            <td data-label="Min order" class="text-right tabular-nums">{c.minSubtotal ? money(c.minSubtotal) : <span class="text-subtle">None</span>}</td>
+            <td data-label="Used" class="text-right tabular-nums"><span>{c.usedCount}<span class="text-muted"> / {c.usageLimit ?? "∞"}</span></span></td>
+            <td data-label="Valid" class="whitespace-nowrap text-muted tabular-nums">{c.startsAt ? fmtDay(c.startsAt) : "Now"} → {c.endsAt ? fmtDay(c.endsAt) : "no end"}</td>
+            <td data-label="Status"><span class:list={["pill capitalize", COUPON_STATUS_CLASS[c.st]]}>{c.st}</span></td>
+            <td class="pl-0 text-subtle max-md:!hidden"><Icon name="chevron-right" class="row-chev size-4" /></td>
+          </tr>
+        ))}</tbody>
       </table>
     )}
   </section>

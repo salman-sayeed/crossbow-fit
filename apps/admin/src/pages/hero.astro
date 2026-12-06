@@ -2,6 +2,8 @@
 // Homepage, in tabs: Hero slides (+ seconds between slides), Side image, Sections
 // (show/hide product sections, "Shop by category" row). Images go to R2 with ImageUploader. Every save is logged.
 import PageHeader from "../components/ui/PageHeader.astro";
+import Card from "../components/ui/Card.astro";
+import EmptyState from "../components/ui/EmptyState.astro";
 import Icon from "../components/Icon.astro";
 import { env } from "cloudflare:workers";
 import { HERO_INTERVAL, MAX_ACTIVE_HERO_SLIDES } from "@crossbow/core/constants";
@@ -19,6 +21,8 @@ const storeUrl = env.STORE_URL ?? "https://crossbowfit.studio";
 const [slides, settings, categories] = await Promise.all([listHeroSlides(env.DB), getSettings(env.DB), listCategories(env.DB, { activeOnly: false })]);
 const homeOrder = [...categories].sort((a, b) => Number(b.showOnHome) - Number(a.showOnHome) || a.homeSortOrder - b.homeSortOrder || a.name.localeCompare(b.name));
 const activeCount = slides.filter((s) => s.active).length;
+const homeCount = categories.filter((c) => c.showOnHome).length;
+const TAB_ICON = { slides: "image", side: "layers", sections: "grid" } as const;
 const blank: Omit<AdminHeroSlide, "id" | "sortOrder" | "createdAt"> = {
   desktopImageKey: "", mobileImageKey: "", link: "", alt: "", active: true, startsAt: null, endsAt: null,
 };
@@ -27,29 +31,34 @@ const rows: (typeof blank & { id?: number })[] = [...slides, blank];
 const thumb = (key: string) => (key.startsWith("dev/") ? `/media/${key}` : `/media/${key.replace(/\.webp$/, "-400.webp")}`);
 ---
 <Base title="Homepage">
-  <PageHeader title="Homepage" subtitle="Hero slides, the side image and which sections show on the store's home page.">
+  <PageHeader title="Homepage" subtitle="The big banner slides, the side image and which sections show on the store's home page.">
     <a slot="actions" href={storeUrl} target="_blank" rel="noopener" class="btn"><Icon name="external" /> Preview store</a>
   </PageHeader>
   <div class="tabs" role="tablist">
     {TABS.map(([t, label]) => (
       <button type="button" role="tab" id={`tab-${t}`} aria-controls={`panel-${t}`} aria-selected={t === tab ? "true" : "false"} data-tab={t}
-        class="tab">{label}{t === "slides" && <span class="tab-count">{slides.length}</span>}</button>
+        class="tab inline-flex items-center gap-2"><Icon name={TAB_ICON[t]} class="size-4 shrink-0" />{label}{t === "slides" && <span class="tab-count">{slides.length}</span>}{t === "sections" && <span class="tab-count">{homeCount}</span>}</button>
     ))}
   </div>
 
   <div role="tabpanel" id="panel-slides" aria-labelledby="tab-slides" hidden={tab !== "slides"}>
-  <form class="panel mb-4 flex max-w-5xl flex-wrap items-end gap-3 p-4" data-interval-form>
-    <div><label class="label" for="h-interval">Seconds between slides ({HERO_INTERVAL.min}–{HERO_INTERVAL.max})</label>
-      <input id="h-interval" type="number" name="heroInterval" value={settings.heroInterval} min={HERO_INTERVAL.min} max={HERO_INTERVAL.max} step="1" required class="input w-24" /></div>
-    <button type="submit" class="btn btn-primary">Save</button>
-  </form>
-  <p class="mb-4 text-sm text-muted">
-    Slides at the top of the store's home page, top first. {activeCount} of {MAX_ACTIVE_HERO_SLIDES} active.
-    A slide shows while it's active and inside its dates (empty = no limit). Link: a path like <code>/men/all</code> or a full https:// link.
-  </p>
+  <div class="mb-6 grid max-w-5xl gap-6 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+    <Card title="Slideshow" subtitle="How long each slide stays before the next." icon="clock" tone="blue">
+      <form class="flex flex-wrap items-end gap-3" data-interval-form>
+        <div><label class="label" for="h-interval">Seconds ({HERO_INTERVAL.min}–{HERO_INTERVAL.max})</label>
+          <input id="h-interval" type="number" name="heroInterval" value={settings.heroInterval} min={HERO_INTERVAL.min} max={HERO_INTERVAL.max} step="1" required class="input w-24 tabular-nums" /></div>
+        <button type="submit" class="btn btn-primary">Save</button>
+      </form>
+    </Card>
+    <Card title="Active slides" subtitle="Top first. A slide shows while it's active and inside its dates." icon="image" tone={activeCount === 0 ? "accent" : "green"} class={activeCount === 0 ? "needs-action" : undefined}>
+      <p class="flex items-baseline gap-1.5"><span class:list={["text-[2rem] leading-none font-semibold tabular-nums", activeCount === 0 && "text-accent"]}>{activeCount}</span><span class="text-sm text-muted">of {MAX_ACTIVE_HERO_SLIDES} allowed</span></p>
+      <p class="help">Link: a path like <code>/men/all</code> or a full https:// link.</p>
+    </Card>
+  </div>
 
   <div class="max-w-5xl" data-collapse-group data-slides-group>
-  <div class="mb-2 flex justify-end"><button type="button" class="btn btn-ghost btn-sm" data-collapse-all>Expand all</button></div>
+  {slides.length === 0 && <div class="card mb-4"><EmptyState title="No slides yet." text="Add the first one below so the home page opens with a banner." compact /></div>}
+  <div class="mb-3 flex items-center justify-between gap-3"><h2 class="section-title">Slides</h2><button type="button" class="btn btn-ghost btn-sm" data-collapse-all>Expand all</button></div>
   <ol class="space-y-2" data-slides>
     {rows.map((s, i) => (
       <li data-slide data-id={s.id} data-collapse-item>
@@ -59,16 +68,17 @@ const thumb = (key: string) => (key.startsWith("dev/") ? `/media/${key}` : `/med
               <button type="button" class="btn btn-ghost btn-sm btn-icon h-6" data-move="-1" aria-label={`Move slide ${i + 1} up`} disabled={i === 0}><Icon name="chevron-up" /></button>
               <button type="button" class="btn btn-ghost btn-sm btn-icon h-6" data-move="1" aria-label={`Move slide ${i + 1} down`} disabled={i === slides.length - 1}><Icon name="chevron-down" /></button>
             </span>
-          ) : <span class="w-7 text-center text-lg text-muted" aria-hidden="true">＋</span>}
-          {s.desktopImageKey ? <img src={thumb(s.desktopImageKey)} alt="" width="90" height="50" loading="lazy" class="h-[50px] w-[90px] shrink-0 rounded-sm border border-line object-cover" />
-            : <span class="h-[50px] w-[90px] shrink-0 rounded-sm border border-dashed border-line"></span>}
+          ) : <span class="icon-tile tone-neutral" aria-hidden="true"><Icon name="plus" class="size-[1.125rem]" /></span>}
+          {s.desktopImageKey ? <img src={thumb(s.desktopImageKey)} alt="" width="90" height="50" loading="lazy" class="h-[50px] w-[90px] shrink-0 rounded-md border border-line object-cover max-sm:hidden" />
+            : <span class="h-[50px] w-[90px] shrink-0 rounded-md border border-dashed border-line-strong max-sm:hidden"></span>}
           <span class="min-w-0 flex-1">
-            <span class="block truncate text-sm font-medium">{s.id ? `${i + 1}. ${s.link}` : "New slide"}</span>
+            <span class="block truncate text-sm font-medium">{s.id ? <><span class="text-muted tabular-nums">{i + 1}.</span> {s.link}</> : "Add a slide"}</span>
+            {!s.id && <span class="block text-xs text-muted">Desktop + phone image, link and alt text</span>}
             {s.id && <span class="block text-xs text-muted" data-range data-from={s.startsAt ?? ""} data-to={s.endsAt ?? ""}>Always</span>}
           </span>
           <span data-dirty-dot hidden class="size-2 shrink-0 rounded-full bg-accent" title="Unsaved changes"><span class="sr-only">Unsaved changes</span></span>
-          <label class="flex items-center gap-1.5 text-xs"><input type="checkbox" name="active" form={`slide-${i}`} checked={s.active} data-active-toggle={s.id ? "" : undefined} /> Active</label>
-          <button type="button" class="btn btn-sm" data-collapse-toggle aria-expanded="false" aria-controls={`slide-body-${i}`}>Edit <Icon name="chevron-down" class="chev size-4" /></button>
+          <label class="flex items-center gap-2 text-xs font-medium text-muted"><span class="max-sm:sr-only">Active</span><input type="checkbox" class="toggle" name="active" form={`slide-${i}`} checked={s.active} data-active-toggle={s.id ? "" : undefined} /></label>
+          <button type="button" class="btn btn-sm" data-collapse-toggle aria-expanded="false" aria-controls={`slide-body-${i}`}>{s.id ? "Edit" : "Add"} <Icon name="chevron-down" class="chev size-4" /></button>
         </div>
         <div id={`slide-body-${i}`} data-collapse-body hidden class="border-t border-line">
         <form id={`slide-${i}`} class="grid gap-3 p-4 sm:grid-cols-2" data-slide-form>
@@ -92,11 +102,12 @@ const thumb = (key: string) => (key.startsWith("dev/") ? `/media/${key}` : `/med
   </div>
 
   <div role="tabpanel" id="panel-side" aria-labelledby="tab-side" hidden={tab !== "side"}>
+    <p class="mb-4 max-w-3xl text-sm text-muted">One tall image beside the slides on desktop (phones show only the slides). None = the slides use the full width.</p>
     <section class="max-w-3xl" data-collapse-group>
       <div data-collapse-item>
         <div class="flex cursor-pointer items-center gap-3 px-4 py-2.5" data-collapse-head>
-          {settings.heroSide.imageKey ? <img src={thumb(settings.heroSide.imageKey)} alt="" width="40" height="50" loading="lazy" class="h-[50px] w-10 shrink-0 rounded-sm border border-line object-cover" />
-            : <span class="h-[50px] w-10 shrink-0 rounded-sm border border-dashed border-line"></span>}
+          {settings.heroSide.imageKey ? <img src={thumb(settings.heroSide.imageKey)} alt="" width="40" height="50" loading="lazy" class="h-[50px] w-10 shrink-0 rounded-md border border-line object-cover" />
+            : <span class="grid h-[50px] w-10 shrink-0 place-items-center rounded-md border border-dashed border-line-strong text-subtle"><Icon name="image" /></span>}
           <span class="min-w-0 flex-1">
             <span class="block text-sm font-medium">Side image</span>
             <span class="block truncate text-xs text-muted">{settings.heroSide.imageKey ? settings.heroSide.link || "No link" : "None: the slides use the full width"}</span>
@@ -116,34 +127,40 @@ const thumb = (key: string) => (key.startsWith("dev/") ? `/media/${key}` : `/med
     </section>
   </div>
 
-  <div role="tabpanel" id="panel-sections" aria-labelledby="tab-sections" hidden={tab !== "sections"} class="flex max-w-3xl flex-col gap-4">
-    <section class="panel">
-      <div class="panel-h">Product sections</div>
-      <form class="grid gap-2 p-4" data-sections-form>
-        <label class="flex items-center gap-2 text-sm"><input type="checkbox" name="newArrivals" checked={settings.homeSections.newArrivals} /> Show "New arrivals"</label>
-        <label class="flex items-center gap-2 text-sm"><input type="checkbox" name="bestSelling" checked={settings.homeSections.bestSelling} /> Show "Best selling"</label>
-        <div><button type="submit" class="btn btn-primary mt-2">Save sections</button></div>
-      </form>
-    </section>
-    <section class="panel">
-      <div class="panel-h">Shop by category</div>
+  <div role="tabpanel" id="panel-sections" aria-labelledby="tab-sections" hidden={tab !== "sections"}>
+    <div class="grid max-w-5xl gap-6 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
+    <Card title="Shop by category" subtitle="The round category row. Lower order shows first; a category with no active products stays hidden." icon="grid" tone="violet" flush class="lg:order-first">
       <form data-home-form>
-        <p class="px-4 pt-3 text-xs text-muted">Tick the categories for the home page row. Lower order shows first. A category with no active products stays hidden. Category names and landing cards are on <a href="/categories" class="link">Categories</a>.</p>
-        <table class="tbl">
-          <thead><tr><th>Category</th><th>On home</th><th>Home order</th></tr></thead>
+        {homeOrder.length === 0 ? <EmptyState title="No categories yet." text="Make categories first, then pick the ones for the home page." compact><a href="/categories" class="btn">Go to Categories</a></EmptyState> : (
+        <table class="tbl tbl-stack">
+          <thead><tr><th>Category</th><th class="w-28">On home</th><th class="w-32">Home order</th></tr></thead>
           <tbody>
             {homeOrder.map((c) => (
               <tr data-home-row data-category-id={c.id}>
-                <td>{c.name} {!c.active && <span class="pill border-line text-muted">inactive</span>}</td>
-                <td><input type="checkbox" name="showOnHome" checked={c.showOnHome} aria-label={`Show ${c.name} on the home page`} /></td>
-                <td><input type="number" name="homeSortOrder" value={c.homeSortOrder} min="0" max="10000" step="1" class="input w-20" aria-label={`Home order of ${c.name}`} /></td>
+                <td data-stack="full"><span class="font-medium">{c.name}</span> {!c.active && <span class="pill pill-outline ml-1">inactive</span>}</td>
+                <td data-label="On home"><input type="checkbox" name="showOnHome" class="toggle" checked={c.showOnHome} aria-label={`Show ${c.name} on the home page`} /></td>
+                <td data-label="Home order"><input type="number" name="homeSortOrder" value={c.homeSortOrder} min="0" max="10000" step="1" class="input w-24 tabular-nums" aria-label={`Home order of ${c.name}`} /></td>
               </tr>
             ))}
           </tbody>
         </table>
-        <div class="p-3"><button type="submit" class="btn btn-primary">Save category row</button></div>
+        )}
+        <div class="flex flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-3 md:px-6">
+          <p class="text-[0.8125rem] text-muted">Names and landing cards are on <a href="/categories" class="link">Categories</a>.</p>
+          <button type="submit" class="btn btn-primary" disabled={homeOrder.length === 0}>Save category row</button>
+        </div>
       </form>
-    </section>
+    </Card>
+    <Card title="Product sections" subtitle="Rows of products under the banner." icon="layers" tone="amber" flush>
+      <form data-sections-form>
+        <ul class="divide-y divide-line">
+          <li><label class="flex items-center justify-between gap-3 px-5 py-3.5 md:px-6"><span><span class="block text-sm font-medium">New arrivals</span><span class="block text-[0.8125rem] text-muted">Up to 10 of the newest products.</span></span><input type="checkbox" name="newArrivals" class="toggle" checked={settings.homeSections.newArrivals} /></label></li>
+          <li><label class="flex items-center justify-between gap-3 px-5 py-3.5 md:px-6"><span><span class="block text-sm font-medium">Best selling</span><span class="block text-[0.8125rem] text-muted">Up to 10 best sellers in stock.</span></span><input type="checkbox" name="bestSelling" class="toggle" checked={settings.homeSections.bestSelling} /></label></li>
+        </ul>
+        <div class="border-t border-line px-5 py-3 md:px-6"><button type="submit" class="btn btn-primary">Save sections</button></div>
+      </form>
+    </Card>
+    </div>
   </div>
 </Base>
 

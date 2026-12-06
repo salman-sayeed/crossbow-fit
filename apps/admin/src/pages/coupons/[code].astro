@@ -2,6 +2,8 @@
 import { env } from "cloudflare:workers";
 import { couponStatus, getCouponByCode, listOrders } from "@crossbow/core/db/admin";
 import Base from "../../layouts/Base.astro";
+import Card from "../../components/ui/Card.astro";
+import Icon from "../../components/Icon.astro";
 import EmptyState from "../../components/ui/EmptyState.astro";
 import PageHeader from "../../components/ui/PageHeader.astro";
 import CouponForm from "../../components/CouponForm.astro";
@@ -21,21 +23,20 @@ if (!coupon) Astro.response.status = 404;
 <Base title={coupon?.code ?? "Coupon not found"}>
   {!coupon ? <div class="card"><EmptyState title="Coupon not found"><a href="/coupons" class="btn">Back to coupons</a></EmptyState></div> : (
     <>
-      <PageHeader title={coupon.code} back={{ href: "/coupons", label: "Coupons" }}>
-        <span slot="meta" class:list={["pill", COUPON_STATUS_CLASS[couponStatus(coupon)]]}>{couponStatus(coupon)}</span>
+      <PageHeader title={coupon.code} subtitle="Edit the discount, dates and limit. Orders that used it are below." back={{ href: "/coupons", label: "Coupons" }}>
+        <span slot="meta" class:list={["pill capitalize", COUPON_STATUS_CLASS[couponStatus(coupon)]]}>{couponStatus(coupon)}</span>
       </PageHeader>
       <CouponForm coupon={coupon} />
       {showOrders && (
-        <section class="panel mt-4" id="orders">
-          <div class="panel-h">Orders with this coupon <span class="text-muted">used {coupon.usedCount} time{coupon.usedCount === 1 ? "" : "s"}</span></div>
-          <OrdersTable orders={orders} empty="No orders have used this coupon yet." />
+        <Card title="Orders with this coupon" subtitle={`Used ${coupon.usedCount} time${coupon.usedCount === 1 ? "" : "s"}${coupon.usageLimit ? ` of ${coupon.usageLimit}` : ""}`} icon="orders" flush class="mt-6" id="orders">
+          <OrdersTable orders={orders} empty="No orders have used this coupon yet." emptyText="Share the code with your customers to get the first one." />
           {(cursor || nextCursor) && (
-            <div class="flex justify-between p-3">
-              {cursor ? <a href="?#orders" class="btn btn-sm">« First page</a> : <span />}
-              {nextCursor && <a href={`?cursor=${encodeURIComponent(nextCursor)}#orders`} class="btn btn-sm">Next page »</a>}
+            <div class="flex justify-between border-t border-line px-5 py-3 md:px-6">
+              {cursor ? <a href="?#orders" class="btn btn-sm"><Icon name="chevron-left" /> First page</a> : <span />}
+              {nextCursor && <a href={`?cursor=${encodeURIComponent(nextCursor)}#orders`} class="btn btn-sm">Next page <Icon name="chevron-right" /></a>}
             </div>
           )}
-        </section>
+        </Card>
       )}
     </>
   )}
