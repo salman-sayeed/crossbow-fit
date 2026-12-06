@@ -3,40 +3,58 @@
 import type { Coupon } from "@crossbow/core/db/admin";
 import { DEFAULT_CURRENCY } from "@crossbow/core/constants";
 import { couponSummary, isoToDhakaInput } from "../lib/coupons.ts";
+import Card from "./ui/Card.astro";
+import Icon from "./Icon.astro";
 interface Props { coupon: Coupon | null }
 const { coupon } = Astro.props;
 const c = coupon ?? { code: "", type: "percent", value: 10, maxDiscount: null, minSubtotal: 0, startsAt: null, endsAt: null, usageLimit: null, active: true };
 ---
-<form id="coupon-form" class="flex max-w-3xl flex-col gap-4" data-code={coupon?.code ?? ""} data-currency={DEFAULT_CURRENCY}>
-  <section class="panel grid gap-3 p-4 sm:grid-cols-2">
-    <div class="sm:col-span-2">
+<form id="coupon-form" class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start" data-code={coupon?.code ?? ""} data-currency={DEFAULT_CURRENCY}>
+  <div class="flex min-w-0 flex-col gap-6">
+    <Card title="Code" subtitle="What customers type at checkout." icon="ticket" tone="accent">
       <label class="label" for="cp-code">Code</label>
       <div class="flex gap-2">
         <input id="cp-code" name="code" required maxlength="40" pattern="[A-Za-z0-9_\-]+" value={c.code} readonly={!!coupon}
-          class="input font-mono uppercase" placeholder="WELCOME10" autocomplete="off" />
-        {!coupon && <button type="button" id="cp-generate" class="btn">Generate</button>}
+          class="input font-mono tracking-wide uppercase" placeholder="WELCOME10" autocomplete="off" />
+        {!coupon && <button type="button" id="cp-generate" class="btn"><Icon name="hash" /> Generate</button>}
       </div>
-      {coupon && <p class="mt-1 text-xs text-muted">The code can't change after it's created.</p>}
-    </div>
-    <div>
-      <label class="label" for="cp-type">Type</label>
-      <select id="cp-type" name="type" class="input">
-        <option value="percent" selected={c.type === "percent"}>Percent (%)</option>
-        <option value="fixed" selected={c.type === "fixed"}>Fixed amount</option>
-      </select>
-    </div>
-    <div><label class="label" for="cp-value">Value</label><input id="cp-value" name="value" type="number" min="1" step="1" required value={c.value} class="input" /></div>
-    <div data-percent-only><label class="label" for="cp-max">Max discount (optional)</label><input id="cp-max" name="maxDiscount" type="number" min="1" step="1" value={c.maxDiscount ?? ""} class="input" /></div>
-    <div><label class="label" for="cp-min">Min subtotal</label><input id="cp-min" name="minSubtotal" type="number" min="0" step="1" value={c.minSubtotal} class="input" /></div>
-    <div><label class="label" for="cp-start">Starts (Dhaka time, optional)</label><input id="cp-start" name="startsAt" type="datetime-local" value={isoToDhakaInput(c.startsAt)} class="input" /></div>
-    <div><label class="label" for="cp-end">Ends (Dhaka time, optional)</label><input id="cp-end" name="endsAt" type="datetime-local" value={isoToDhakaInput(c.endsAt)} class="input" /></div>
-    <div><label class="label" for="cp-limit">Usage limit (optional)</label><input id="cp-limit" name="usageLimit" type="number" min="1" step="1" value={c.usageLimit ?? ""} class="input" placeholder="Unlimited" /></div>
-    <label class="flex items-center gap-2 self-end pb-2"><input type="checkbox" name="active" checked={c.active} /> Active</label>
-    <p class="sm:col-span-2 rounded-sm border border-line bg-canvas px-3 py-2 text-sm" aria-live="polite">
-      <span class="text-muted">Preview:</span> <strong id="cp-preview">{couponSummary(c, DEFAULT_CURRENCY)}</strong>
-    </p>
-  </section>
-  <div class="savebar">
+      <p class="help">{coupon ? "The code can't change after it's created: orders refer to it." : "Letters, numbers, - and _. Saved in capitals."}</p>
+    </Card>
+    <Card title="Discount" subtitle="Taken off the subtotal, never off delivery." icon="tag" tone="green">
+      <div class="grid gap-4 sm:grid-cols-2">
+        <div>
+          <label class="label" for="cp-type">Type</label>
+          <select id="cp-type" name="type" class="input">
+            <option value="percent" selected={c.type === "percent"}>Percent (%)</option>
+            <option value="fixed" selected={c.type === "fixed"}>Fixed amount</option>
+          </select>
+        </div>
+        <div><label class="label" for="cp-value">Value</label><input id="cp-value" name="value" type="number" min="1" step="1" required value={c.value} class="input" /></div>
+        <div data-percent-only><label class="label" for="cp-max">Max discount <span class="font-normal text-muted">(optional)</span></label><input id="cp-max" name="maxDiscount" type="number" min="1" step="1" value={c.maxDiscount ?? ""} class="input" placeholder="No cap" /></div>
+        <div><label class="label" for="cp-min">Min subtotal</label><input id="cp-min" name="minSubtotal" type="number" min="0" step="1" value={c.minSubtotal} class="input" /></div>
+      </div>
+    </Card>
+    <Card title="When and how often" subtitle="Dhaka time. Leave empty for no limit." icon="clock" tone="blue">
+      <div class="grid gap-4 sm:grid-cols-2">
+        <div><label class="label" for="cp-start">Starts</label><input id="cp-start" name="startsAt" type="datetime-local" value={isoToDhakaInput(c.startsAt)} class="input" /></div>
+        <div><label class="label" for="cp-end">Ends</label><input id="cp-end" name="endsAt" type="datetime-local" value={isoToDhakaInput(c.endsAt)} class="input" /></div>
+        <div><label class="label" for="cp-limit">Usage limit</label><input id="cp-limit" name="usageLimit" type="number" min="1" step="1" value={c.usageLimit ?? ""} class="input" placeholder="Unlimited" /></div>
+      </div>
+    </Card>
+  </div>
+
+  <aside class="flex flex-col gap-6 lg:sticky lg:top-24">
+    <Card title="Summary" icon="info">
+      <p class="font-mono text-lg font-semibold tracking-wide" data-code-echo>{c.code || "—"}</p>
+      <p class="mt-1 text-[0.9375rem]" aria-live="polite"><strong id="cp-preview" class="font-medium">{couponSummary(c, DEFAULT_CURRENCY)}</strong></p>
+      <label class="mt-5 flex items-center justify-between gap-3 border-t border-line pt-4">
+        <span><span class="block text-sm font-medium">Active</span><span class="block text-[0.8125rem] text-muted">Off = customers get "not found".</span></span>
+        <input type="checkbox" name="active" class="toggle" checked={c.active} />
+      </label>
+    </Card>
+  </aside>
+
+  <div class="savebar lg:col-span-2">
     <span id="dirty-note" class="savebar-dirty" hidden>Unsaved changes</span>
     <span class="savebar-actions"><button type="button" class="btn btn-ghost" data-discard>Discard</button><button type="submit" class="btn btn-primary">{coupon ? "Save coupon" : "Create coupon"}</button></span>
   </div>
@@ -83,13 +101,16 @@ const c = coupon ?? { code: "", type: "percent", value: 10, maxDiscount: null, m
       el<HTMLElement>("cp-preview").textContent = couponSummary(values(), currency);
     };
     form.addEventListener("input", () => { dirty = true; note.hidden = false; refresh(); });
-    code.addEventListener("input", () => { if (!existing) code.value = code.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ""); });
+    const echo = form.querySelector<HTMLElement>("[data-code-echo]")!;
+    const echoCode = () => { echo.textContent = code.value || "—"; };
+    code.addEventListener("input", () => { if (!existing) code.value = code.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ""); echoCode(); });
     refresh();
 
     document.getElementById("cp-generate")?.addEventListener("click", () => {
       const abc = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no 0/O, 1/I
       const bytes = crypto.getRandomValues(new Uint8Array(8));
       code.value = Array.from(bytes, (b) => abc[b % abc.length]).join("");
+      echoCode();
       dirty = true; note.hidden = false;
     });
 

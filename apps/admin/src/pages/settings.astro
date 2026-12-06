@@ -9,6 +9,7 @@ import { can } from "@crossbow/core/permissions";
 import { SETTINGS_TABS, SETTINGS_TAB_IDS } from "@crossbow/core/schema";
 import Base from "../layouts/Base.astro";
 import PageHeader from "../components/ui/PageHeader.astro";
+import Card from "../components/ui/Card.astro";
 import { requirePagePermission } from "../lib/auth.ts";
 import { fmtDate } from "../lib/orders-ui.ts";
 const admin = await requirePagePermission(Astro, "settings.edit");
@@ -18,103 +19,149 @@ const tabs = SETTINGS_TAB_IDS.filter((t) => can(admin, SETTINGS_TABS[t].permissi
 const asked = Astro.url.searchParams.get("tab");
 const tab = tabs.find((t) => t === asked) ?? tabs[0]!;
 const [s, changes] = await Promise.all([getSettings(env.DB), getLastChanges(env.DB, tabs.map((t) => `settings.${t}`))]);
-const PAY_LABEL = { cod: "Cash on delivery", bkash: "bKash", nagad: "Nagad", bank: "Bank transfer (footer badge only)", card: "Card (footer badge only)" } as const;
+const PAY_LABEL = {
+  cod: ["Cash on delivery", "Customer pays the courier."],
+  bkash: ["bKash", "Sent to the number above, verified by the team."],
+  nagad: ["Nagad", "Sent to the number above, verified by the team."],
+  bank: ["Bank transfer", "Footer badge only."],
+  card: ["Card", "Footer badge only (no card payments yet)."],
+} as const;
+const PAY_ICON = { cod: "cash", bkash: "wallet", nagad: "wallet", bank: "store", card: "card" } as const;
+const TAB_ICON = { general: "cog", contact: "phone", delivery: "truck", payments: "wallet" } as const;
+const TAB_HELP = {
+  general: "Close the store for holidays or a stock count, and open it again here.",
+  contact: "Empty fields are hidden on the store. Links must start with https://.",
+  delivery: "Charges are whole taka. Checkout and new orders use them at once; existing orders keep theirs.",
+  payments: "Only the sysadmin sees this tab. Number changes apply to new orders.",
+} as const;
+const initials = (name: string | null) => (name ?? "?").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("") || "?";
 ---
 <Base title="Settings">
-  <PageHeader title="Settings" />
+  <PageHeader title="Settings" subtitle="How the store runs: opening, announcements, contact details, delivery and payments. Each tab saves on its own." />
   <div class="tabs" role="tablist">
     {tabs.map((t) => (
       <button type="button" role="tab" id={`tab-${t}`} aria-controls={`panel-${t}`} aria-selected={t === tab ? "true" : "false"} data-tab={t}
-        class="tab">{SETTINGS_TABS[t].label}</button>
+        class="tab inline-flex items-center gap-2"><Icon name={TAB_ICON[t]} class="size-4 shrink-0" />{SETTINGS_TABS[t].label}</button>
     ))}
   </div>
 
   {tabs.map((t) => {
     const c = changes[`settings.${t}`];
     return (
-      <form role="tabpanel" id={`panel-${t}`} aria-labelledby={`tab-${t}`} hidden={t !== tab} data-settings={t} class="flex max-w-3xl flex-col gap-4" novalidate>
-        <p class="text-xs text-muted">{c ? `Last changed by ${c.by ?? "unknown"} · ${fmtDate(c.at)}` : "Not changed yet."}</p>
-
+      <form role="tabpanel" id={`panel-${t}`} aria-labelledby={`tab-${t}`} hidden={t !== tab} data-settings={t} class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start" novalidate>
+        <div class="flex min-w-0 flex-col gap-6">
         {t === "general" && (
           <>
-            <section class="panel grid gap-2 p-4">
-              <label class="flex items-center gap-2 text-sm font-medium"><input type="checkbox" name="storeOpen" checked={s.storeOpen} /> Store open (taking orders)</label>
-              <p class="text-xs text-muted">When closed, checkout shows a "not taking orders right now" message and no order can be placed.</p>
-            </section>
-            <section class="panel">
-              <div class="panel-h">Announcement bar <button type="button" class="btn btn-sm" data-ann-add>+ Add</button></div>
-              <ol class="grid gap-2 p-4" data-ann-list>
+            <Card title="Store status" subtitle="Whether checkout takes orders." icon="store" tone={s.storeOpen ? "green" : "accent"} class={s.storeOpen ? undefined : "needs-action"}>
+              <label class="flex items-center justify-between gap-4">
+                <span>
+                  <span class="flex items-center gap-2 text-[0.9375rem] font-medium">Store open {s.storeOpen ? <span class="pill pill-green pill-dot">Open</span> : <span class="pill pill-red pill-dot">Closed</span>}</span>
+                  <span class="help block">When closed, checkout shows a "not taking orders right now" message and no order can be placed.</span>
+                </span>
+                <input type="checkbox" name="storeOpen" class="toggle" checked={s.storeOpen} />
+              </label>
+            </Card>
+            <Card title="Announcement bar" subtitle="Up to 10 messages at the top of the store, in this order. None = no bar." icon="message" tone="violet" flush>
+              <Fragment slot="actions"><button type="button" class="btn btn-sm" data-ann-add><Icon name="plus" /> Add</button></Fragment>
+              <ol class="grid gap-2 px-5 py-4 md:px-6" data-ann-list>
                 {s.announcements.map((a) => (
                   <li class="flex gap-1" data-ann>
                     <input class="input" value={a} maxlength="200" aria-label="Announcement" />
-                    <button type="button" class="btn btn-ghost btn-sm btn-icon" data-ann-move="-1" aria-label="Move up"><Icon name="chevron-up" /></button>
-                    <button type="button" class="btn btn-ghost btn-sm btn-icon" data-ann-move="1" aria-label="Move down"><Icon name="chevron-down" /></button>
-                    <button type="button" class="btn btn-ghost btn-sm btn-icon" data-ann-remove aria-label="Remove"><Icon name="x" /></button>
+                    <button type="button" class="btn btn-ghost btn-sm btn-icon h-10" data-ann-move="-1" aria-label="Move up"><Icon name="chevron-up" /></button>
+                    <button type="button" class="btn btn-ghost btn-sm btn-icon h-10" data-ann-move="1" aria-label="Move down"><Icon name="chevron-down" /></button>
+                    <button type="button" class="btn btn-ghost btn-sm btn-icon h-10" data-ann-remove aria-label="Remove"><Icon name="x" /></button>
                   </li>
                 ))}
               </ol>
-              <p class="px-4 pb-3 text-xs text-muted">Up to 10 messages, shown in this order. None = no bar.</p>
-            </section>
+              {s.announcements.length === 0 && <p class="px-5 pb-4 text-sm text-muted md:px-6" data-ann-empty>No announcements: the bar is hidden. Add one for a sale or free delivery.</p>}
+            </Card>
           </>
         )}
 
         {t === "contact" && (
           <>
-            <section class="panel grid gap-3 p-4 sm:grid-cols-2">
-              <div><label class="label" for="c-phone">Phone</label><input id="c-phone" name="contact.phone" value={s.contact.phone} class="input" placeholder="+880 1895 681526" inputmode="tel" /></div>
-              <div><label class="label" for="c-wa">WhatsApp</label><input id="c-wa" name="contact.whatsapp" value={s.contact.whatsapp} class="input" placeholder="+880 1895 681526" inputmode="tel" /></div>
-              <div><label class="label" for="c-ms">Messenger link</label><input id="c-ms" name="contact.messenger" value={s.contact.messenger} class="input" placeholder="https://m.me/crossbowfit" type="url" /></div>
-              <div><label class="label" for="c-email">Email</label><input id="c-email" name="contact.email" value={s.contact.email} class="input" type="email" /></div>
-              <div class="sm:col-span-2"><label class="label" for="c-addr">Address</label><input id="c-addr" name="contact.address" value={s.contact.address} maxlength="200" class="input" /></div>
-              <div class="sm:col-span-2"><label class="label" for="c-map">Map link</label><input id="c-map" name="contact.mapUrl" value={s.contact.mapUrl} class="input" type="url" placeholder="https://maps.google.com/…" /></div>
-            </section>
-            <section class="panel grid gap-3 p-4 sm:grid-cols-3">
-              <div><label class="label" for="s-fb">Facebook</label><input id="s-fb" name="socials.facebook" value={s.socials.facebook} class="input" type="url" placeholder="https://facebook.com/…" /></div>
-              <div><label class="label" for="s-ig">Instagram</label><input id="s-ig" name="socials.instagram" value={s.socials.instagram} class="input" type="url" placeholder="https://instagram.com/…" /></div>
-              <div><label class="label" for="s-tt">TikTok</label><input id="s-tt" name="socials.tiktok" value={s.socials.tiktok} class="input" type="url" placeholder="https://tiktok.com/@…" /></div>
-            </section>
-            <p class="text-xs text-muted">Empty fields are hidden on the store. Links must start with https://.</p>
+            <Card title="Contact" subtitle="Shown in the footer, on the Contact page and in the floating contact button." icon="phone" tone="blue">
+              <div class="grid gap-4 sm:grid-cols-2">
+                <div><label class="label" for="c-phone">Phone</label><input id="c-phone" name="contact.phone" value={s.contact.phone} class="input" placeholder="+880 1895 681526" inputmode="tel" /></div>
+                <div><label class="label" for="c-wa">WhatsApp</label><input id="c-wa" name="contact.whatsapp" value={s.contact.whatsapp} class="input" placeholder="+880 1895 681526" inputmode="tel" /></div>
+                <div><label class="label" for="c-ms">Messenger link</label><input id="c-ms" name="contact.messenger" value={s.contact.messenger} class="input" placeholder="https://m.me/crossbowfit" type="url" /></div>
+                <div><label class="label" for="c-email">Email</label><input id="c-email" name="contact.email" value={s.contact.email} class="input" type="email" /></div>
+              </div>
+            </Card>
+            <Card title="Pickup point" subtitle="Address and map link on the Contact page." icon="pin" tone="orange">
+              <div class="grid gap-4">
+                <div><label class="label" for="c-addr">Address</label><input id="c-addr" name="contact.address" value={s.contact.address} maxlength="200" class="input" /></div>
+                <div><label class="label" for="c-map">Map link</label><input id="c-map" name="contact.mapUrl" value={s.contact.mapUrl} class="input" type="url" placeholder="https://maps.google.com/…" /></div>
+              </div>
+            </Card>
+            <Card title="Social" subtitle="Icons in the footer." icon="users" tone="indigo">
+              <div class="grid gap-4 sm:grid-cols-3">
+                <div><label class="label" for="s-fb">Facebook</label><input id="s-fb" name="socials.facebook" value={s.socials.facebook} class="input" type="url" placeholder="https://facebook.com/…" /></div>
+                <div><label class="label" for="s-ig">Instagram</label><input id="s-ig" name="socials.instagram" value={s.socials.instagram} class="input" type="url" placeholder="https://instagram.com/…" /></div>
+                <div><label class="label" for="s-tt">TikTok</label><input id="s-tt" name="socials.tiktok" value={s.socials.tiktok} class="input" type="url" placeholder="https://tiktok.com/@…" /></div>
+              </div>
+            </Card>
           </>
         )}
 
         {t === "delivery" && (
           <>
-            <section class="panel">
-              <div class="panel-h">Delivery zones</div>
-              <table class="tbl">
-                <thead><tr><th>Label (shown at checkout)</th><th class="w-32">Charge</th></tr></thead>
+            <Card title="Delivery zones" subtitle="The zone comes from the district: Dhaka city / outside the city, Gazipur and Narayanganj = suburb, the rest = outside Dhaka." icon="truck" tone="blue" flush>
+              <table class="tbl tbl-stack">
+                <thead><tr><th>Label (shown at checkout)</th><th class="w-40">Charge</th></tr></thead>
                 <tbody>{s.deliveryZones.map((z) => (
                   <tr data-zone={z.id}>
-                    <td><input class="input" name="label" value={z.label} maxlength="80" aria-label={`Label for ${z.id}`} /><span class="text-xs text-muted">{z.id}</span></td>
-                    <td><input class="input" name="charge" type="number" min="0" step="1" value={z.charge} aria-label={`Charge for ${z.id}`} /></td>
+                    <td data-stack="full"><input class="input" name="label" value={z.label} maxlength="80" aria-label={`Label for ${z.id}`} /><span class="mt-1 block font-mono text-xs text-subtle">{z.id}</span></td>
+                    <td data-stack="full"><span class="mb-1 block text-[0.8125rem] font-medium text-muted md:hidden">Charge</span><input class="input tabular-nums" name="charge" type="number" min="0" step="1" value={z.charge} aria-label={`Charge for ${z.id}`} /></td>
                   </tr>
                 ))}</tbody>
               </table>
-              <p class="px-4 py-3 text-xs text-muted">The zone comes from the district: Dhaka city / outside the city, Gazipur and Narayanganj = suburb, the rest = outside Dhaka.</p>
-            </section>
-            <section class="panel p-4">
-              <label class="label" for="d-note">Delivery note (product page)</label>
+            </Card>
+            <Card title="Delivery note" subtitle="A line under the buy box on every product page." icon="info" tone="neutral">
+              <label class="label" for="d-note">Note</label>
               <textarea id="d-note" name="deliveryNote" rows="2" maxlength="300" class="input">{s.deliveryNote}</textarea>
-            </section>
+            </Card>
           </>
         )}
 
         {t === "payments" && (
           <>
-            <section class="panel grid gap-3 p-4 sm:grid-cols-2">
-              <div><label class="label" for="p-bkash">bKash number</label><input id="p-bkash" name="paymentNumbers.bkash" value={s.paymentNumbers.bkash} class="input" inputmode="tel" placeholder="017XXXXXXXX" /></div>
-              <div><label class="label" for="p-nagad">Nagad number</label><input id="p-nagad" name="paymentNumbers.nagad" value={s.paymentNumbers.nagad} class="input" inputmode="tel" placeholder="017XXXXXXXX" /></div>
-              <p class="text-xs text-muted sm:col-span-2">Customers send money to these numbers. bKash/Nagad are offered at checkout only when switched on below and a number is set.</p>
-            </section>
-            <section class="panel grid gap-2 p-4">
-              {(Object.keys(PAY_LABEL) as (keyof typeof PAY_LABEL)[]).map((m) => (
-                <label class="flex items-center gap-2 text-sm"><input type="checkbox" name={`paymentMethods.${m}`} checked={s.paymentMethods[m]} /> {PAY_LABEL[m]}</label>
-              ))}
-            </section>
+            <Card title="Receiving numbers" subtitle="Customers send bKash / Nagad money to these numbers." icon="wallet" tone="amber">
+              <div class="grid gap-4 sm:grid-cols-2">
+                <div><label class="label" for="p-bkash">bKash number</label><input id="p-bkash" name="paymentNumbers.bkash" value={s.paymentNumbers.bkash} class="input tabular-nums" inputmode="tel" placeholder="017XXXXXXXX" /></div>
+                <div><label class="label" for="p-nagad">Nagad number</label><input id="p-nagad" name="paymentNumbers.nagad" value={s.paymentNumbers.nagad} class="input tabular-nums" inputmode="tel" placeholder="017XXXXXXXX" /></div>
+              </div>
+            </Card>
+            <Card title="Payment methods" subtitle="bKash / Nagad are offered at checkout only when on here and a number is set." icon="card" tone="green" flush>
+              <ul class="divide-y divide-line">
+                {(Object.keys(PAY_LABEL) as (keyof typeof PAY_LABEL)[]).map((m) => (
+                  <li>
+                    <label class="flex items-center gap-3 px-5 py-3.5 md:px-6">
+                      <span class="icon-tile tone-neutral"><Icon name={PAY_ICON[m]} class="size-[1.125rem]" /></span>
+                      <span class="min-w-0 flex-1"><span class="block text-sm font-medium">{PAY_LABEL[m][0]}</span><span class="block text-[0.8125rem] text-muted">{PAY_LABEL[m][1]}</span></span>
+                      <input type="checkbox" name={`paymentMethods.${m}`} class="toggle" checked={s.paymentMethods[m]} />
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            </Card>
           </>
         )}
+        </div>
 
-        <div class="savebar">
+        <aside class="flex flex-col gap-6 lg:sticky lg:top-24">
+          <Card title="Last change" icon="clock">
+            {c ? (
+              <div class="flex items-center gap-3">
+                <span class="avatar">{initials(c.by)}</span>
+                <p class="min-w-0 text-sm"><span class="block font-medium">{c.by ?? "Unknown"}</span><span class="block text-muted tabular-nums">{fmtDate(c.at)}</span></p>
+              </div>
+            ) : <p class="text-sm text-muted">Not changed yet.</p>}
+            <p class="help mt-4 border-t border-line pt-4">{TAB_HELP[t]}</p>
+          </Card>
+        </aside>
+
+        <div class="savebar lg:col-span-2">
           <span class="savebar-dirty" data-dirty hidden>Unsaved changes</span>
           <span class="savebar-actions"><button type="button" class="btn btn-ghost" data-discard>Discard</button><button type="submit" class="btn btn-primary">Save {SETTINGS_TABS[t].label.toLowerCase()}</button></span>
         </div>
@@ -125,9 +172,9 @@ const PAY_LABEL = { cod: "Cash on delivery", bkash: "bKash", nagad: "Nagad", ban
   <template id="ann-tpl">
     <li class="flex gap-1" data-ann>
       <input class="input" maxlength="200" aria-label="Announcement" />
-      <button type="button" class="btn btn-ghost btn-sm btn-icon" data-ann-move="-1" aria-label="Move up"><Icon name="chevron-up" /></button>
-      <button type="button" class="btn btn-ghost btn-sm btn-icon" data-ann-move="1" aria-label="Move down"><Icon name="chevron-down" /></button>
-      <button type="button" class="btn btn-ghost btn-sm btn-icon" data-ann-remove aria-label="Remove"><Icon name="x" /></button>
+      <button type="button" class="btn btn-ghost btn-sm btn-icon h-10" data-ann-move="-1" aria-label="Move up"><Icon name="chevron-up" /></button>
+      <button type="button" class="btn btn-ghost btn-sm btn-icon h-10" data-ann-move="1" aria-label="Move down"><Icon name="chevron-down" /></button>
+      <button type="button" class="btn btn-ghost btn-sm btn-icon h-10" data-ann-remove aria-label="Remove"><Icon name="x" /></button>
     </li>
   </template>
 </Base>
@@ -164,6 +211,7 @@ const PAY_LABEL = { cod: "Cash on delivery", bkash: "bKash", nagad: "Nagad", ban
     if (!annList) return;
     if (annList.children.length >= 10) return toast("At most 10 announcements.", "error");
     annList.appendChild(tpl.content.cloneNode(true));
+    document.querySelector<HTMLElement>("[data-ann-empty]")?.remove();
     annList.lastElementChild?.querySelector("input")?.focus();
     markDirty(annList.closest("form")!);
   });

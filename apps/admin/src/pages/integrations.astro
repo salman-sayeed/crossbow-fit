@@ -5,6 +5,9 @@ import { BREAKER_FAILURES } from "@crossbow/core/constants";
 import { breakerState, defaultIntegrationRow, listIntegrationRows } from "@crossbow/core/db/admin";
 import Base from "../layouts/Base.astro";
 import PageHeader from "../components/ui/PageHeader.astro";
+import Card from "../components/ui/Card.astro";
+import EmptyState from "../components/ui/EmptyState.astro";
+import Icon from "../components/Icon.astro";
 import { requirePagePermission } from "../lib/auth.ts";
 import { PROVIDER_LABEL, configuredProviders, courierContext, providerMode } from "../lib/couriers.ts";
 import { fmtDate } from "../lib/orders-ui.ts";
@@ -27,65 +30,74 @@ const USES: Record<string, string> = {
 const defaultProvider = items.find((i) => i.row.isDefault)?.row.provider ?? "";
 ---
 <Base title="Integrations">
-  <PageHeader title="Integrations" subtitle={`Courier APIs are optional helpers. If one fails or is switched off, everything still works by hand. After ${BREAKER_FAILURES} failures in a row a courier is paused for 15 minutes.`} />
+  <PageHeader title="Integrations" subtitle={`Courier APIs are optional helpers: if one fails or is switched off, everything still works by hand. After ${BREAKER_FAILURES} failures in a row a courier is paused for 15 minutes.`} />
   {items.length === 0 ? (
-    <p class="panel max-w-3xl p-6 text-sm text-muted">No courier has API keys set. Add them as Worker secrets (for example <code>STEADFAST_API_KEY</code> and <code>STEADFAST_SECRET_KEY</code>) and reload.</p>
+    <div class="card">
+      <EmptyState title="No courier connected yet." text="Add a courier's API keys as Worker secrets (for example STEADFAST_API_KEY and STEADFAST_SECRET_KEY), then reload this page." />
+    </div>
   ) : (
-    <div class="grid max-w-3xl gap-4">
-      <section class="panel flex flex-wrap items-end gap-2 p-4">
-        <div class="min-w-48 flex-1">
+    <div class="flex flex-col gap-6">
+      <section class="card flex flex-col gap-4 p-5 sm:flex-row sm:items-end md:p-6">
+        <span class="icon-tile tone-neutral max-sm:hidden"><Icon name="truck" class="size-[1.125rem]" /></span>
+        <div class="min-w-0 flex-1 sm:max-w-sm">
           <label class="label" for="default-courier">Default courier for "Send to courier"</label>
           <select id="default-courier" class="input">
             <option value="">None (choose each time)</option>
             {items.map((i) => <option value={i.row.provider} selected={i.row.provider === defaultProvider}>{PROVIDER_LABEL[i.row.provider]}</option>)}
           </select>
         </div>
-        <button type="button" class="btn btn-sm" data-save-default>Save</button>
+        <button type="button" class="btn btn-primary self-start sm:self-auto" data-save-default>Save default</button>
+        <p class="text-[0.8125rem] text-muted sm:ml-auto sm:max-w-xs sm:text-right">Preselected on the order page. You can still pick another courier for any order.</p>
       </section>
-      {items.map(({ row, state }) => (
-        <section class="panel">
-          <div class="panel-h">{PROVIDER_LABEL[row.provider]}
-            <span class:list={["pill", state === "closed" ? "border-ok text-ok" : state === "open" ? "border-accent bg-accent text-bg" : "border-line text-muted"]}>
-              {state === "closed" ? "Active" : state === "open" ? "Paused" : "Switched off"}
-            </span>
-          </div>
-          <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 p-4 text-sm">
-            <dt class="text-muted">Used for</dt><dd>{USES[row.provider]}</dd>
-            <dt class="text-muted">Keys</dt><dd>Configured · {providerMode(cctx, row.provider)}</dd>
+      <div class="grid gap-6 xl:grid-cols-2 xl:items-start">
+      {items.map(({ row, state }) => {
+        const needsStore = (row.provider === "carrybee" || row.provider === "pathao") && typeof row.config.storeId !== "string";
+        return (
+        <Card title={PROVIDER_LABEL[row.provider]} subtitle={providerMode(cctx, row.provider) ?? undefined} icon="truck" tone={state === "closed" ? "green" : state === "open" ? "accent" : "neutral"} flush class={state === "open" || needsStore ? "needs-action" : undefined}>
+          <span slot="actions" class:list={["pill pill-dot", state === "closed" ? "pill-green" : state === "open" ? "pill-red" : "pill-gray"]}>
+            {state === "closed" ? "Active" : state === "open" ? "Paused" : "Switched off"}
+          </span>
+          <p class="px-5 pt-4 text-sm md:px-6">{USES[row.provider]}</p>
+          <dl class="grid gap-x-6 gap-y-3 px-5 py-4 text-sm sm:grid-cols-[8.5rem_1fr] md:px-6">
+            <dt class="text-muted">Keys</dt><dd class="flex items-center gap-1.5"><Icon name="circle-check" class="size-4 text-ok" /> Configured</dd>
             {(row.provider === "carrybee" || row.provider === "pathao") && (
               <>
                 <dt class="text-muted">Pickup store</dt>
                 <dd class="flex flex-wrap items-center gap-2">
-                  <span>{typeof row.config.storeId === "string" ? `${typeof row.config.storeName === "string" ? `${row.config.storeName} · ` : ""}#${row.config.storeId}` : <span class="text-accent">Not chosen: booking is off until you pick one</span>}</span>
-                  <button type="button" class="btn btn-sm" data-load-stores={row.provider}>Choose…</button>
+                  <span>{!needsStore ? `${typeof row.config.storeName === "string" ? `${row.config.storeName} · ` : ""}#${row.config.storeId}` : <span class="font-medium text-accent">Not chosen: booking is off until you pick one</span>}</span>
+                  <button type="button" class="btn btn-sm" data-load-stores={row.provider}><Icon name="store" /> Choose…</button>
                 </dd>
               </>
             )}
             {(row.provider === "carrybee" || row.provider === "steadfast") && (
               <>
                 <dt class="text-muted">Webhook URL</dt>
-                <dd class="flex flex-wrap items-center gap-2"><code class="break-all text-xs">{hookUrl(row.provider)}</code><button type="button" class="btn btn-sm" data-copy={hookUrl(row.provider)}>Copy</button>
-                  {row.provider === "steadfast" && !cctx.steadfast?.webhookToken && <span class="text-xs text-muted">Optional: set STEADFAST_WEBHOOK_TOKEN to use it (else checked every 2 h)</span>}</dd>
+                <dd class="min-w-0">
+                  <div class="flex items-center gap-2"><code class="min-w-0 flex-1 truncate rounded-md bg-surface-2 px-2.5 py-1.5 text-xs" title={hookUrl(row.provider)}>{hookUrl(row.provider)}</code><button type="button" class="btn btn-sm" data-copy={hookUrl(row.provider)}><Icon name="copy" /> Copy</button></div>
+                  {row.provider === "steadfast" && !cctx.steadfast?.webhookToken && <p class="help">Optional: set STEADFAST_WEBHOOK_TOKEN to use it (else checked every 2 h).</p>}
+                </dd>
               </>
             )}
-            <dt class="text-muted">Last OK</dt><dd>{row.lastOkAt ? fmtDate(row.lastOkAt) : "—"}</dd>
-            <dt class="text-muted">Last error</dt><dd>{row.lastError ? `${row.lastError} (${fmtDate(row.lastErrorAt!)})` : "—"}</dd>
+            <dt class="text-muted">Last OK</dt><dd class="tabular-nums">{row.lastOkAt ? fmtDate(row.lastOkAt) : <span class="text-subtle">Never</span>}</dd>
+            <dt class="text-muted">Last error</dt><dd class:list={["break-words", row.lastError && "text-danger"]}>{row.lastError ? `${row.lastError} (${fmtDate(row.lastErrorAt!)})` : <span class="text-subtle">None</span>}</dd>
             <dt class="text-muted">Breaker</dt><dd>{state === "open" ? `Paused until ${fmtDate(row.disabledUntil!)}` : `${row.failCount} failure${row.failCount === 1 ? "" : "s"} in a row`}</dd>
           </dl>
-          <div class="flex flex-wrap items-center gap-2 border-t border-line px-4 py-3">
-            <button type="button" class="btn btn-sm" data-test={row.provider}>Test connection</button>
-            <button type="button" class="btn btn-sm" data-enable={row.provider} data-to={row.enabled ? "0" : "1"}>{row.enabled ? "Switch off" : "Switch on"}</button>
+          <div class="flex flex-wrap items-center gap-2 border-t border-line px-5 py-3 md:px-6">
+            <button type="button" class="btn btn-sm" data-test={row.provider}><Icon name="plug" /> Test connection</button>
+            <button type="button" class="btn btn-sm btn-ghost" data-enable={row.provider} data-to={row.enabled ? "0" : "1"}>{row.enabled ? "Switch off" : "Switch on"}</button>
             <span class="text-xs text-muted" data-result={row.provider} aria-live="polite"></span>
           </div>
-        </section>
-      ))}
+        </Card>
+        );
+      })}
+      </div>
     </div>
   )}
 </Base>
 
 <dialog id="stores-dlg" class="modal w-[min(94vw,30rem)]" aria-labelledby="stores-h">
   <form method="dialog" class="grid gap-3 p-5">
-    <h2 id="stores-h" class="font-heading text-sm font-bold uppercase tracking-wide">Pickup store</h2>
+    <h2 id="stores-h" class="section-title">Pickup store</h2>
     <p class="text-sm text-muted" data-stores-msg>Loading…</p>
     <div class="grid gap-1" data-stores-list></div>
     <div class="flex justify-end gap-2"><button value="cancel" class="btn btn-sm">Close</button></div>
