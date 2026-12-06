@@ -31,7 +31,7 @@ const storeUrl = env.STORE_URL ?? "https://crossbowfit.studio";
   ) : (
     <>
       <PageHeader title={product.name} back={{ href: "/products", label: "Products" }}>
-        <span slot="meta" class:list={["pill", PRODUCT_STATUS_CLASS[product.status]]}>{product.status}</span>
+        <span slot="meta" class:list={["pill capitalize", PRODUCT_STATUS_CLASS[product.status]]}>{product.status}</span>
         <Fragment slot="actions">
           {product.status === "active" && <a href={`${storeUrl}/product/${product.slug}`} target="_blank" rel="noopener" class="btn"><Icon name="external" /> View in store</a>}
           {can(admin, "products.edit") && <button type="button" id="duplicate" data-id={product.id} class="btn"><Icon name="copy" /> Duplicate (new colour)</button>}

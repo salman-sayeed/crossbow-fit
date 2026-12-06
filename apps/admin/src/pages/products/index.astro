@@ -29,41 +29,78 @@ const withParams = (changes: Record<string, string | null>) => {
 const filtered = Boolean(q.q || q.audience || q.categoryId || q.status || q.stock);
 ---
 <Base title="Products">
-  <PageHeader title="Products">
+  <PageHeader title="Products" subtitle="Everything in the catalog. Each colour is its own product.">
     {canEdit && <a slot="actions" href="/products/new" class="btn btn-primary"><Icon name="plus" /> New product</a>}
   </PageHeader>
 
-  <form method="get" class="panel mb-3 grid grid-cols-2 gap-2 p-3 md:grid-cols-3 xl:grid-cols-7 xl:items-end">
-    <div class="col-span-2"><label class="label" for="q">Search</label><input id="q" name="q" value={q.q} class="input" placeholder="Name or SKU" /></div>
-    <div><label class="label" for="audience">Section</label>
-      <select id="audience" name="audience" class="input"><option value="">Any</option>{AUDIENCES.map((a) => <option value={a} selected={a === q.audience}>{AUDIENCE_LABEL[a]}</option>)}</select></div>
-    <div><label class="label" for="categoryId">Category</label>
-      <select id="categoryId" name="categoryId" class="input"><option value="">Any</option>{categories.map((c) => <option value={c.id} selected={c.id === q.categoryId}>{c.name}</option>)}</select></div>
-    <div><label class="label" for="status">Status</label>
-      <select id="status" name="status" class="input"><option value="">Any</option>{PRODUCT_STATUSES.map((s) => <option value={s} selected={s === q.status}>{s}</option>)}</select></div>
-    <div><label class="label" for="stock">Stock</label>
-      <select id="stock" name="stock" class="input"><option value="">Any</option><option value="in" selected={q.stock === "in"}>In stock</option><option value="out" selected={q.stock === "out"}>Sold out</option></select></div>
-    <div class="flex gap-2"><button class="btn btn-primary">Filter</button>{filtered && <a href="/products" class="btn">Clear</a>}</div>
+  <form method="get" class="card mb-5 p-4 md:p-5">
+    <div class="flex gap-2">
+      <div class="relative min-w-0 flex-1">
+        <Icon name="search" class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-subtle" />
+        <label class="sr-only" for="q">Search</label>
+        <input id="q" name="q" value={q.q} class="input pl-9" placeholder="Name word or exact SKU" type="search" />
+      </div>
+      <button class="btn btn-primary">Search</button>
+    </div>
+    <details class="group mt-3" open={Boolean(q.audience || q.categoryId || q.status || q.stock)}>
+      <summary class="inline-flex cursor-pointer list-none items-center gap-1.5 text-sm font-medium text-muted hover:text-ink [&::-webkit-details-marker]:hidden">
+        <Icon name="filter" /> More filters <Icon name="chevron-down" class="size-4 transition-transform group-open:rotate-180" />
+      </summary>
+      <div class="mt-3 grid grid-cols-2 gap-3 border-t border-line pt-4 md:grid-cols-4 xl:grid-cols-[repeat(4,minmax(0,1fr))_auto] xl:items-end">
+        <div><label class="label" for="audience">Section</label>
+          <select id="audience" name="audience" class="input"><option value="">Any</option>{AUDIENCES.map((a) => <option value={a} selected={a === q.audience}>{AUDIENCE_LABEL[a]}</option>)}</select></div>
+        <div><label class="label" for="categoryId">Category</label>
+          <select id="categoryId" name="categoryId" class="input"><option value="">Any</option>{categories.map((c) => <option value={c.id} selected={c.id === q.categoryId}>{c.name}</option>)}</select></div>
+        <div><label class="label" for="status">Status</label>
+          <select id="status" name="status" class="input capitalize"><option value="">Any</option>{PRODUCT_STATUSES.map((s) => <option value={s} selected={s === q.status}>{s}</option>)}</select></div>
+        <div><label class="label" for="stock">Stock</label>
+          <select id="stock" name="stock" class="input"><option value="">Any</option><option value="in" selected={q.stock === "in"}>In stock</option><option value="out" selected={q.stock === "out"}>Sold out</option></select></div>
+        <div class="col-span-2 md:col-span-4 xl:col-span-1"><button class="btn">Apply filters</button></div>
+      </div>
+    </details>
+    {filtered && (
+      <div class="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
+        <span class="text-xs font-medium text-muted">Active:</span>
+        {q.q && <a class="filter-chip" href={withParams({ q: null })}>“{q.q}” <Icon name="x" class="size-3.5 text-muted" /><span class="sr-only">Remove</span></a>}
+        {q.audience && <a class="filter-chip" href={withParams({ audience: null })}>{AUDIENCE_LABEL[q.audience]} <Icon name="x" class="size-3.5 text-muted" /><span class="sr-only">Remove</span></a>}
+        {q.categoryId && <a class="filter-chip" href={withParams({ categoryId: null })}>{categories.find((c) => c.id === q.categoryId)?.name ?? "Category"} <Icon name="x" class="size-3.5 text-muted" /><span class="sr-only">Remove</span></a>}
+        {q.status && <a class="filter-chip capitalize" href={withParams({ status: null })}>{q.status} <Icon name="x" class="size-3.5 text-muted" /><span class="sr-only">Remove</span></a>}
+        {q.stock && <a class="filter-chip" href={withParams({ stock: null })}>{q.stock === "in" ? "In stock" : "Sold out"} <Icon name="x" class="size-3.5 text-muted" /><span class="sr-only">Remove</span></a>}
+        <a href="/products" class="ml-auto text-sm font-medium text-muted hover:text-ink">Clear all</a>
+      </div>
+    )}
   </form>
 
-  <section class="panel">
+  <section class="card overflow-hidden">
     {products.length === 0 ? (
-      <EmptyState title={filtered ? "No products match these filters." : "No products yet."} text={filtered ? "Try fewer filters." : "Add your first product to start selling."}>{!filtered && canEdit && <a href="/products/new" class="btn">New product</a>}</EmptyState>
+      <EmptyState title={filtered ? "No products match these filters." : "No products yet."} text={filtered ? "Try fewer filters." : "Add your first product to start selling."}>
+        {filtered ? <a href="/products" class="btn">Clear filters</a> : canEdit && <a href="/products/new" class="btn btn-primary"><Icon name="plus" /> New product</a>}
+      </EmptyState>
     ) : (
       <div class="overflow-x-auto">
-        <table class="tbl">
-          <thead><tr><th class="w-12"></th><th>Name</th><th>Section</th><th>Category</th><th class="text-right">Price</th><th class="text-right">Stock</th><th>Status</th><th>Hot</th></tr></thead>
+        <table class="tbl tbl-rows tbl-stack">
+          <thead><tr><th>Product</th><th>Section</th><th>Category</th><th class="text-right">Price</th><th class="text-right">Stock</th><th>Status</th><th>Hot</th><th class="w-8"><span class="sr-only">Open</span></th></tr></thead>
           <tbody>
             {products.map((p) => (
               <tr>
-                <td>{p.image ? <img src={thumbUrl(p.image)} alt="" width="36" height="45" loading="lazy" class="h-[45px] w-9 rounded-sm bg-canvas object-cover" /> : <span class="block h-[45px] w-9 rounded-sm bg-canvas" />}</td>
-                <td class="max-w-72"><a href={`/products/${p.id}`} class="link font-medium">{p.name}</a><span class="block text-xs text-muted">{p.slug}</span></td>
-                <td>{AUDIENCE_LABEL[p.audience]}</td>
-                <td>{p.categoryName}</td>
-                <td class="text-right whitespace-nowrap tabular-nums">{formatMoney(p.price, p.currency)}</td>
-                <td class:list={["text-right tabular-nums", p.stockTotal === 0 && "font-semibold text-accent"]}>{p.stockTotal}<span class="text-xs text-muted"> / {p.variantCount}</span></td>
-                <td><span class:list={["pill", PRODUCT_STATUS_CLASS[p.status]]}>{p.status}</span></td>
-                <td><input type="checkbox" data-hot={p.id} checked={p.isHot} disabled={!canEdit} aria-label={`Hot: ${p.name}`} /></td>
+                <td data-stack="full">
+                  <div class="flex items-center gap-3">
+                    {p.image ? <img src={thumbUrl(p.image)} alt="" width="40" height="50" loading="lazy" class="h-[50px] w-10 shrink-0 rounded-sm bg-surface-2 object-cover" /> : <span class="grid h-[50px] w-10 shrink-0 place-items-center rounded-sm bg-surface-2 text-subtle"><Icon name="image" class="size-4" /></span>}
+                    <div class="min-w-0 max-w-72">
+                      <a href={`/products/${p.id}`} class="row-target font-semibold">{p.name}</a>
+                      <span class="block truncate text-[0.8125rem] text-muted md:hidden">{AUDIENCE_LABEL[p.audience]} · {p.categoryName}</span><span class="hidden truncate text-[0.8125rem] text-muted md:block">/{p.slug}</span>
+                    </div>
+                  </div>
+                </td>
+                <td data-label="Section" class="text-muted max-md:!hidden">{AUDIENCE_LABEL[p.audience]}</td>
+                <td data-label="Category" class="text-muted max-md:!hidden">{p.categoryName}</td>
+                <td data-label="Price" class="text-right font-medium whitespace-nowrap tabular-nums">{formatMoney(p.price, p.currency)}</td>
+                <td data-label="Stock" class="text-right whitespace-nowrap tabular-nums">
+                  <span>{p.stockTotal === 0 ? <span class="pill pill-red">Sold out</span> : <span class="font-medium">{p.stockTotal}</span>}<span class="text-xs text-muted"> · {p.variantCount} {p.variantCount === 1 ? "size" : "sizes"}</span></span>
+                </td>
+                <td data-label="Status"><span class:list={["pill capitalize", PRODUCT_STATUS_CLASS[p.status]]}>{p.status}</span></td>
+                <td data-label="Hot"><input type="checkbox" class="toggle relative z-[2]" data-hot={p.id} checked={p.isHot} disabled={!canEdit} aria-label={`Hot: ${p.name}`} /></td>
+                <td class="pl-0 text-subtle max-md:!hidden"><Icon name="chevron-right" class="row-chev size-4" /></td>
               </tr>
             ))}
           </tbody>
@@ -71,9 +108,9 @@ const filtered = Boolean(q.q || q.audience || q.categoryId || q.status || q.stoc
       </div>
     )}
     {(q.cursor || nextCursor) && (
-      <div class="flex justify-between border-t border-line px-3 py-2">
-        {q.cursor ? <a href={withParams({})} class="btn btn-sm">« First page</a> : <span />}
-        {nextCursor && <a href={withParams({ cursor: String(nextCursor) })} class="btn btn-sm">Next page »</a>}
+      <div class="flex items-center justify-between gap-2 border-t border-line px-4 py-3 md:px-5">
+        {q.cursor ? <a href={withParams({})} class="btn btn-sm"><Icon name="chevron-left" /> First page</a> : <span />}
+        {nextCursor && <a href={withParams({ cursor: String(nextCursor) })} class="btn btn-sm">Next page <Icon name="chevron-right" /></a>}
       </div>
     )}
   </section>

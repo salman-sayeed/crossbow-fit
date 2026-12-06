@@ -129,7 +129,7 @@ const initials = o ? o.customer.name.split(/\s+/).filter(Boolean).slice(0, 2).ma
                     <tr data-variant={i.variantId}>
                       <td class="min-w-48" data-stack="full">
                         <div class="flex items-center gap-3">
-                          {i.image && !i.image.startsWith("dev/") ? <img src={thumbUrl(i.image)} alt="" width="36" height="45" loading="lazy" class="h-[45px] w-9 shrink-0 rounded-sm bg-surface-2 object-cover" /> : <span class="grid h-[45px] w-9 shrink-0 place-items-center rounded-sm bg-surface-2 text-subtle"><Icon name="package" class="size-4" /></span>}
+                          {i.image ? <img src={thumbUrl(i.image)} alt="" width="36" height="45" loading="lazy" class="h-[45px] w-9 shrink-0 rounded-sm bg-surface-2 object-cover" /> : <span class="grid h-[45px] w-9 shrink-0 place-items-center rounded-sm bg-surface-2 text-subtle"><Icon name="package" class="size-4" /></span>}
                           <div class="min-w-0"><p class="font-medium">{i.name}</p><p class="text-[0.8125rem] text-muted">{[i.size, i.color, i.sku].filter(Boolean).join(" · ")}</p></div>
                         </div>
                       </td>

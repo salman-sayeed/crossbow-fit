@@ -38,7 +38,8 @@ async function resize(file: File, ratio: number): Promise<Map<number, Blob>> {
   return out;
 }
 
-export const thumbUrl = (key: string) => `/media/${key.replace(/\.webp$/, "-400.webp")}`;
+// dev/ seed keys are single static files (no width variants).
+export const thumbUrl = (key: string, w: 400 | 800 = 400) => (key.startsWith("dev/") ? `/media/${key}` : `/media/${key.replace(/\.webp$/, `-${w}.webp`)}`);
 
 function init(root: HTMLElement) {
   if (root.dataset.ready) return;

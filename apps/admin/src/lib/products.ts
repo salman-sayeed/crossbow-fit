@@ -7,4 +7,5 @@ export const PRODUCT_ERRORS = {
 } as const;
 
 export const AUDIENCE_LABEL = { men: "Men", women: "Women", unisex: "Unisex" } as const;
-export const PRODUCT_STATUS_CLASS = { active: "border-ink text-ink", draft: "border-line text-muted", archived: "border-line bg-canvas text-muted line-through" } as const;
+// Pill tones (.pill-* in global.css).
+export const PRODUCT_STATUS_CLASS = { active: "pill-dot pill-green", draft: "pill-dot pill-outline", archived: "pill-gray line-through" } as const;
