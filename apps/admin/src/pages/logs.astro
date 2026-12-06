@@ -5,6 +5,8 @@ import { listActivity, listActivityPeople } from "@crossbow/core/db/admin";
 import Base from "../layouts/Base.astro";
 import EmptyState from "../components/ui/EmptyState.astro";
 import PageHeader from "../components/ui/PageHeader.astro";
+import Icon from "../components/Icon.astro";
+import { initials } from "../lib/team-ui.ts";
 import { requirePagePermission } from "../lib/auth.ts";
 import { ACTION_GROUPS, dhakaDayIso, diffLines, targetHref } from "../lib/logs.ts";
 import { fmtDate } from "../lib/orders-ui.ts";
@@ -39,54 +41,93 @@ const nextUrl = (() => {
 const firstUrl = (() => { const u = new URLSearchParams(q); u.delete("before"); return `/logs${u.size ? `?${u}` : ""}`; })();
 const who = (r: (typeof page.rows)[number]) =>
   r.adminName ?? (r.adminId === null ? ((r.after as { actor?: string } | null)?.actor === "customer" ? "Customer" : "System") : `#${r.adminId}`);
+// Quick action chips (a few common groups) and a calm colour per group.
+const QUICK = ACTION_GROUPS.filter(([v]) => ["order.", "product.", "stock.", "settings.", "customer.", "admin.", "data."].includes(v));
+const chipUrl = (v: string) => { const u = new URLSearchParams(q); u.delete("before"); if (action === v) u.delete("action"); else u.set("action", v); return `/logs${u.size ? `?${u}` : ""}`; };
+const ACTION_TONE: Record<string, string> = { order: "pill-blue", product: "pill-violet", stock: "pill-violet", category: "pill-violet", size_chart: "pill-violet", section: "pill-violet", settings: "pill-amber", hero: "pill-amber", coupon: "pill-green", customer: "pill-orange", admin: "pill-indigo", account: "pill-indigo", data: "pill-red" };
+const toneFor = (a: string) => ACTION_TONE[a.split(".")[0]!] ?? "pill-gray";
 ---
 <Base title="Activity log" wide>
-  <PageHeader title="Activity log" subtitle="Every change made in the admin, newest first." />
+  <PageHeader title="Activity log" subtitle="Every change made in the admin, newest first.">
+    <span slot="meta" class="pill pill-outline"><Icon name="shield-alert" class="size-3.5" />Read-only</span>
+  </PageHeader>
 
-  <form method="get" class="panel mb-4 flex flex-wrap items-end gap-2 p-3">
-    <div><label class="label" for="l-person">Person</label>
-      <select id="l-person" name="person" class="input py-1">
-        <option value="">Everyone</option>
-        {people.map((p) => <option value={p.id} selected={person === p.id}>{p.name}</option>)}
-        <option value="none" selected={person === "none"}>Customer / system</option>
-      </select></div>
-    <div><label class="label" for="l-action">Action</label>
-      <input id="l-action" name="action" value={action} list="l-actions" maxlength="40" placeholder="order. or order.status" class="input w-48 py-1" />
-      <datalist id="l-actions">{ACTION_GROUPS.map(([v, label]) => <option value={v}>{label}</option>)}</datalist></div>
-    <div><label class="label" for="l-from">From</label><input id="l-from" type="date" name="from" value={fromDay} class="input py-1" /></div>
-    <div><label class="label" for="l-to">To</label><input id="l-to" type="date" name="to" value={toDay} class="input py-1" /></div>
-    <button class="btn btn-sm btn-primary">Filter</button>
-    {filtered && <a href="/logs" class="btn btn-sm">Clear</a>}
+  <form method="get" class="card mb-6 p-4 md:p-5">
+    <div class="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-[repeat(4,minmax(0,1fr))_auto] xl:items-end">
+      <div class="col-span-2 md:col-span-1"><label class="label" for="l-person">Person</label>
+        <select id="l-person" name="person" class="input">
+          <option value="">Everyone</option>
+          {people.map((p) => <option value={p.id} selected={person === p.id}>{p.name}</option>)}
+          <option value="none" selected={person === "none"}>Customer / system</option>
+        </select></div>
+      <div class="col-span-2 md:col-span-1"><label class="label" for="l-action">Action</label>
+        <input id="l-action" name="action" value={action} list="l-actions" maxlength="40" placeholder="order. or order.status" class="input" />
+        <datalist id="l-actions">{ACTION_GROUPS.map(([v, label]) => <option value={v}>{label}</option>)}</datalist></div>
+      <div><label class="label" for="l-from">From</label><input id="l-from" type="date" name="from" value={fromDay} class="input" /></div>
+      <div><label class="label" for="l-to">To</label><input id="l-to" type="date" name="to" value={toDay} class="input" /></div>
+      <div class="col-span-2 flex gap-2 md:col-span-4 xl:col-span-1">
+        <button class="btn btn-primary"><Icon name="filter" />Filter</button>
+        {filtered && <a href="/logs" class="btn">Clear</a>}
+      </div>
+    </div>
+    <div class="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-4">
+      <span class="text-xs font-medium text-muted">Quick:</span>
+      {QUICK.map(([v, label]) => (
+        <a href={chipUrl(v)} aria-current={action === v ? "true" : undefined}
+          class:list={["filter-chip pr-2.5", action === v && "!border-primary !bg-primary !text-primary-fg"]}>{label}{action === v && <Icon name="x" class="size-3.5" />}</a>
+      ))}
+    </div>
   </form>
 
-  <section class="panel overflow-x-auto">
-    {page.rows.length === 0 ? <EmptyState title={filtered ? "No activity for these filters." : "No activity yet."} text={filtered ? "Try a wider date range or another person." : undefined} /> : (
-      <table class="tbl">
+  <section class="card overflow-hidden">
+    <header class="card-h">
+      <div class="flex items-center gap-3">
+        <span class="icon-tile tone-neutral"><Icon name="list" class="size-[1.125rem]" /></span>
+        <div><h2 class="section-title">{filtered ? "Matching entries" : "Latest entries"}</h2>
+          <p class="mt-0.5 text-sm font-normal text-muted">{cursor ? "Older entries" : "Newest first"} · 50 per page</p></div>
+      </div>
+    </header>
+    {page.rows.length === 0 ? (
+      <EmptyState title={filtered ? "No activity for these filters." : "No activity yet."} text={filtered ? "Try a wider date range or another person." : "Changes made in the admin will show up here."}>
+        {filtered && <a href="/logs" class="btn">Clear filters</a>}
+      </EmptyState>
+    ) : (
+      <div class="overflow-x-auto">
+      <table class="tbl tbl-stack">
         <thead><tr><th>When</th><th>Who</th><th>Action</th><th>Target</th><th>Changes</th></tr></thead>
         <tbody>{page.rows.map((r) => {
           const href = targetHref(r.target);
           const lines = diffLines(r.before, r.after);
           const changed = lines.filter((l) => l.changed);
+          const name = who(r);
           return (
             <tr class="align-top">
-              <td class="whitespace-nowrap tabular-nums">{fmtDate(r.at)}</td>
-              <td class="whitespace-nowrap">{who(r)}</td>
-              <td><code class="text-xs">{r.action}</code></td>
-              <td class="whitespace-nowrap">{href ? <a href={href} class="link">{r.target}</a> : r.target}</td>
-              <td class="min-w-64">
+              <td data-label="When" class="whitespace-nowrap text-muted tabular-nums">{fmtDate(r.at)}</td>
+              <td data-label="Who" class="whitespace-nowrap">
+                <span class="inline-flex items-center gap-2">
+                  <span class="avatar size-7 text-2xs">{r.adminId === null ? <Icon name={name === "Customer" ? "user-round" : "cog"} class="size-3.5" /> : initials(name)}</span>
+                  <span class="font-medium">{name}</span>
+                </span>
+              </td>
+              <td data-label="Action"><span class:list={["pill font-mono text-[0.75rem]", toneFor(r.action)]}>{r.action}</span></td>
+              <td data-label="Target" class="whitespace-nowrap">{href ? <a href={href} title={r.target} class="link inline-block max-w-48 truncate align-bottom">{r.target}</a> : <span title={r.target} class="inline-block max-w-48 truncate align-bottom text-muted">{r.target}</span>}</td>
+              <td data-stack="full" class="min-w-72">
                 {lines.length === 0 ? <span class="text-muted">—</span> : (
-                  <details>
-                    <summary class="cursor-pointer text-muted">{changed.length ? changed.map((l) => l.key).slice(0, 4).join(", ") + (changed.length > 4 ? ` +${changed.length - 4}` : "") : "details"}</summary>
-                    <table class="mt-2 w-full text-xs">
-                      <thead><tr class="text-left text-muted"><th class="pr-2 font-medium">Field</th><th class="pr-2 font-medium">Before</th><th class="font-medium">After</th></tr></thead>
-                      <tbody>{lines.map((l) => (
-                        <tr class:list={["border-t border-line", !l.changed && "text-muted"]}>
-                          <td class="py-1 pr-2 font-mono">{l.key}</td>
-                          <td class="max-w-80 py-1 pr-2 break-all"><span class:list={[l.changed && "text-accent"]}>{l.before}</span></td>
-                          <td class="max-w-80 py-1 break-all"><span class:list={[l.changed && "font-semibold"]}>{l.after}</span></td>
-                        </tr>
-                      ))}</tbody>
-                    </table>
+                  <details class="group">
+                    <summary class="inline-flex cursor-pointer list-none items-center gap-1 text-muted hover:text-ink [&::-webkit-details-marker]:hidden">
+                      <Icon name="chevron-right" class="size-3.5 transition-transform group-open:rotate-90" />
+                      {changed.length ? changed.map((l) => l.key).slice(0, 4).join(", ") + (changed.length > 4 ? ` +${changed.length - 4}` : "") : "details"}
+                    </summary>
+                    <div class="mt-2 grid grid-cols-[minmax(0,auto)_minmax(0,1fr)_minmax(0,1fr)] overflow-hidden rounded-md border border-line bg-surface-2/60 text-left text-xs">
+                      {["Field", "Before", "After"].map((h) => <span class="px-2.5 py-1.5 font-medium text-muted">{h}</span>)}
+                      {lines.map((l) => (
+                        <>
+                          <span class:list={["border-t border-line px-2.5 py-1.5 font-mono break-all", !l.changed && "text-muted"]}>{l.key}</span>
+                          <span class:list={["border-t border-line px-2.5 py-1.5 break-all", l.changed ? "text-danger" : "text-muted"]}>{l.before}</span>
+                          <span class:list={["border-t border-line px-2.5 py-1.5 break-all", l.changed ? "font-semibold text-ink" : "text-muted"]}>{l.after}</span>
+                        </>
+                      ))}
+                    </div>
                   </details>
                 )}
               </td>
@@ -94,11 +135,14 @@ const who = (r: (typeof page.rows)[number]) =>
           );
         })}</tbody>
       </table>
+      </div>
+    )}
+    {(cursor || nextUrl) && (
+      <div class="flex justify-between gap-2 border-t border-line px-5 py-3 md:px-6">
+        {cursor ? <a href={firstUrl} class="btn btn-sm"><Icon name="chevron-left" />Newest</a> : <span></span>}
+        {nextUrl && <a href={nextUrl} class="btn btn-sm">Older<Icon name="chevron-right" /></a>}
+      </div>
     )}
   </section>
-  <div class="mt-3 flex items-center gap-2 text-sm">
-    {cursor && <a href={firstUrl} class="btn btn-sm">Newest</a>}
-    {nextUrl && <a href={nextUrl} class="btn btn-sm ml-auto">Older →</a>}
-  </div>
-  <p class="mt-3 text-xs text-muted">The log can't be edited or deleted. Entries older than about a year are removed by the daily cleanup.</p>
+  <p class="mt-4 flex items-start gap-1.5 text-[0.8125rem] text-muted"><Icon name="info" class="mt-0.5 size-3.5 shrink-0" />The log can't be edited or deleted. Entries older than about a year are removed by the daily cleanup.</p>
 </Base>

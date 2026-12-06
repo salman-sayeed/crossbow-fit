@@ -3,6 +3,8 @@
 import { dhakaToday } from "@crossbow/core/db/admin";
 import Base from "../../layouts/Base.astro";
 import PageHeader from "../../components/ui/PageHeader.astro";
+import Card from "../../components/ui/Card.astro";
+import Icon from "../../components/Icon.astro";
 import { requirePagePermission } from "../../lib/auth.ts";
 const admin = await requirePagePermission(Astro, "data.export");
 if (admin instanceof Response) return admin;
@@ -10,22 +12,39 @@ const today = dhakaToday();
 const monthStart = `${today.slice(0, 8)}01`;
 ---
 <Base title="Export">
-  <PageHeader title="Export" subtitle="Download orders or products as CSV (opens in Excel or Google Sheets)." />
-  <div class="grid max-w-4xl gap-4 md:grid-cols-2">
-    <form method="post" action="/export/orders.csv" class="panel flex flex-col gap-3 p-4">
-      <h2 class="font-semibold">Orders</h2>
-      <p class="text-sm text-muted">Orders placed between these days (Dhaka time, at most one year), with full customer details, items, payment and courier.</p>
-      <div class="flex flex-wrap gap-2">
-        <div><label class="label" for="x-from">From</label><input id="x-from" type="date" name="from" required value={monthStart} max={today} class="input" /></div>
-        <div><label class="label" for="x-to">To</label><input id="x-to" type="date" name="to" required value={today} max={today} class="input" /></div>
+  <PageHeader title="Export" subtitle="Download orders or products as CSV (opens in Excel or Google Sheets).">
+    <span slot="meta" class="pill pill-outline">Sysadmin only</span>
+  </PageHeader>
+  <div class="grid max-w-5xl gap-6">
+    <div class="grid gap-6 md:grid-cols-2">
+      <Card title="Orders" subtitle="Full customer details, items, payment and courier" icon="orders" tone="blue">
+        <form method="post" action="/export/orders.csv" class="flex flex-col gap-4">
+          <p class="text-sm text-muted">Orders placed between these days (Dhaka time, at most one year).</p>
+          <div class="grid grid-cols-2 gap-3">
+            <div><label class="label" for="x-from">From</label><input id="x-from" type="date" name="from" required value={monthStart} max={today} class="input" /></div>
+            <div><label class="label" for="x-to">To</label><input id="x-to" type="date" name="to" required value={today} max={today} class="input" /></div>
+          </div>
+          <button class="btn btn-primary self-start"><Icon name="download" />Download orders CSV</button>
+        </form>
+      </Card>
+      <Card title="Products" subtitle="Draft, active and archived" icon="tag" tone="violet">
+        <form method="post" action="/export/products.csv" class="flex flex-col gap-4">
+          <p class="text-sm text-muted">Every product, one row per size with SKU, stock and price.</p>
+          <ul class="grid gap-1.5 text-sm">
+            {["One row per variant", "Stock as it is right now", "Prices in whole taka"].map((t) => (
+              <li class="flex items-center gap-2"><Icon name="check" class="size-4 text-ok" stroke={2.25} />{t}</li>
+            ))}
+          </ul>
+          <button class="btn btn-primary self-start"><Icon name="download" />Download products CSV</button>
+        </form>
+      </Card>
+    </div>
+    <aside class="card needs-action flex flex-col gap-4 p-5 sm:flex-row sm:items-start">
+      <span class="icon-tile tone-accent"><Icon name="shield-alert" class="size-[1.125rem]" /></span>
+      <div>
+        <h2 class="section-title">Keep these files private</h2>
+        <p class="mt-1 text-sm text-muted">The order file contains names, phone numbers and addresses. Don't share it, and delete it when you're done. Each download is recorded in the <a href="/logs?action=data." class="link">activity log</a>.</p>
       </div>
-      <button class="btn btn-primary self-start">Download orders CSV</button>
-    </form>
-    <form method="post" action="/export/products.csv" class="panel flex flex-col gap-3 p-4">
-      <h2 class="font-semibold">Products</h2>
-      <p class="text-sm text-muted">Every product (draft, active and archived), one row per size with SKU, stock and price.</p>
-      <button class="btn btn-primary mt-auto self-start">Download products CSV</button>
-    </form>
+    </aside>
   </div>
-  <p class="mt-4 max-w-4xl text-xs text-muted">The files contain customer data: keep them private and delete them when done. Each download is recorded in the activity log.</p>
 </Base>

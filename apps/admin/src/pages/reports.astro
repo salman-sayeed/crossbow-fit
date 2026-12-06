@@ -7,6 +7,10 @@ import { formatMoney } from "@crossbow/core/utils/money";
 import Base from "../layouts/Base.astro";
 import PageHeader from "../components/ui/PageHeader.astro";
 import StatCard from "../components/ui/StatCard.astro";
+import Card from "../components/ui/Card.astro";
+import EmptyState from "../components/ui/EmptyState.astro";
+import Icon from "../components/Icon.astro";
+import { can } from "@crossbow/core/permissions";
 import { requirePagePermission } from "../lib/auth.ts";
 import { METHOD_LABEL, fmtDay } from "../lib/orders-ui.ts";
 const admin = await requirePagePermission(Astro, "reports.view");
@@ -43,27 +47,34 @@ const cards = [
 // Bar chart: one bar per day in a stretched viewBox; text stays in HTML so it isn't distorted.
 const max = Math.max(1, ...r.perDay.map((d) => d.orders));
 const n = r.perDay.length;
+const rangeText = `${dayLabel(range.fromDay)}${range.fromDay !== range.toDay ? ` – ${dayLabel(range.toDay)}` : ""}`;
+const sectionTotal = Math.max(1, ...r.bySection.map((s) => s.sales));
+const payTotal = Math.max(1, ...r.byPayment.map((p) => p.orders));
 const ticks = n <= 1 ? [0] : [0, Math.floor((n - 1) / 2), n - 1];
 ---
 <Base title="Reports">
-  <PageHeader title="Reports" subtitle="How the store is doing, by order date (Dhaka time)." />
+  <PageHeader title="Reports" subtitle={`${rangeText} · by order date (Dhaka time)`}>
+    {can(admin, "data.export") && <a slot="actions" href="/export" class="btn"><Icon name="download" />Export CSV</a>}
+  </PageHeader>
 
-  <div class="mb-4 flex flex-wrap items-end gap-2">
-    <nav class="flex flex-wrap gap-1" aria-label="Date range">
-      {REPORT_RANGES.filter(([id]) => id !== "custom").map(([id, label]) => (
-        <a href={`/reports?range=${id}`} aria-current={range.id === id ? "page" : undefined}
-          class:list={["btn btn-sm", range.id === id && "btn-primary"]}>{label}</a>
-      ))}
-    </nav>
-    <form method="get" class="flex flex-wrap items-end gap-2">
+  <div class="card mb-6 flex flex-col gap-4 p-4 md:p-5 xl:flex-row xl:items-end xl:justify-between">
+    <div class="min-w-0">
+      <p class="label">Date range</p>
+      <nav class="flex flex-wrap gap-2" aria-label="Date range">
+        {REPORT_RANGES.filter(([id]) => id !== "custom").map(([id, label]) => (
+          <a href={`/reports?range=${id}`} aria-current={range.id === id ? "page" : undefined}
+            class:list={["btn btn-sm", range.id === id && "btn-primary"]}>{label}</a>
+        ))}
+      </nav>
+    </div>
+    <form method="get" class="flex flex-wrap items-end gap-2 border-t border-line pt-4 xl:border-0 xl:pt-0">
       <input type="hidden" name="range" value="custom" />
-      <div><label class="label" for="r-from">From</label><input id="r-from" type="date" name="from" required value={range.fromDay} class="input py-1" /></div>
-      <div><label class="label" for="r-to">To</label><input id="r-to" type="date" name="to" required value={range.toDay} class="input py-1" /></div>
-      <button class:list={["btn btn-sm", range.id === "custom" && "btn-primary"]}>Custom</button>
+      <div class="min-w-36 flex-1"><label class="label" for="r-from">From</label><input id="r-from" type="date" name="from" required value={range.fromDay} class="input" /></div>
+      <div class="min-w-36 flex-1"><label class="label" for="r-to">To</label><input id="r-to" type="date" name="to" required value={range.toDay} class="input" /></div>
+      <button class:list={["btn", range.id === "custom" && "btn-primary"]}>Custom range</button>
     </form>
   </div>
-  {range.invalid && <p class="panel mb-4 p-3 text-sm text-accent">That custom range isn't valid (From after To, or longer than a year). Showing the last 7 days.</p>}
-  <p class="mb-4 text-sm text-muted">{dayLabel(range.fromDay)}{range.fromDay !== range.toDay && ` – ${dayLabel(range.toDay)}`} · by order date (Dhaka time)</p>
+  {range.invalid && <p role="alert" class="alert-danger mb-6">That custom range isn't valid (From after To, or longer than a year). Showing the last 7 days.</p>}
 
   <div class="mb-6 grid grid-cols-1 gap-4 min-[420px]:grid-cols-2 md:grid-cols-3 2xl:grid-cols-6">
     {cards.map((c) => (
@@ -71,68 +82,83 @@ const ticks = n <= 1 ? [0] : [0, Math.floor((n - 1) / 2), n - 1];
     ))}
   </div>
 
-  <section class="panel mb-4">
-    <div class="panel-h">Orders per day <span class="text-muted">max {max}</span></div>
-    <div class="p-4">
-      {r.orders === 0 ? <p class="py-8 text-center text-muted">No orders in this range.</p> : (
-        <>
-          <svg viewBox={`0 0 ${n * 10} 100`} preserveAspectRatio="none" class="block h-40 w-full" role="img" aria-label={`Orders per day, ${n} days, highest ${max}`}>
-            <line x1="0" y1="100" x2={n * 10} y2="100" class="stroke-line" vector-effect="non-scaling-stroke" />
-            {r.perDay.map((d, i) => {
-              const h = (d.orders / max) * 96;
-              return (
-                <rect x={i * 10 + 1.5} y={100 - h} width="7" height={h} class="fill-ink hover:fill-accent">
-                  <title>{`${dayLabel(d.day)}: ${d.orders} orders, ${d.delivered} delivered`}</title>
-                </rect>
-              );
-            })}
-          </svg>
-          <div class="relative mt-1 h-4 text-2xs text-muted">
-            {ticks.map((i) => (
-              <span class="absolute whitespace-nowrap" style={`left:${((i + 0.5) / n) * 100}%;transform:translateX(${i === 0 ? "-0%" : i === n - 1 ? "-100%" : "-50%"})`}>{dayLabel(r.perDay[i]!.day)}</span>
-            ))}
-          </div>
-        </>
-      )}
-    </div>
-  </section>
+  <Card title="Orders per day" subtitle={r.orders === 0 ? rangeText : `${n} ${n === 1 ? "day" : "days"} · highest ${max}`} icon="chart" class="mb-6">
+    {r.orders === 0 ? <EmptyState compact title="No orders in this range." text="Pick a wider range above to see the trend." /> : (
+      <>
+        <svg viewBox={`0 0 ${n * 10} 100`} preserveAspectRatio="none" class="block h-44 w-full" role="img" aria-label={`Orders per day, ${n} days, highest ${max}`}>
+          {[25, 50, 75].map((y) => <line x1="0" y1={y} x2={n * 10} y2={y} class="stroke-line" stroke-dasharray="2 3" vector-effect="non-scaling-stroke" />)}
+          <line x1="0" y1="100" x2={n * 10} y2="100" class="stroke-line" vector-effect="non-scaling-stroke" />
+          {r.perDay.map((d, i) => {
+            const h = (d.orders / max) * 96;
+            return (
+              <rect x={i * 10 + 1.5} y={100 - h} width="7" height={h} rx="0.6" class="fill-ink transition-colors hover:fill-accent">
+                <title>{`${dayLabel(d.day)}: ${d.orders} orders, ${d.delivered} delivered`}</title>
+              </rect>
+            );
+          })}
+        </svg>
+        <div class="relative mt-2 h-4 text-2xs text-muted">
+          {ticks.map((i) => (
+            <span class="absolute whitespace-nowrap" style={`left:${((i + 0.5) / n) * 100}%;transform:translateX(${i === 0 ? "-0%" : i === n - 1 ? "-100%" : "-50%"})`}>{dayLabel(r.perDay[i]!.day)}</span>
+          ))}
+        </div>
+      </>
+    )}
+  </Card>
 
-  <div class="grid gap-4 xl:grid-cols-2">
-    <section class="panel overflow-x-auto xl:row-span-2">
-      <div class="panel-h">Top 10 products <span class="text-muted">by units sold</span></div>
-      {r.topProducts.length === 0 ? <p class="px-4 py-8 text-center text-muted">No sales yet.</p> : (
-        <table class="tbl">
-          <thead><tr><th>#</th><th>Product</th><th class="text-right">Units</th><th class="text-right">Sales</th></tr></thead>
+  <div class="grid gap-6 xl:grid-cols-2">
+    <Card title="Top 10 products" subtitle="By units sold" icon="tag" flush class="xl:row-span-2">
+      {r.topProducts.length === 0 ? <EmptyState compact title="No sales yet in this range." text="Products show here once their orders are confirmed." /> : (
+        <table class="tbl tbl-stack">
+          <thead><tr><th class="w-10">#</th><th>Product</th><th class="text-right">Units</th><th class="text-right">Sales</th></tr></thead>
           <tbody>{r.topProducts.map((p, i) => (
-            <tr><td class="text-muted">{i + 1}</td><td><a href={`/products/${p.productId}`} class="link">{p.name}</a></td><td class="text-right tabular-nums">{p.units}</td><td class="text-right tabular-nums">{money(p.sales)}</td></tr>
+            <tr>
+              <td data-stack="full"><span class:list={["inline-grid size-6 place-items-center rounded-full text-xs font-semibold tabular-nums", i === 0 ? "bg-primary text-primary-fg" : "bg-surface-2 text-muted"]}>{i + 1}</span></td>
+              <td data-label="Product"><a href={`/products/${p.productId}`} class="link font-medium">{p.name}</a></td>
+              <td data-label="Units" class="text-right tabular-nums">{p.units}</td>
+              <td data-label="Sales" class="text-right font-medium tabular-nums">{money(p.sales)}</td>
+            </tr>
           ))}</tbody>
         </table>
       )}
-    </section>
+    </Card>
 
-    <section class="panel overflow-x-auto">
-      <div class="panel-h">Sales by section</div>
-      {r.bySection.length === 0 ? <p class="px-4 py-8 text-center text-muted">No sales yet.</p> : (
-        <table class="tbl">
+    <Card title="Sales by section" icon="grid" flush>
+      {r.bySection.length === 0 ? <EmptyState compact title="No sales yet in this range." /> : (
+        <table class="tbl tbl-stack">
           <thead><tr><th>Section</th><th class="text-right">Units</th><th class="text-right">Sales</th></tr></thead>
           <tbody>{r.bySection.map((s) => (
-            <tr><td>{SECTION_LABEL[s.section] ?? s.section}</td><td class="text-right tabular-nums">{s.units}</td><td class="text-right tabular-nums">{money(s.sales)}</td></tr>
+            <tr>
+              <td data-stack="full">
+                <span class="font-medium">{SECTION_LABEL[s.section] ?? s.section}</span>
+                <span class="mt-1.5 block h-1.5 max-w-56 overflow-hidden rounded-full bg-surface-2" aria-hidden="true"><span class="block h-full rounded-full bg-ink/70" style={`width:${Math.max(2, (s.sales / sectionTotal) * 100)}%`}></span></span>
+              </td>
+              <td data-label="Units" class="text-right tabular-nums">{s.units}</td>
+              <td data-label="Sales" class="text-right font-medium tabular-nums">{money(s.sales)}</td>
+            </tr>
           ))}</tbody>
         </table>
       )}
-    </section>
+    </Card>
 
-    <section class="panel overflow-x-auto">
-      <div class="panel-h">Sales by payment method</div>
-      {r.byPayment.length === 0 ? <p class="px-4 py-8 text-center text-muted">No orders yet.</p> : (
-        <table class="tbl">
+    <Card title="Sales by payment method" icon="wallet" flush>
+      {r.byPayment.length === 0 ? <EmptyState compact title="No orders yet in this range." /> : (
+        <table class="tbl tbl-stack">
           <thead><tr><th>Method</th><th class="text-right">Orders</th><th class="text-right">Delivered</th><th class="text-right">Revenue</th></tr></thead>
           <tbody>{r.byPayment.map((p) => (
-            <tr><td>{METHOD_LABEL[p.method] ?? p.method}</td><td class="text-right tabular-nums">{p.orders}</td><td class="text-right tabular-nums">{p.delivered}</td><td class="text-right tabular-nums">{money(p.revenue)}</td></tr>
+            <tr>
+              <td data-stack="full">
+                <span class="font-medium">{METHOD_LABEL[p.method] ?? p.method}</span>
+                <span class="mt-1.5 block h-1.5 max-w-56 overflow-hidden rounded-full bg-surface-2" aria-hidden="true"><span class="block h-full rounded-full bg-ink/70" style={`width:${Math.max(2, (p.orders / payTotal) * 100)}%`}></span></span>
+              </td>
+              <td data-label="Orders" class="text-right tabular-nums">{p.orders}</td>
+              <td data-label="Delivered" class="text-right tabular-nums">{p.delivered}</td>
+              <td data-label="Revenue" class="text-right font-medium tabular-nums">{money(p.revenue)}</td>
+            </tr>
           ))}</tbody>
         </table>
       )}
-    </section>
+    </Card>
   </div>
-  <p class="mt-3 text-xs text-muted">Products and sections count lines of confirmed, packed, shipped and delivered orders, at item prices before coupon discounts.</p>
+  <p class="mt-4 flex text-[0.8125rem] text-muted items-start gap-1.5"><Icon name="info" class="mt-0.5 size-3.5 shrink-0" />Products and sections count lines of confirmed, packed, shipped and delivered orders, at item prices before coupon discounts.</p>
 </Base>
