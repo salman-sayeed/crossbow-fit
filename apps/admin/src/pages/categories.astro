@@ -3,6 +3,8 @@
 // landing page cards per section with their image. Every save is logged.
 import Icon from "../components/Icon.astro";
 import PageHeader from "../components/ui/PageHeader.astro";
+import Card from "../components/ui/Card.astro";
+import EmptyState from "../components/ui/EmptyState.astro";
 import { env } from "cloudflare:workers";
 import { MAX_SECTION_CARDS, SECTIONS, type Section } from "@crossbow/core/constants";
 import { listCategories, listSectionCards } from "@crossbow/core/db/admin";
@@ -33,62 +35,73 @@ const thumb = (key: string) => (key.startsWith("dev/") ? `/media/${key}` : `/med
 <Base title="Categories">
   <PageHeader title="Categories" subtitle="Menus and filters, the home page row and each section's landing page cards." />
 
-  <div class="grid gap-4 xl:grid-cols-2">
+  {canHome && (
+    <p class="mb-6 flex items-start gap-3 rounded-lg border border-line bg-surface px-4 py-3 text-sm text-muted shadow-soft">
+      <Icon name="info" class="mt-0.5 size-4 shrink-0 text-subtle" />
+      <span>The home page "Shop by category" row is set on <a href="/hero?tab=sections" class="link text-ink">Homepage → Sections</a>.</span>
+    </p>
+  )}
+
+  <div class="grid gap-6">
     {canCards && (
-      <section class="panel" data-cat-list>
-        <div class="panel-h">All categories <span class="text-sm font-normal text-muted">Order = menus and filters</span></div>
+      <Card title="All categories" subtitle="Top to bottom = the order in menus and filters." icon="grid" flush data-cat-list>
         <div class="overflow-x-auto">
-          <table class="tbl">
-            <thead><tr><th>Name</th><th>Slug</th><th>Active</th><th></th></tr></thead>
+          <table class="tbl tbl-stack">
+            <thead><tr><th class="w-16">Order</th><th>Name</th><th>Slug</th><th>Active</th><th class="text-right">Actions</th></tr></thead>
             <tbody>
               {categories.map((c, i) => (
                 <tr data-cat={c.id}>
-                  <td><input name="name" value={c.name} maxlength="60" class="input min-w-32" aria-label="Name" /></td>
-                  <td><input name="slug" value={c.slug} maxlength="80" class="input min-w-32" aria-label="Slug" /></td>
-                  <td><input type="checkbox" name="active" checked={c.active} aria-label={`${c.name} active`} /></td>
-                  <td class="whitespace-nowrap">
-                    <button type="button" class="btn btn-ghost btn-sm btn-icon" data-cat-move="-1" disabled={i === 0} aria-label={`Move ${c.name} up`}><Icon name="chevron-up" /></button>
-                    <button type="button" class="btn btn-ghost btn-sm btn-icon" data-cat-move="1" disabled={i === categories.length - 1} aria-label={`Move ${c.name} down`}><Icon name="chevron-down" /></button>
-                    <button type="button" class="btn btn-sm btn-primary" data-cat-save>Save</button>
-                    {canDelete && <button type="button" class="btn btn-sm btn-danger" data-cat-delete data-name={c.name} aria-label={`Delete ${c.name}`}>Delete</button>}
-                    <button type="button" class="btn btn-sm" data-cat-image-toggle aria-expanded="false" aria-controls={`cat-image-${c.id}`}>
-                      Homepage image{c.homeImageKey && <span class="ml-1 inline-block size-1.5 rounded-full bg-ink align-middle" title="Set"><span class="sr-only">(set)</span></span>}
-                    </button>
+                  <td data-label="Order" class="whitespace-nowrap">
+                    <span class="inline-flex">
+                      <button type="button" class="btn btn-ghost btn-sm btn-icon" data-cat-move="-1" disabled={i === 0} aria-label={`Move ${c.name} up`}><Icon name="chevron-up" /></button>
+                      <button type="button" class="btn btn-ghost btn-sm btn-icon" data-cat-move="1" disabled={i === categories.length - 1} aria-label={`Move ${c.name} down`}><Icon name="chevron-down" /></button>
+                    </span>
+                  </td>
+                  <td data-label="Name"><input name="name" value={c.name} maxlength="60" class="input min-w-36 max-md:w-48" aria-label="Name" /></td>
+                  <td data-label="Slug"><input name="slug" value={c.slug} maxlength="80" class="input min-w-36 max-md:w-48" aria-label="Slug" /></td>
+                  <td data-label="Active"><input type="checkbox" class="toggle" name="active" checked={c.active} aria-label={`${c.name} active`} /></td>
+                  <td data-stack="full">
+                    <div class="flex flex-wrap items-center justify-end gap-2 max-md:justify-start md:flex-nowrap">
+                      <button type="button" class="btn btn-sm" data-cat-image-toggle aria-expanded="false" aria-controls={`cat-image-${c.id}`}>
+                        <Icon name="image" />Homepage image{c.homeImageKey && <span class="inline-block size-1.5 rounded-full bg-accent" title="Set"><span class="sr-only">(set)</span></span>}
+                      </button>
+                      {canDelete && <button type="button" class="btn btn-sm btn-danger" data-cat-delete data-name={c.name} aria-label={`Delete ${c.name}`}>Delete</button>}
+                      <button type="button" class="btn btn-sm btn-primary" data-cat-save>Save</button>
+                    </div>
                   </td>
                 </tr>
-                <tr id={`cat-image-${c.id}`} data-cat-image={c.id} hidden>
-                  <td colspan="4">
+                <tr id={`cat-image-${c.id}`} data-cat-image={c.id} hidden class="bg-surface-2/40">
+                  <td colspan="5" data-stack="full">
                     <ImageUploader id={`home-img-${c.id}`} scope="categories" owner={c.id} aspect="4:5" altText={false} label="Homepage image" value={c.homeImageKey ? [{ key: c.homeImageKey }] : []} />
                     <p class="mt-1 text-xs text-muted">For the home page "Shop by category" row. Empty = the first landing page card image (Men, Women, Unisex, Accessories), else the newest product photo. Click Save on the row to apply.</p>
                   </td>
                 </tr>
               ))}
-              <tr data-cat="">
-                <td><input name="name" maxlength="60" placeholder="New category" class="input min-w-32" aria-label="New category name" /></td>
-                <td><input name="slug" maxlength="80" placeholder="new-category" class="input min-w-32" aria-label="New category slug" /></td>
-                <td><input type="checkbox" name="active" checked aria-label="New category active" /></td>
-                <td><button type="button" class="btn btn-sm btn-primary" data-cat-save>Add</button></td>
+              <tr data-cat="" class="bg-surface-2/40">
+                <td data-label="New" class="text-subtle"><span class="grid size-8 place-items-center"><Icon name="plus" /></span></td>
+                <td data-label="Name"><input name="name" maxlength="60" placeholder="New category" class="input min-w-36 max-md:w-48" aria-label="New category name" /></td>
+                <td data-label="Slug"><input name="slug" maxlength="80" placeholder="new-category" class="input min-w-36 max-md:w-48" aria-label="New category slug" /></td>
+                <td data-label="Active"><input type="checkbox" class="toggle" name="active" checked aria-label="New category active" /></td>
+                <td data-stack="full"><div class="flex justify-end max-md:justify-start"><button type="button" class="btn btn-sm btn-primary" data-cat-save><Icon name="plus" /> Add category</button></div></td>
               </tr>
             </tbody>
           </table>
         </div>
-      </section>
+      </Card>
     )}
-
-    {canHome && <p class="text-sm text-muted">The home page "Shop by category" row is set on <a href="/hero?tab=sections" class="link">Homepage → Sections</a>.</p>}
   </div>
 
   {canCards && (
-    <section class="panel mt-4" data-cards-form data-section={section}>
-      <div class="panel-h">Landing page cards</div>
+    <section class="card mt-6 overflow-hidden" data-cards-form data-section={section}>
+      <header class="card-h"><div class="flex min-w-0 items-center gap-3"><span class="icon-tile tone-neutral"><Icon name="layers" class="size-[1.125rem]" /></span><div class="min-w-0"><h2 class="section-title">Landing page cards</h2><p class="mt-0.5 text-sm text-muted">The big category cards on each section's page.</p></div></div></header>
       <nav class="tabs tabs-inset" aria-label="Sections">
         {SECTIONS.map((s) => (
           <a href={`/categories?section=${s}`} aria-current={s === section ? "page" : undefined}
             class="tab">{LABELS[s]}{s === section && <span class="tab-count">{cards.length}</span>}</a>
         ))}
       </nav>
-      <p class="px-4 pt-3 text-xs text-muted">The big category cards on the store's {LABELS[section]} page, top first, up to {MAX_SECTION_CARDS}. No image = the category's newest product photo.</p>
-      <div class="p-4" data-collapse-group>
+      <p class="px-5 pt-4 text-[0.8125rem] text-muted md:px-6">The big category cards on the store's {LABELS[section]} page, top first, up to {MAX_SECTION_CARDS}. No image = the category's newest product photo.</p>
+      <div class="px-5 pt-4 pb-2 md:px-6" data-collapse-group>
       {cards.length > 1 && <div class="mb-2 flex justify-end"><button type="button" class="btn btn-ghost btn-sm" data-collapse-all>Expand all</button></div>}
       <ol class="space-y-2" data-cards>
         {cards.map((c, i) => (
@@ -116,9 +129,9 @@ const thumb = (key: string) => (key.startsWith("dev/") ? `/media/${key}` : `/med
         ))}
       </ol>
       </div>
-      {cards.length === 0 && <p class="px-4 pb-3 text-sm text-muted">No cards: the store shows "No categories yet" with a link to all products.</p>}
-      <div class="savebar mx-4 mb-4 md:mx-6 md:mb-6">
-        <select class="input w-auto" data-add-select aria-label="Category to add" disabled={addable.length === 0 || cards.length >= MAX_SECTION_CARDS}>
+      {cards.length === 0 && <div class="mx-5 rounded-lg border border-dashed border-line-strong md:mx-6"><EmptyState title={`No cards on the ${LABELS[section]} page yet.`} text="The store shows “No categories yet” with a link to all products. Add a category below." compact /></div>}
+      <div class="savebar mx-5 mb-5 md:mx-6 md:mb-6">
+        <select class="input w-auto max-w-full" data-add-select aria-label="Category to add" disabled={addable.length === 0 || cards.length >= MAX_SECTION_CARDS}>
           {addable.map((c) => <option value={c.id}>{c.name}{c.active ? "" : " (inactive)"}</option>)}
         </select>
         <button type="button" class="btn" data-add disabled={addable.length === 0 || cards.length >= MAX_SECTION_CARDS}>Add card</button>

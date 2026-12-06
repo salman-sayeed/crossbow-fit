@@ -12,15 +12,25 @@ if (admin instanceof Response) return admin;
 const charts = await listSizeCharts(env.DB);
 ---
 <Base title="Size charts">
-  <PageHeader title="Size charts" subtitle="One chart can be attached to many products.">
+  <PageHeader title="Size charts" subtitle="Measurements customers see on the product page. One chart can serve many products.">
     <a slot="actions" href="/size-charts/new" class="btn btn-primary"><Icon name="plus" /> New size chart</a>
   </PageHeader>
-  <section class="panel">
-    {charts.length === 0 ? <EmptyState title="No size charts yet." text="Add one so customers can pick the right size."><a href="/size-charts/new" class="btn">New size chart</a></EmptyState> : (
-      <table class="tbl">
-        <thead><tr><th>Name</th><th class="text-right">Products</th><th>Updated</th></tr></thead>
+  <section class="card overflow-hidden">
+    {charts.length === 0 ? <EmptyState title="No size charts yet." text="Add one so customers can pick the right size."><a href="/size-charts/new" class="btn btn-primary"><Icon name="plus" /> New size chart</a></EmptyState> : (
+      <table class="tbl tbl-rows tbl-stack">
+        <thead><tr><th>Name</th><th class="text-right">Products</th><th>Updated</th><th class="w-8"><span class="sr-only">Open</span></th></tr></thead>
         <tbody>{charts.map((c) => (
-          <tr><td><a href={`/size-charts/${c.id}`} class="link font-medium">{c.name}</a></td><td class="text-right tabular-nums">{c.productCount}</td><td class="text-muted">{fmtDay(c.updatedAt)}</td></tr>
+          <tr>
+            <td data-stack="full">
+              <div class="flex items-center gap-3">
+                <span class="icon-tile tone-neutral"><Icon name="ruler" class="size-[1.125rem]" /></span>
+                <a href={`/size-charts/${c.id}`} class="row-target font-semibold">{c.name}</a>
+              </div>
+            </td>
+            <td data-label="Products" class="text-right tabular-nums">{c.productCount === 0 ? <span class="text-subtle">None</span> : c.productCount}</td>
+            <td data-label="Updated" class="text-muted tabular-nums">{fmtDay(c.updatedAt)}</td>
+            <td class="pl-0 text-subtle max-md:!hidden"><Icon name="chevron-right" class="row-chev size-4" /></td>
+          </tr>
         ))}</tbody>
       </table>
     )}

@@ -7,6 +7,8 @@ import { AUDIENCES, PRODUCT_STATUSES } from "@crossbow/core/constants";
 import type { AdminProduct, Category, SizeChartSummary } from "@crossbow/core/db/admin";
 import { can } from "@crossbow/core/permissions";
 import ImageUploader from "./ImageUploader.astro";
+import { formatMoney } from "@crossbow/core/utils/money";
+import { thumbUrl } from "../lib/image-uploader.ts";
 import { AUDIENCE_LABEL, PRODUCT_STATUS_CLASS } from "../lib/products.ts";
 interface Props {
   product: AdminProduct | null;
@@ -28,8 +30,22 @@ const knownGroup = !p?.groupKey || groups.some((g) => g.key === p.groupKey);
 const state = p
   ? { id: p.id, featured: p.featured, currency: p.currency, status: p.status }
   : { id: null, featured: false, currency: "BDT", status: "draft" };
+// Summary card (existing products): what the store shows right now.
+const stockTotal = p ? p.variants.reduce((n, v) => n + v.stock, 0) : 0;
+const category = p ? categories.find((c) => c.id === p.categoryId) : undefined;
+const mainImage = p?.images[0]?.key;
+// Section header inside each tab panel (icon tile + title + hint).
+const head = (icon: string, title: string, hint: string) => ({ icon, title, hint });
+const H = {
+  basics: head("tag", "Basics", "Name, section, category, price and status."),
+  images: head("image", "Images", "4:5 photos. The first one is the main image."),
+  variants: head("layers", "Variants & stock", "One row per size. Stock saves with what you saw, so a confirmed order in between is never overwritten."),
+  details: head("palette", "Details", "Description, care, colour and size chart."),
+  seo: head("search", "Search engines", "Optional. Empty fields use the name and description."),
+};
 ---
-<form id="product-form" novalidate data-can-edit={canEdit ? "1" : ""} data-can-stock={canStock ? "1" : ""} data-state={JSON.stringify(state)}>
+<div class:list={["grid gap-6", p && "lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start"]}>
+<form id="product-form" class="min-w-0" novalidate data-can-edit={canEdit ? "1" : ""} data-can-stock={canStock ? "1" : ""} data-state={JSON.stringify(state)}>
   <div class="tabs" role="tablist">
     {tabs.map(([t, label]) => (
       <button type="button" role="tab" id={`tab-${t}`} aria-controls={`panel-${t}`} aria-selected={t === active ? "true" : "false"} data-tab={t}
@@ -39,13 +55,15 @@ const state = p
 
   {canEdit && (
     <>
-      <section role="tabpanel" id="panel-basics" aria-labelledby="tab-basics" hidden={active !== "basics"} class="panel grid gap-3 p-4 md:grid-cols-2">
+      <section role="tabpanel" id="panel-basics" aria-labelledby="tab-basics" hidden={active !== "basics"} class="card overflow-hidden">
+        <header class="card-h"><div class="flex min-w-0 items-center gap-3"><span class="icon-tile tone-neutral"><Icon name={H.basics.icon} class="size-[1.125rem]" /></span><div class="min-w-0"><h2 class="section-title">{H.basics.title}</h2><p class="mt-0.5 text-sm text-muted">{H.basics.hint}</p></div></div></header>
+        <div class="card-body grid gap-4 md:grid-cols-2">
         <div class="md:col-span-2"><label class="label" for="f-name">Name</label><input id="f-name" name="name" required maxlength="120" value={p?.name ?? ""} class="input" /></div>
         <div class="md:col-span-2"><label class="label" for="f-slug">Slug (web address)</label>
-          <div class="flex items-center gap-1"><span class="text-muted">/product/</span><input id="f-slug" name="slug" required maxlength="80" value={p?.slug ?? ""} data-auto={p ? "" : "1"} class="input" /></div></div>
+          <div class="flex items-center"><span class="flex h-10 items-center rounded-l-md border border-r-0 border-line-strong bg-surface-2 px-3 text-sm text-muted">/product/</span><input id="f-slug" name="slug" required maxlength="80" value={p?.slug ?? ""} data-auto={p ? "" : "1"} class="input rounded-l-none" /></div></div>
         <div><label class="label" for="f-audience">Section</label>
           <select id="f-audience" name="audience" class="input">{AUDIENCES.map((a) => <option value={a} selected={a === (p?.audience ?? "men")}>{AUDIENCE_LABEL[a]}</option>)}</select>
-          <p class="mt-1 text-xs text-muted">Men and Women listings include Unisex. Accessories: pick Unisex and an accessories category.</p></div>
+          <p class="help">Men and Women listings include Unisex. Accessories: pick Unisex and an accessories category.</p></div>
         <div><label class="label" for="f-category">Category</label>
           <select id="f-category" name="categoryId" class="input" required>
             {!p && <option value="">Choose…</option>}
@@ -54,27 +72,33 @@ const state = p
         <div><label class="label" for="f-price">Price (৳)</label><input id="f-price" name="price" type="number" min="1" step="1" required value={p?.price ?? ""} class="input" /></div>
         <div><label class="label" for="f-compare">Compare-at price (optional, shows as sale)</label><input id="f-compare" name="compareAtPrice" type="number" min="0" step="1" value={p?.compareAtPrice ?? ""} class="input" /></div>
         <div><label class="label" for="f-status">Status</label>
-          <select id="f-status" name="status" class="input">{PRODUCT_STATUSES.map((s) => <option value={s} selected={s === state.status}>{s}</option>)}</select>
-          <p class="mt-1 text-xs text-muted">Draft and archived products are hidden from the store.</p></div>
-        <label class="flex items-center gap-2 self-end pb-2 text-sm"><input type="checkbox" name="isHot" checked={p?.isHot ?? false} /> Hot (shows the Hot badge)</label>
+          <select id="f-status" name="status" class="input capitalize">{PRODUCT_STATUSES.map((s) => <option value={s} selected={s === state.status}>{s}</option>)}</select>
+          <p class="help">Draft and archived products are hidden from the store.</p></div>
+        <label class="flex items-center gap-3 self-end rounded-md border border-line px-3 py-2.5 text-sm"><input type="checkbox" class="toggle" name="isHot" checked={p?.isHot ?? false} /><Icon name="flame" class="size-4 text-accent" /> Hot (shows the Hot badge)</label>
+        </div>
       </section>
 
-      <section role="tabpanel" id="panel-images" aria-labelledby="tab-images" hidden={active !== "images"} class="panel p-4">
+      <section role="tabpanel" id="panel-images" aria-labelledby="tab-images" hidden={active !== "images"} class="card overflow-hidden">
+        <header class="card-h"><div class="flex min-w-0 items-center gap-3"><span class="icon-tile tone-neutral"><Icon name={H.images.icon} class="size-[1.125rem]" /></span><div class="min-w-0"><h2 class="section-title">{H.images.title}</h2><p class="mt-0.5 text-sm text-muted">{H.images.hint}</p></div></div></header>
+        <div class="card-body">
         <ImageUploader id="product-images" scope="products" owner={p?.id ?? null} aspect="4:5" multiple value={p?.images ?? []} label="Product images" />
+        </div>
       </section>
     </>
   )}
 
-  <section role="tabpanel" id="panel-variants" aria-labelledby="tab-variants" hidden={active !== "variants"} class="panel">
+  <section role="tabpanel" id="panel-variants" aria-labelledby="tab-variants" hidden={active !== "variants"} class="card overflow-hidden">
+        <header class="card-h"><div class="flex min-w-0 items-center gap-3"><span class="icon-tile tone-neutral"><Icon name={H.variants.icon} class="size-[1.125rem]" /></span><div class="min-w-0"><h2 class="section-title">{H.variants.title}</h2><p class="mt-0.5 text-sm text-muted">{H.variants.hint}</p></div></div></header>
+        <div class="">
     <div class="overflow-x-auto">
-      <table class="tbl">
+      <table class="tbl tbl-stack md:[&_td]:px-3 md:[&_th]:px-3">
         <thead><tr><th>Size</th><th>SKU</th><th class="text-right">Stock</th><th></th>{canEdit && <th></th>}</tr></thead>
         <tbody id="variants">
           {variants.map((v) => (
             <tr data-variant-id={v.id || ""} data-stock-from={v.id ? v.stock : ""}>
-              <td><input name="size" value={v.size} maxlength="20" class="input w-24" readonly={!canEdit} aria-label="Size" placeholder="M" /></td>
-              <td><input name="sku" value={v.sku} maxlength="40" class="input w-52 uppercase" readonly={!canEdit} aria-label="SKU" data-auto={v.sku ? "" : "1"} /></td>
-              <td class="text-right"><input name="stock" type="number" min="0" max="100000" step="1" value={v.stock} class="input w-24 text-right" readonly={!canEdit && !canStock} aria-label="Stock" /></td>
+              <td data-label="Size"><input name="size" value={v.size} maxlength="20" class="input w-20" readonly={!canEdit} aria-label="Size" placeholder="M" /></td>
+              <td data-label="SKU"><input name="sku" value={v.sku} maxlength="40" class="input w-44 uppercase" readonly={!canEdit} aria-label="SKU" data-auto={v.sku ? "" : "1"} /></td>
+              <td class="text-right" data-label="Stock"><input name="stock" type="number" min="0" max="100000" step="1" value={v.stock} class="input w-20 text-right" readonly={!canEdit && !canStock} aria-label="Stock" /></td>
               <td><button type="button" class="btn btn-sm" data-plus10 disabled={!canEdit && !canStock}>+10</button></td>
               {canEdit && <td><button type="button" class="btn btn-ghost btn-sm btn-icon" data-remove-variant aria-label="Remove size"><Icon name="x" /></button></td>}
             </tr>
@@ -82,18 +106,21 @@ const state = p
         </tbody>
       </table>
     </div>
-    {canEdit && <div class="border-t border-line p-3"><button type="button" class="btn btn-sm" id="add-variant">Add size</button>
-      <span class="ml-2 text-xs text-muted">A removed size that is in an order is kept with 0 stock.</span></div>}
+    {canEdit && <div class="flex flex-wrap items-center gap-3 border-t border-line px-5 py-4 md:px-6"><button type="button" class="btn btn-sm" id="add-variant"><Icon name="plus" /> Add size</button>
+      <span class="text-[0.8125rem] text-muted">A removed size that is in an order is kept with 0 stock.</span></div>}
+    </div>
   </section>
 
   {canEdit && (
     <>
-      <section role="tabpanel" id="panel-details" aria-labelledby="tab-details" hidden={active !== "details"} class="panel grid gap-3 p-4 md:grid-cols-2">
+      <section role="tabpanel" id="panel-details" aria-labelledby="tab-details" hidden={active !== "details"} class="card overflow-hidden">
+        <header class="card-h"><div class="flex min-w-0 items-center gap-3"><span class="icon-tile tone-neutral"><Icon name={H.details.icon} class="size-[1.125rem]" /></span><div class="min-w-0"><h2 class="section-title">{H.details.title}</h2><p class="mt-0.5 text-sm text-muted">{H.details.hint}</p></div></div></header>
+        <div class="card-body grid gap-4 md:grid-cols-2">
         <div class="md:col-span-2"><label class="label" for="f-desc">Description</label><textarea id="f-desc" name="description" rows="6" maxlength="5000" class="input">{p?.description ?? ""}</textarea></div>
         <div class="md:col-span-2"><label class="label" for="f-care">Fabric & care</label><textarea id="f-care" name="fabricCare" rows="3" maxlength="2000" class="input">{p?.fabricCare ?? ""}</textarea></div>
         <div><label class="label" for="f-color">Colour name</label><input id="f-color" name="colorName" maxlength="30" value={p?.colorName ?? ""} class="input" placeholder="Black" /></div>
         <div><label class="label" for="f-hex">Colour swatch</label>
-          <div class="flex gap-2"><input type="color" id="f-hex-pick" value={p?.colorHex ?? "#000000"} class="h-8 w-10 rounded-md border border-line" aria-label="Pick colour" />
+          <div class="flex gap-2"><input type="color" id="f-hex-pick" value={p?.colorHex ?? "#000000"} class="h-10 w-12 shrink-0 cursor-pointer rounded-md border border-line-strong bg-surface p-1" aria-label="Pick colour" />
           <input id="f-hex" name="colorHex" maxlength="7" value={p?.colorHex ?? ""} class="input uppercase" placeholder="#1A1A1A" /></div></div>
         <div><label class="label" for="f-group">Colour group (same item in other colours)</label>
           <select id="f-group" name="groupSelect" class="input">
@@ -109,13 +136,17 @@ const state = p
           <div class="md:col-span-2"><p class="label">Other colours in this group</p>
             <ul class="flex flex-wrap gap-2">{p.siblings.map((s) => (
               <li><a href={`/products/${s.id}?tab=details`} class="btn btn-sm">{s.colorHex && <span class="size-3 rounded-full border border-line" style={`background:${s.colorHex}`} />}{s.colorName ?? s.name}
-                <span class:list={["pill", PRODUCT_STATUS_CLASS[s.status]]}>{s.status}</span></a></li>))}</ul></div>
+                <span class:list={["pill capitalize", PRODUCT_STATUS_CLASS[s.status]]}>{s.status}</span></a></li>))}</ul></div>
         )}
+        </div>
       </section>
 
-      <section role="tabpanel" id="panel-seo" aria-labelledby="tab-seo" hidden={active !== "seo"} class="panel grid gap-3 p-4">
+      <section role="tabpanel" id="panel-seo" aria-labelledby="tab-seo" hidden={active !== "seo"} class="card overflow-hidden">
+        <header class="card-h"><div class="flex min-w-0 items-center gap-3"><span class="icon-tile tone-neutral"><Icon name={H.seo.icon} class="size-[1.125rem]" /></span><div class="min-w-0"><h2 class="section-title">{H.seo.title}</h2><p class="mt-0.5 text-sm text-muted">{H.seo.hint}</p></div></div></header>
+        <div class="card-body grid gap-4">
         <div><label class="label" for="f-mt">Meta title (optional, up to 70)</label><input id="f-mt" name="metaTitle" maxlength="70" value={p?.metaTitle ?? ""} placeholder={p ? `${p.name} | Crossbow Fit` : "Defaults to “Name | Crossbow Fit”"} class="input" /></div>
         <div><label class="label" for="f-md">Meta description (optional, up to 170)</label><textarea id="f-md" name="metaDescription" rows="3" maxlength="170" placeholder="Defaults to the start of the description" class="input">{p?.metaDescription ?? ""}</textarea></div>
+        </div>
       </section>
     </>
   )}
@@ -125,6 +156,34 @@ const state = p
     <span class="savebar-actions"><button type="button" class="btn btn-ghost" data-discard>Discard</button><button type="submit" class="btn btn-primary" id="save-btn">{p ? (canEdit ? "Save product" : "Save stock") : "Create product"}</button></span>
   </div>
 </form>
+
+{p && (
+  <aside class="flex flex-col gap-6 lg:sticky lg:top-24">
+    <section class="card overflow-hidden">
+      <div class="p-5">
+        <p class="mb-3 text-xs font-medium tracking-wide text-muted uppercase">In the store</p>
+        <div class="flex gap-4">
+          <div class="h-[100px] w-20 shrink-0 overflow-hidden rounded-md bg-surface-2">
+            {mainImage ? <img src={thumbUrl(mainImage)} alt="" width="80" height="100" class="size-full object-cover" loading="lazy" />
+              : <div class="grid size-full place-items-center text-subtle"><Icon name="image" class="size-5" /></div>}
+          </div>
+          <div class="min-w-0">
+            <div class="flex flex-wrap items-center gap-1.5"><span class:list={["pill capitalize", PRODUCT_STATUS_CLASS[p.status]]}>{p.status}</span>{p.isHot && <span class="pill pill-red"><Icon name="flame" class="size-3" /> Hot</span>}</div>
+            <p class="mt-1.5 font-semibold leading-snug">{p.name}</p>
+            <p class="mt-1 flex items-baseline gap-2 tabular-nums"><span class="text-lg font-semibold">{formatMoney(p.price, p.currency)}</span>{p.compareAtPrice && p.compareAtPrice > p.price && <span class="text-sm text-muted line-through">{formatMoney(p.compareAtPrice, p.currency)}</span>}</p>
+          </div>
+        </div>
+        <dl class="mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 border-t border-line pt-4 text-sm">
+          <dt class="text-muted">Section</dt><dd>{AUDIENCE_LABEL[p.audience]}</dd>
+          <dt class="text-muted">Category</dt><dd>{category?.name ?? "—"}</dd>
+          <dt class="text-muted">Stock</dt><dd class="tabular-nums">{stockTotal === 0 ? <span class="pill pill-red">Sold out</span> : `${stockTotal} in ${p.variants.length} ${p.variants.length === 1 ? "size" : "sizes"}`}</dd>
+          {p.colorName && <><dt class="text-muted">Colour</dt><dd class="flex items-center gap-2">{p.colorHex && <span class="size-3.5 rounded-full border border-line" style={`background:${p.colorHex}`} />}{p.colorName}</dd></>}
+        </dl>
+      </div>
+    </section>
+  </aside>
+)}
+</div>
 
 <script>
   import { api, confirmDialog, guardUnsaved, reloadWith, toast } from "../lib/ui-client.ts";

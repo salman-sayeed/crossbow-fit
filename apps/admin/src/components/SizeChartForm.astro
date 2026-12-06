@@ -3,25 +3,29 @@
 import type { SizeChart } from "@crossbow/core/db/admin";
 import type { ProductStatus } from "@crossbow/core/constants";
 import ImageUploader from "./ImageUploader.astro";
+import Card from "./ui/Card.astro";
+import EmptyState from "./ui/EmptyState.astro";
+import Icon from "./Icon.astro";
 import { PRODUCT_STATUS_CLASS } from "../lib/products.ts";
 interface Props { chart: SizeChart | null; products: { id: number; name: string; status: ProductStatus }[] }
 const { chart, products } = Astro.props;
 const table = chart?.rows ?? { columns: ["Size", "Chest (in)", "Length (in)"], rows: [["S", "", ""], ["M", "", ""], ["L", "", ""]] };
 ---
-<div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]" id="chart-root" data-id={chart?.id ?? ""} data-table={JSON.stringify(table)}>
-  <form id="chart-form" class="flex min-w-0 flex-col gap-4">
-    <section class="panel grid gap-3 p-4">
+<div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start" id="chart-root" data-id={chart?.id ?? ""} data-table={JSON.stringify(table)}>
+  <form id="chart-form" class="flex min-w-0 flex-col gap-6">
+    <Card title="Basics" subtitle="Shown above the table on the product page." icon="tag">
+      <div class="grid gap-4">
       <div><label class="label" for="c-name">Name</label><input id="c-name" name="name" required maxlength="80" value={chart?.name ?? ""} placeholder="Men's tees" class="input" /></div>
       <div><label class="label" for="c-note">Note (optional)</label><textarea id="c-note" name="note" rows="2" maxlength="500" class="input" placeholder="Measured flat, in inches.">{chart?.note ?? ""}</textarea></div>
-    </section>
-    <section class="panel">
-      <div class="panel-h">Table <span class="flex gap-1"><button type="button" class="btn btn-sm" id="add-col">+ Column</button><button type="button" class="btn btn-sm" id="add-row">+ Row</button></span></div>
-      <div class="overflow-x-auto p-3"><table class="border-collapse" id="grid"></table></div>
-      <p class="px-4 pb-3 text-xs text-muted">Up to 8 columns and 20 rows. Leave the table empty and use an image or note instead if you prefer.</p>
-    </section>
-    <section class="panel p-4">
+      </div>
+    </Card>
+    <Card title="Table" subtitle="Up to 8 columns and 20 rows. Empty is fine if you use an image or note." icon="ruler" flush>
+      <Fragment slot="actions"><button type="button" class="btn btn-sm" id="add-col"><Icon name="plus" /> Column</button><button type="button" class="btn btn-sm" id="add-row"><Icon name="plus" /> Row</button></Fragment>
+      <div class="overflow-x-auto px-5 py-4 md:px-6"><table class="border-collapse" id="grid"></table></div>
+    </Card>
+    <Card title="Image" subtitle="Optional, e.g. a how-to-measure drawing." icon="image">
       <ImageUploader id="chart-image" scope="size-charts" owner={chart?.id ?? null} aspect="free" altText={false} label="Image (optional)" value={chart?.imageKey ? [{ key: chart.imageKey }] : []} />
-    </section>
+    </Card>
     <div class="savebar">
       <span id="dirty-note" class="savebar-dirty" hidden>Unsaved changes</span>
       {chart && <button type="button" id="delete-chart" class="btn btn-danger">Delete chart</button>}
@@ -30,24 +34,23 @@ const table = chart?.rows ?? { columns: ["Size", "Chest (in)", "Length (in)"], r
   </form>
 
   {chart && (
-    <aside class="flex flex-col gap-4">
-      <section class="panel">
-        <div class="panel-h">Used by {products.length} product{products.length === 1 ? "" : "s"}</div>
-        {products.length === 0 ? <p class="p-4 text-muted">No products yet.</p> : (
+    <aside class="flex flex-col gap-6">
+      <Card title="Used by" subtitle={`${products.length} product${products.length === 1 ? "" : "s"}`} icon="package" flush>
+        {products.length === 0 ? <EmptyState title="Not used yet." text="Attach products below." compact /> : (
           <ul class="divide-y divide-line">{products.map((p) => (
-            <li class="flex items-center gap-2 px-4 py-2"><a href={`/products/${p.id}?tab=details`} class="link flex-1 truncate">{p.name}</a>
-              <span class:list={["pill", PRODUCT_STATUS_CLASS[p.status]]}>{p.status}</span>
-              <button type="button" class="btn btn-sm" data-detach={p.id}>Detach</button></li>))}</ul>
+            <li class="flex items-center gap-2 px-5 py-3"><a href={`/products/${p.id}?tab=details`} class="link min-w-0 flex-1 truncate">{p.name}</a>
+              <span class:list={["pill capitalize", PRODUCT_STATUS_CLASS[p.status]]}>{p.status}</span>
+              <button type="button" class="btn btn-ghost btn-sm" data-detach={p.id}>Detach</button></li>))}</ul>
         )}
-      </section>
-      <section class="panel">
-        <div class="panel-h">Attach to products</div>
-        <div class="p-3">
-          <input id="attach-q" class="input" placeholder="Search name or SKU" aria-label="Search products" />
-          <ul id="attach-results" class="mt-2 max-h-72 overflow-y-auto"></ul>
-          <button type="button" id="attach-btn" class="btn btn-primary btn-sm mt-2" disabled>Attach selected</button>
+      </Card>
+      <Card title="Attach to products" icon="plus">
+        <div class="relative">
+          <Icon name="search" class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-subtle" />
+          <input id="attach-q" class="input pl-9" placeholder="Search name or SKU" aria-label="Search products" />
         </div>
-      </section>
+        <ul id="attach-results" class="mt-3 max-h-72 overflow-y-auto"></ul>
+        <button type="button" id="attach-btn" class="btn btn-primary btn-sm mt-3" disabled>Attach selected</button>
+      </Card>
     </aside>
   )}
 </div>

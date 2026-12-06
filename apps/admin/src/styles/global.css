@@ -286,6 +286,7 @@
     .tbl-stack, .tbl-stack tbody, .tbl-stack tr, .tbl-stack td { display: block; width: 100%; }
     .tbl-stack tbody tr { @apply border-b border-line px-4 py-3; }
     .tbl-stack tbody tr:last-child { border-bottom: 0; }
+    .tbl-stack tr[hidden] { display: none; }
     .tbl-stack td { @apply flex items-start justify-between gap-4 border-0 px-0 py-1.5 text-right; max-width: none; }
     .tbl-stack td[data-label]::before { content: attr(data-label); @apply shrink-0 pt-0.5 text-left text-[0.8125rem] font-medium text-muted; }
     .tbl-stack td:not([data-label]):not([data-stack]) { justify-content: flex-end; }
