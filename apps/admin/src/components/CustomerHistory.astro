@@ -12,13 +12,13 @@ const stats: [string, number | string][] = [
 ---
 <div>
   {h.risky && (
-    <p class="mb-2 rounded-sm border border-accent px-2 py-1 text-xs font-semibold text-accent" role="note">
+    <p class="alert-danger mb-3 !py-2 text-[0.8125rem] font-medium" role="note">
       {h.blocked ? `Blocked${h.blocked.reason ? `: ${h.blocked.reason}` : ""} (since ${fmtDay(h.blocked.at)})` : "More than half of this customer's orders were cancelled or returned."}
     </p>
   )}
   <dl class:list={["grid gap-2", compact ? "grid-cols-3" : "grid-cols-3 sm:grid-cols-6"]}>
     {stats.map(([k, v]) => (
-      <div class="rounded-sm border border-line px-2 py-1.5"><dt class="text-2xs text-muted">{k}</dt><dd class="font-semibold tabular-nums">{v}</dd></div>
+      <div class="rounded-md bg-surface-2 px-3 py-2"><dt class="text-xs text-muted">{k}</dt><dd class="mt-0.5 font-semibold tabular-nums">{v}</dd></div>
     ))}
   </dl>
 </div>
