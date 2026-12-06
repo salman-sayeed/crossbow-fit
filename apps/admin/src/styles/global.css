@@ -321,7 +321,7 @@
   box-shadow: 0 10px 30px -8px rgb(0 0 0 / 0.35), 0 2px 6px rgb(0 0 0 / 0.12);
   animation: toast-in 0.22s ease-out;
 }
-.toast-out { animation: toast-out 0.18s ease-in forwards; }
+.toast-out { animation: toast-out 0.15s ease-in forwards; }
 .toast-icon { display: grid; place-items: center; flex: none; width: 1.5rem; height: 1.5rem; border-radius: 9999px; margin-top: -0.0625rem; }
 .toast-icon svg { width: 0.9375rem; height: 0.9375rem; }
 .toast-ok .toast-icon { background: #22a052; color: #fff; }
