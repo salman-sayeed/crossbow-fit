@@ -1,12 +1,15 @@
 ---
 import EmptyState from "../components/ui/EmptyState.astro";
+import Icon from "../components/Icon.astro";
 import Base from "../layouts/Base.astro";
 Astro.response.status = 403;
 ---
 <Base title="No access">
-  <div class="card mx-auto mt-10 max-w-md">
-    <EmptyState title="You don't have access to this page" text="Ask an admin to give you the permission if you need it.">
-      <a href="/" class="btn btn-primary">Back to dashboard</a>
+  <div class="card mx-auto mt-6 max-w-lg md:mt-14">
+    <div class="flex justify-center pt-8"><span class="pill pill-outline"><Icon name="shield-alert" class="size-3.5" />Error 403 · No access</span></div>
+    <EmptyState title="You don't have access to this page" text="Your account doesn't have the permission this page needs. Ask an admin to give it to you if you need it.">
+      <a href="/" class="btn btn-primary"><Icon name="home" />Back to dashboard</a>
+      <a href="/account" class="btn">My account</a>
     </EmptyState>
   </div>
 </Base>
