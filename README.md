@@ -1,6 +1,9 @@
 <div align="center">
 
-<img src="apps/store/public/brand/badge-square-240.webp" alt="Crossbow Fit badge" width="120" height="120">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="apps/store/public/brand/badge-light-240.webp">
+  <img src="apps/store/public/brand/badge-square-240.webp" alt="Crossbow Fit badge" width="120">
+</picture>
 
 # Crossbow Fit
 
