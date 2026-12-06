@@ -6,7 +6,7 @@ import {
   Download, ExternalLink, House, Image, Inbox, LayoutGrid, LogOut, Menu, MessageSquare, Moon, Package, PackageCheck,
   PanelLeftClose, PanelLeftOpen, Phone, Plug, Plus, Printer, Ruler, ScrollText, Search, Settings, ShoppingBag, Sun,
   Tag, Ticket, Truck, Users, X, CircleX, ArrowUp, ArrowDown, Check, CircleCheck, House as HouseIcon, PhoneOff, Undo2,
-  ClipboardCheck, Wallet, UserRound, MapPin, Store, ShieldAlert, Upload, ChevronUp,
+  ClipboardCheck, Wallet, UserRound, MapPin, Store, ShieldAlert, Upload, ChevronUp, SlidersHorizontal, Weight, Banknote, Hash,
 } from "lucide";
 
 type Node = [string, Record<string, string | number>][];
@@ -20,6 +20,7 @@ const I: Record<string, Node> = {
   clock: Clock, x: X, "circle-x": CircleX, "arrow-up": ArrowUp, "arrow-down": ArrowDown, check: Check,
   "circle-check": CircleCheck, delivered: HouseIcon, "phone-off": PhoneOff, undo: Undo2, "clipboard-check": ClipboardCheck,
   wallet: Wallet, "user-round": UserRound, pin: MapPin, store: Store, "shield-alert": ShieldAlert, upload: Upload, "chevron-up": ChevronUp,
+  filter: SlidersHorizontal, weight: Weight, cash: Banknote, hash: Hash,
 } as Record<string, Node>;
 
 interface Props { name: string; class?: string; stroke?: number }

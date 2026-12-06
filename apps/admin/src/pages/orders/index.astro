@@ -53,36 +53,61 @@ const withParams = (changes: Record<string, string | null>) => {
 const filtered = Boolean(method || pay || cancel || q || from || to);
 ---
 <Base title="Orders">
-  <PageHeader title="Orders">
-    {can(admin, "orders.update") && <a slot="actions" href="/orders/send" class="btn"><Icon name="truck" /> Send packed to courier</a>}
+  <PageHeader title="Orders" subtitle="Newest first. Click an order to call, confirm, pack and ship it.">
+    {can(admin, "orders.update") && <a slot="actions" href="/orders/send" class="btn btn-primary"><Icon name="truck" /> Send packed to courier</a>}
   </PageHeader>
 
   <nav class="tabs" aria-label="Status">
     {tabs.map(([v, label]) => (
-      <a href={withParams({ status: v || null })} aria-current={tab === v ? "page" : undefined}
-        class="tab">{label}</a>
+      <a href={withParams({ status: v || null })} aria-current={tab === v ? "page" : undefined} class="tab">{label}</a>
     ))}
   </nav>
 
-  <form method="get" class="panel mb-3 grid grid-cols-2 gap-2 p-3 md:grid-cols-4 xl:grid-cols-8 xl:items-end">
+  <form method="get" class="card mb-5 p-4 md:p-5">
     {tab && <input type="hidden" name="status" value={tab} />}
-    <div class="col-span-2"><label class="label" for="q">Search</label><input id="q" name="q" value={q} class="input" placeholder="Order no, phone or name" /></div>
-    <div><label class="label" for="method">Method</label>
-      <select id="method" name="method" class="input"><option value="">Any</option>{PAYMENT_METHODS.map((m) => <option value={m} selected={m === method}>{METHOD_LABEL[m]}</option>)}</select></div>
-    <div><label class="label" for="pay">Payment</label>
-      <select id="pay" name="pay" class="input"><option value="">Any</option>{PAYMENT_STATUSES.map((m) => <option value={m} selected={m === pay}>{PAY_STATUS_LABEL[m]}</option>)}</select></div>
-    <div><label class="label" for="from">From</label><input type="date" id="from" name="from" value={from} class="input" /></div>
-    <div><label class="label" for="to">To</label><input type="date" id="to" name="to" value={to} class="input" /></div>
-    <label class="flex h-8 items-center gap-2 text-sm"><input type="checkbox" name="cancel" value="1" checked={cancel} /> Cancel requested</label>
-    <div class="flex gap-2"><button class="btn btn-primary">Filter</button>{filtered && <a href={withParams({ q: null, method: null, pay: null, cancel: null, from: null, to: null })} class="btn">Clear</a>}</div>
+    <div class="flex gap-2">
+      <div class="relative min-w-0 flex-1">
+        <Icon name="search" class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-subtle" />
+        <label class="sr-only" for="q">Search</label>
+        <input id="q" name="q" value={q} class="input pl-9" placeholder="Order no, phone or name" type="search" />
+      </div>
+      <button class="btn btn-primary">Search</button>
+    </div>
+    <details class="group mt-3" open={Boolean(method || pay || cancel || from || to)}>
+      <summary class="inline-flex cursor-pointer list-none items-center gap-1.5 text-sm font-medium text-muted hover:text-ink [&::-webkit-details-marker]:hidden">
+        <Icon name="filter" /> More filters <Icon name="chevron-down" class="size-4 transition-transform group-open:rotate-180" />
+      </summary>
+      <div class="mt-3 grid grid-cols-2 gap-3 border-t border-line pt-4 md:grid-cols-3 xl:grid-cols-[repeat(4,minmax(0,1fr))_auto] xl:items-end">
+        <div><label class="label" for="method">Method</label>
+          <select id="method" name="method" class="input"><option value="">Any</option>{PAYMENT_METHODS.map((m) => <option value={m} selected={m === method}>{METHOD_LABEL[m]}</option>)}</select></div>
+        <div><label class="label" for="pay">Payment</label>
+          <select id="pay" name="pay" class="input"><option value="">Any</option>{PAYMENT_STATUSES.map((m) => <option value={m} selected={m === pay}>{PAY_STATUS_LABEL[m]}</option>)}</select></div>
+        <div><label class="label" for="from">From</label><input type="date" id="from" name="from" value={from} class="input" /></div>
+        <div><label class="label" for="to">To</label><input type="date" id="to" name="to" value={to} class="input" /></div>
+        <label class="col-span-2 flex h-10 items-center gap-2 text-sm md:col-span-1"><input type="checkbox" name="cancel" value="1" checked={cancel} /> Cancel requested</label>
+        <div class="col-span-2 flex gap-2 md:col-span-3 xl:col-span-5"><button class="btn">Apply filters</button></div>
+      </div>
+    </details>
+    {filtered && (
+      <div class="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
+        <span class="text-xs font-medium text-muted">Active:</span>
+        {q && <a class="filter-chip" href={withParams({ q: null })}>“{q}” <Icon name="x" class="size-3.5 text-muted" /><span class="sr-only">Remove</span></a>}
+        {method && <a class="filter-chip" href={withParams({ method: null })}>{METHOD_LABEL[method]} <Icon name="x" class="size-3.5 text-muted" /><span class="sr-only">Remove</span></a>}
+        {pay && <a class="filter-chip" href={withParams({ pay: null })}>{PAY_STATUS_LABEL[pay]} <Icon name="x" class="size-3.5 text-muted" /><span class="sr-only">Remove</span></a>}
+        {from && <a class="filter-chip" href={withParams({ from: null })}>From {from} <Icon name="x" class="size-3.5 text-muted" /><span class="sr-only">Remove</span></a>}
+        {to && <a class="filter-chip" href={withParams({ to: null })}>To {to} <Icon name="x" class="size-3.5 text-muted" /><span class="sr-only">Remove</span></a>}
+        {cancel && <a class="filter-chip" href={withParams({ cancel: null })}>Cancel requested <Icon name="x" class="size-3.5 text-muted" /><span class="sr-only">Remove</span></a>}
+        <a href={withParams({ q: null, method: null, pay: null, cancel: null, from: null, to: null })} class="ml-auto text-sm font-medium text-muted hover:text-ink">Clear all</a>
+      </div>
+    )}
   </form>
 
-  <section class="panel">
-    <OrdersTable orders={orders.map((o) => summaryForViewer(o, admin))} empty={filtered || tab ? "No orders match these filters." : "No orders yet."} emptyText={filtered || tab ? undefined : "Share your store link to get the first one."} />
+  <section class="card overflow-hidden">
+    <OrdersTable orders={orders.map((o) => summaryForViewer(o, admin))} empty={filtered || tab ? "No orders match these filters." : "No orders yet."} emptyText={filtered || tab ? "Try another tab or clear the filters." : "Share your store link to get the first one."} emptyAction={filtered ? { href: withParams({ q: null, method: null, pay: null, cancel: null, from: null, to: null }), label: "Clear filters" } : undefined} />
     {(sp.get("cursor") || nextCursor) && (
-      <div class="flex justify-between border-t border-line px-3 py-2">
-        {sp.get("cursor") ? <a href={withParams({})} class="btn btn-sm">« First page</a> : <span />}
-        {nextCursor && <a href={withParams({ cursor: nextCursor })} class="btn btn-sm">Next page »</a>}
+      <div class="flex items-center justify-between gap-2 border-t border-line px-4 py-3 md:px-5">
+        {sp.get("cursor") ? <a href={withParams({})} class="btn btn-sm"><Icon name="chevron-left" /> First page</a> : <span />}
+        {nextCursor && <a href={withParams({ cursor: nextCursor })} class="btn btn-sm">Next page <Icon name="chevron-right" /></a>}
       </div>
     )}
   </section>

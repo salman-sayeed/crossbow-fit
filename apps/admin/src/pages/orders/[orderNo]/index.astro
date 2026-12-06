@@ -15,6 +15,7 @@ import CourierBooking from "../../../components/CourierBooking.astro";
 import { listCourierOptions } from "@crossbow/core/couriers";
 import { getCourierOrders, listCourierEvents } from "@crossbow/core/db/admin";
 import { courierContext, providerModes } from "../../../lib/couriers.ts";
+import { thumbUrl } from "../../../lib/image-uploader.ts";
 import { CANCEL_REASON_LABEL, METHOD_LABEL, PAY_STATUS_CLASS, PAY_STATUS_LABEL, STATUS_LABEL, ZONE_LABEL, fmtDate } from "../../../lib/orders-ui.ts";
 import type { OrderStatus } from "@crossbow/core/constants";
 import Card from "../../../components/ui/Card.astro";
@@ -84,7 +85,10 @@ const initials = o ? o.customer.name.split(/\s+/).filter(Boolean).slice(0, 2).ma
   ) : (
     <div data-order={o.orderNo} data-currency={o.currency}>
       <PageHeader title={o.orderNo} back={{ href: "/orders", label: "Orders" }} subtitle={`Placed ${fmtDate(o.createdAt)} · ${money(o.total)}`}>
-        <StatusPill slot="meta" status={o.status} />
+        <span slot="meta" class="flex items-center gap-2">
+          <StatusPill status={o.status} />
+          <button type="button" class="btn btn-ghost btn-sm btn-icon" data-copy={o.orderNo} aria-label="Copy order number"><Icon name="copy" /></button>
+        </span>
         <a slot="actions" href={`/orders/${o.orderNo}/invoice`} target="_blank" class="btn"><Icon name="print" /> Print invoice</a>
       </PageHeader>
 
@@ -118,25 +122,29 @@ const initials = o ? o.customer.name.split(/\s+/).filter(Boolean).slice(0, 2).ma
           <!-- Items -->
           <Card title="Items" subtitle={canEdit ? "Editable until confirmed" : `${o.items.length} ${o.items.length === 1 ? "item" : "items"}`} icon="orders" flush>
             <div class="overflow-x-auto">
-              <table class="tbl" id="items">
-                <thead><tr><th>Item</th><th>SKU</th><th class="text-right">Qty</th><th class="text-right">Price</th><th class="text-right">Line</th>{canEdit && <th />}</tr></thead>
+              <table class="tbl tbl-stack" id="items">
+                <thead><tr><th>Item</th><th class="text-right">Qty</th><th class="text-right">Price</th><th class="text-right">Line</th>{canEdit && <th />}</tr></thead>
                 <tbody>
                   {o.items.map((i) => (
                     <tr data-variant={i.variantId}>
-                      <td class="min-w-44"><span class="font-medium">{i.name}</span> <span class="text-muted">{[i.size, i.color].filter(Boolean).join(" · ")}</span></td>
-                      <td class="whitespace-nowrap text-muted">{i.sku}</td>
+                      <td class="min-w-48" data-stack="full">
+                        <div class="flex items-center gap-3">
+                          {i.image && !i.image.startsWith("dev/") ? <img src={thumbUrl(i.image)} alt="" width="36" height="45" loading="lazy" class="h-[45px] w-9 shrink-0 rounded-sm bg-surface-2 object-cover" /> : <span class="grid h-[45px] w-9 shrink-0 place-items-center rounded-sm bg-surface-2 text-subtle"><Icon name="package" class="size-4" /></span>}
+                          <div class="min-w-0"><p class="font-medium">{i.name}</p><p class="text-[0.8125rem] text-muted">{[i.size, i.color, i.sku].filter(Boolean).join(" · ")}</p></div>
+                        </div>
+                      </td>
                       {canEdit ? (
                         <>
-                          <td class="text-right"><input type="number" min="1" max="99" value={i.qty} data-qty class="input w-16 text-right" aria-label={`Quantity of ${i.sku}`} /></td>
-                          <td class="text-right"><input type="number" min="0" value={i.unitPrice} data-price class="input w-24 text-right" aria-label={`Price of ${i.sku}`} /></td>
-                          <td class="text-right tabular-nums" data-line>{money(i.unitPrice * i.qty)}</td>
-                          <td><button type="button" data-remove class="btn btn-ghost btn-sm btn-icon" aria-label={`Remove ${i.sku}`}><Icon name="x" /></button></td>
+                          <td class="text-right" data-label="Qty"><input type="number" min="1" max="99" value={i.qty} data-qty class="input w-16 text-right" aria-label={`Quantity of ${i.sku}`} /></td>
+                          <td class="text-right" data-label="Price"><input type="number" min="0" value={i.unitPrice} data-price class="input w-20 text-right" aria-label={`Price of ${i.sku}`} /></td>
+                          <td class="text-right font-medium tabular-nums" data-line data-label="Line">{money(i.unitPrice * i.qty)}</td>
+                          <td class="text-right"><button type="button" data-remove class="btn btn-ghost btn-sm btn-icon" aria-label={`Remove ${i.sku}`}><Icon name="x" /></button></td>
                         </>
                       ) : (
                         <>
-                          <td class="text-right tabular-nums">{i.qty}</td>
-                          <td class="text-right tabular-nums">{money(i.unitPrice)}</td>
-                          <td class="text-right tabular-nums">{money(i.unitPrice * i.qty)}</td>
+                          <td class="text-right tabular-nums" data-label="Qty">{i.qty}</td>
+                          <td class="text-right tabular-nums" data-label="Price">{money(i.unitPrice)}</td>
+                          <td class="text-right font-medium tabular-nums" data-label="Line">{money(i.unitPrice * i.qty)}</td>
                         </>
                       )}
                     </tr>
@@ -151,13 +159,13 @@ const initials = o ? o.customer.name.split(/\s+/).filter(Boolean).slice(0, 2).ma
                 <button type="button" id="save-items" class="btn btn-primary btn-sm ml-auto" disabled>Save items</button>
               </div>
             )}
-            <dl class="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1.5 border-t border-line bg-surface-2/50 px-4 py-4 text-sm tabular-nums md:px-6">
+            <dl class="grid grid-cols-[1fr_auto] gap-y-1.5 border-t border-line bg-surface-2/50 px-4 py-4 text-sm tabular-nums md:px-6">
               <dt class="text-muted">Subtotal</dt><dd class="text-right">{money(o.subtotal)}</dd>
               {o.discount > 0 && <><dt class="text-muted">Discount {o.couponCode && `(${o.couponCode})`}</dt><dd class="text-right">−{money(o.discount)}</dd></>}
               <dt class="text-muted">Delivery ({ZONE_LABEL[o.address.zone] ?? o.address.zone})</dt><dd class="text-right">{money(o.deliveryCharge)}</dd>
-              <dt class="font-semibold">Total</dt><dd class="text-right font-semibold">{money(o.total)}</dd>
+              <dt class="mt-1 border-t border-line pt-2.5 font-semibold">Total</dt><dd class="mt-1 border-t border-line pt-2.5 text-right text-base font-semibold">{money(o.total)}</dd>
               {o.payment.amountPaid > 0 && <><dt class="text-muted">Paid</dt><dd class="text-right">−{money(o.payment.amountPaid)}</dd></>}
-              <dt class="font-semibold">COD to collect</dt><dd class="text-right font-semibold">{money(o.payment.codAmount)}</dd>
+              <dt class="font-semibold">COD to collect</dt><dd class="text-right font-semibold text-accent">{money(o.payment.codAmount)}</dd>
             </dl>
           </Card>
 
@@ -180,8 +188,7 @@ const initials = o ? o.customer.name.split(/\s+/).filter(Boolean).slice(0, 2).ma
         <div class="flex flex-col gap-6">
           <!-- Status actions -->
           {canUpdate && next.length > 0 && (
-            <section class="card p-5">
-              <p class="mb-3 text-sm font-semibold">Move to</p>
+            <Card title="Next step" subtitle={`Now: ${STATUS_LABEL[o.status]}`} icon="clipboard-check" tone={o.status === "placed" ? "accent" : "neutral"} class={o.status === "placed" ? "needs-action" : undefined}>
               <div class="flex flex-wrap gap-2">
                 {next.map((s) => (
                   <button type="button" data-status={s}
@@ -193,14 +200,14 @@ const initials = o ? o.customer.name.split(/\s+/).filter(Boolean).slice(0, 2).ma
                 ))}
               </div>
               {next.includes("shipped") && !o.courier && <p class="help">Save the courier below to enable Shipped.</p>}
-            </section>
+            </Card>
           )}
 
           <!-- Cancel request -->
           {o.cancelRequest && (
             <Card title="Cancel request" icon="circle-x" tone={o.cancelRequest.state === "pending" ? "accent" : "neutral"} class={o.cancelRequest.state === "pending" ? "needs-action" : undefined} flush>
               <span slot="actions" class:list={["pill", o.cancelRequest.state === "pending" ? "border-accent text-accent" : "pill-gray"]}>{o.cancelRequest.state}</span>
-              <div class="space-y-1 px-5 py-4">
+              <div class="space-y-1 px-5 py-4 md:px-6">
                 <p>{o.cancelRequest.reason ? CANCEL_REASON_LABEL[o.cancelRequest.reason] : "No reason given"}</p>
                 {o.cancelRequest.note && <p class="whitespace-pre-wrap text-muted">“{o.cancelRequest.note}”</p>}
                 <p class="text-xs text-muted">Requested {fmtDate(o.cancelRequest.requestedAt)}{o.cancelRequest.resolvedAt && ` · resolved by ${who(o.cancelRequest.resolvedBy)} ${fmtDate(o.cancelRequest.resolvedAt)}`}</p>
@@ -213,14 +220,14 @@ const initials = o ? o.customer.name.split(/\s+/).filter(Boolean).slice(0, 2).ma
 
           <!-- Customer -->
           <Card flush>
-            <div class="flex items-center gap-3 border-b border-line px-5 py-4">
-              <span class="grid size-11 shrink-0 place-items-center rounded-full bg-primary text-sm font-semibold text-primary-fg" aria-hidden="true">{initials}</span>
+            <div class="flex items-center gap-3 border-b border-line px-5 py-4 md:px-6">
+              <span class="avatar avatar-lg" aria-hidden="true">{initials}</span>
               <div class="min-w-0">
-                <p class="truncate font-semibold">{o.customer.name}</p>
-                <p class="text-sm text-muted">Customer</p>
+                <p class="text-xs font-medium tracking-wide text-muted uppercase">Customer</p>
+                <p class="truncate text-base font-semibold">{o.customer.name}</p>
               </div>
             </div>
-            <div class="space-y-3 px-5 py-4 text-sm">
+            <div class="space-y-3 px-5 py-4 text-sm md:px-6">
               <p class="flex items-center gap-2 tabular-nums">
                 <Icon name="phone" class="size-4 shrink-0 text-subtle" />
                 {can(admin, "orders.view_contact") ? <a href={`tel:${o.customer.phone}`} class="link">{o.customer.phone}</a> : o.customer.phone}
@@ -243,7 +250,7 @@ const initials = o ? o.customer.name.split(/\s+/).filter(Boolean).slice(0, 2).ma
           {history && (
             <Card title="Customer history" icon="shield-alert" flush>
               {can(admin, "orders.view_contact") && <a slot="actions" href={`/customers?tab=lookup&phone=${history.phone}`} class="btn btn-ghost btn-sm">All orders</a>}
-              <div class="grid gap-3 px-5 py-4">
+              <div class="grid gap-3 px-5 py-4 md:px-6">
                 <CustomerHistory history={history} currency={o!.currency} compact />
                 <PhoneRisk check={phoneCheck} recheck={{ orderNo: o!.orderNo }} />
               </div>
@@ -253,16 +260,16 @@ const initials = o ? o.customer.name.split(/\s+/).filter(Boolean).slice(0, 2).ma
           <!-- Payment -->
           <Card title="Payment" subtitle={METHOD_LABEL[o.payment.method]} icon="wallet" tone="green" class={o.payment.status === "pending_verification" ? "needs-action" : undefined} flush>
             <span slot="actions" class:list={["pill", PAY_STATUS_CLASS[o.payment.status]]}>{PAY_STATUS_LABEL[o.payment.status]}</span>
-            <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 px-5 py-4 text-sm">
+            <dl class="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 px-5 py-4 text-sm md:px-6">
               <dt class="text-muted">Paid</dt><dd class="tabular-nums">{money(o.payment.amountPaid)}</dd>
               <dt class="text-muted">COD due</dt><dd class="tabular-nums">{money(o.payment.codAmount)} {o.payment.codCollected && <span class="pill pill-green ml-1">Collected</span>}</dd>
-              {o.payment.trxId && <><dt class="text-muted">TrxID</dt><dd>{o.payment.trxId}</dd></>}
+              {o.payment.trxId && <><dt class="text-muted">TrxID</dt><dd class="flex items-center gap-1 font-medium">{o.payment.trxId}<button type="button" class="btn btn-ghost btn-sm btn-icon -my-1.5" data-copy={o.payment.trxId} aria-label="Copy TrxID"><Icon name="copy" /></button></dd></>}
               {o.payment.senderNumber && <><dt class="text-muted">Sender</dt><dd class="tabular-nums">{o.payment.senderNumber}</dd></>}
               {o.payment.verifiedAt && <><dt class="text-muted">Checked</dt><dd class="text-xs">{who(o.payment.verifiedBy)} · {fmtDate(o.payment.verifiedAt)}</dd></>}
               {o.payment.codCollectedAt && <><dt class="text-muted">Collected</dt><dd class="text-xs">{who(o.payment.codCollectedBy)} · {fmtDate(o.payment.codCollectedAt)}</dd></>}
             </dl>
             {canVerify && (
-              <form id="verify-form" class="grid grid-cols-2 gap-3 border-t border-line px-5 py-4">
+              <form id="verify-form" class="grid grid-cols-2 gap-3 border-t border-line px-5 py-4 md:px-6">
                 <p class="col-span-2 text-xs text-muted">Check the {METHOD_LABEL[o.payment.method]} statement, then type what you see.</p>
                 <div><label class="label" for="v-amount">Amount received</label><input id="v-amount" name="amountPaid" type="number" min="1" max={o.total} required class="input" /></div>
                 <div><label class="label" for="v-trx">TrxID</label><input id="v-trx" name="trxId" required class="input uppercase" autocomplete="off" /></div>
@@ -271,7 +278,7 @@ const initials = o ? o.customer.name.split(/\s+/).filter(Boolean).slice(0, 2).ma
                 <button type="button" id="reject-payment" class="btn btn-danger">Reject</button>
               </form>
             )}
-            {canCod && <div class="border-t border-line px-5 py-4"><button type="button" id="cod-collected" class="btn btn-primary w-full">Mark COD collected ({money(o.payment.codAmount)})</button></div>}
+            {canCod && <div class="border-t border-line px-5 py-4 md:px-6"><button type="button" id="cod-collected" class="btn btn-primary w-full">Mark COD collected ({money(o.payment.codAmount)})</button></div>}
           </Card>
 
           <!-- Courier -->
@@ -280,14 +287,15 @@ const initials = o ? o.customer.name.split(/\s+/).filter(Boolean).slice(0, 2).ma
               <CourierBooking order={courierOrder} options={courierOptions} events={courierEvents} canUpdate={canUpdate} currency={o.currency} modes={providerModes(cctx)} />
             )}
             {canUpdate && !courierLocked && !courierOrder?.consignmentId ? (
-              <form id="courier-form" class="grid grid-cols-2 gap-3 px-5 py-4">
+              <form id="courier-form" class="grid grid-cols-2 gap-3 px-5 py-4 md:px-6">
+                <p class="col-span-2 text-[0.8125rem] text-muted">Booked some other way? Enter it here.</p>
                 <div><label class="label" for="c-name">Courier</label><input id="c-name" name="name" required maxlength="40" value={o.courier?.name ?? ""} list="couriers" class="input" /></div>
                 <div><label class="label" for="c-track">Tracking ID</label><input id="c-track" name="trackingId" maxlength="60" value={o.courier?.trackingId ?? ""} class="input" /></div>
                 <datalist id="couriers"><option value="Pathao" /><option value="Steadfast" /><option value="RedX" /><option value="Paperfly" /><option value="Sundarban" /></datalist>
-                <button class="btn btn-sm col-span-2">Save courier</button>
+                <button class="btn col-span-2 sm:col-span-1 sm:justify-self-start">Save courier</button>
               </form>
             ) : (
-              <p class="px-5 py-4">{o.courier ? `${o.courier.name} · ${o.courier.trackingId || "no tracking ID"}` : <span class="text-muted">Not set</span>}</p>
+              <p class="px-5 py-4 md:px-6">{o.courier ? <><span class="font-medium">{o.courier.name}</span> <span class="text-muted tabular-nums">· {o.courier.trackingId || "no tracking ID"}</span></> : <span class="text-muted">Not set</span>}</p>
             )}
           </Card>
         </div>
@@ -415,14 +423,13 @@ const initials = o ? o.customer.name.split(/\s+/).filter(Boolean).slice(0, 2).ma
           if (tbody.querySelector(`tr[data-variant="${v.variantId}"]`)) return toast("That item is already in the order.", "error");
           const tr = document.createElement("tr");
           tr.dataset.variant = String(v.variantId);
-          tr.innerHTML = `<td><span class="font-medium"></span> <span class="text-muted"></span></td><td class="text-muted"></td>
-            <td class="text-right"><input type="number" min="1" max="99" value="1" data-qty class="input w-16 text-right"></td>
-            <td class="text-right"><input type="number" min="0" data-price class="input w-24 text-right"></td>
-            <td class="text-right tabular-nums" data-line></td><td><button type="button" data-remove class="btn btn-ghost btn-sm btn-icon" aria-label="Remove">✕</button></td>`;
-          const spans = tr.querySelectorAll("td:first-child span");
-          spans[0]!.textContent = v.name;
-          spans[1]!.textContent = [v.size, v.color].filter(Boolean).join(" · ") + (v.stock <= 0 ? " · out of stock" : "");
-          tr.children[1]!.textContent = v.sku;
+          tr.innerHTML = `<td data-stack="full"><p class="font-medium"></p><p class="text-[0.8125rem] text-muted"></p></td>
+            <td class="text-right" data-label="Qty"><input type="number" min="1" max="99" value="1" data-qty class="input w-16 text-right"></td>
+            <td class="text-right" data-label="Price"><input type="number" min="0" data-price class="input w-20 text-right"></td>
+            <td class="text-right font-medium tabular-nums" data-line data-label="Line"></td><td class="text-right"><button type="button" data-remove class="btn btn-ghost btn-sm btn-icon" aria-label="Remove">✕</button></td>`;
+          const lines = tr.querySelectorAll("td:first-child p");
+          lines[0]!.textContent = v.name;
+          lines[1]!.textContent = [v.size, v.color, v.sku].filter(Boolean).join(" · ") + (v.stock <= 0 ? " · out of stock" : "");
           tr.querySelector<HTMLInputElement>("[data-price]")!.value = String(v.price);
           tbody.appendChild(tr);
           bindRow(tr);

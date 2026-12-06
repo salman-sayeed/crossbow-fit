@@ -1,12 +1,16 @@
 ---
+// Orders list (dashboard, orders, customers, coupons). Phones: stacked rows; md+: a table.
+// The whole row is the link to the order (the order number link is stretched over it).
 import type { OrderSummary } from "@crossbow/core/db/admin";
 import { formatMoney } from "@crossbow/core/utils/money";
 import { METHOD_LABEL, PAY_STATUS_CLASS, PAY_STATUS_LABEL, RISK_CLASS, RISK_LABEL, fmtDate } from "../lib/orders-ui.ts";
 import EmptyState from "./ui/EmptyState.astro";
+import Icon from "./Icon.astro";
 import StatusPill from "./ui/StatusPill.astro";
 interface Props { orders: OrderSummary[]; empty?: string; emptyText?: string; emptyAction?: { href: string; label: string } }
 const { orders, empty = "No orders match.", emptyText, emptyAction } = Astro.props;
 const external = emptyAction?.href.startsWith("http");
+const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("") || "?";
 ---
 {orders.length === 0 ? (
   <EmptyState title={empty} text={emptyText}>
@@ -18,41 +22,55 @@ const external = emptyAction?.href.startsWith("http");
     <ul class="divide-y divide-line md:hidden">
       {orders.map((o) => (
         <li>
-          <a href={`/orders/${o.orderNo}`} class="block px-5 py-4 active:bg-surface-2">
-            <div class="flex items-center justify-between gap-3">
-              <span class="font-semibold">{o.orderNo}</span>
-              <StatusPill status={o.status} />
-            </div>
-            <div class="mt-1.5 flex items-center justify-between gap-3 text-sm">
-              <span class="min-w-0 truncate">{o.customerName}</span>
-              <span class="font-medium whitespace-nowrap tabular-nums">{formatMoney(o.total, o.currency)}</span>
-            </div>
-            <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[0.8125rem] text-muted">
-              <span>{fmtDate(o.createdAt)}</span><span aria-hidden="true">·</span>
-              <span>{METHOD_LABEL[o.paymentMethod]}</span>
-              <span class:list={["pill", PAY_STATUS_CLASS[o.paymentStatus]]}>{PAY_STATUS_LABEL[o.paymentStatus]}</span>
-              {o.cancelRequested && <span class="pill border-accent text-accent">Cancel req.</span>}
-              {o.phoneRisk && <span class:list={["pill", RISK_CLASS[o.phoneRisk]]}>{RISK_LABEL[o.phoneRisk]}</span>}
+          <a href={`/orders/${o.orderNo}`} class="row-link flex gap-3 px-4 py-4">
+            <span class="avatar mt-0.5" aria-hidden="true">{initials(o.customerName)}</span>
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center justify-between gap-3">
+                <span class="font-semibold tracking-tight">{o.orderNo}</span>
+                <StatusPill status={o.status} />
+              </div>
+              <div class="mt-1 flex items-center justify-between gap-3 text-sm">
+                <span class="min-w-0 truncate">{o.customerName}</span>
+                <span class="font-semibold whitespace-nowrap tabular-nums">{formatMoney(o.total, o.currency)}</span>
+              </div>
+              <div class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-[0.8125rem] text-muted">
+                <span class="tabular-nums">{fmtDate(o.createdAt)}</span><span aria-hidden="true">·</span>
+                <span>{METHOD_LABEL[o.paymentMethod]}</span>
+                <span class:list={["pill", PAY_STATUS_CLASS[o.paymentStatus]]}>{PAY_STATUS_LABEL[o.paymentStatus]}</span>
+                {o.cancelRequested && <span class="pill border-accent text-accent">Cancel req.</span>}
+                {o.phoneRisk && <span class:list={["pill", RISK_CLASS[o.phoneRisk]]}>{RISK_LABEL[o.phoneRisk]}</span>}
+              </div>
             </div>
           </a>
         </li>
       ))}
     </ul>
     <div class="hidden overflow-x-auto md:block">
-      <table class="tbl">
-        <thead><tr><th>Order</th><th>Date</th><th>Customer</th><th>Phone</th><th>Risk</th><th class="text-right">Items</th><th class="text-right">Total</th><th>Payment</th><th>Status</th></tr></thead>
+      <table class="tbl tbl-rows">
+        <thead><tr><th>Order</th><th>Customer</th><th>Risk</th><th class="text-right">Items</th><th class="text-right">Total</th><th>Payment</th><th>Status</th><th class="w-8"><span class="sr-only">Open</span></th></tr></thead>
         <tbody>
           {orders.map((o) => (
             <tr>
-              <td class="font-medium whitespace-nowrap"><a class="link" href={`/orders/${o.orderNo}`}>{o.orderNo}</a>{o.cancelRequested && <span class="pill ml-2 border-accent text-accent">Cancel req.</span>}</td>
-              <td class="whitespace-nowrap text-muted">{fmtDate(o.createdAt)}</td>
-              <td class="max-w-48 truncate">{o.customerName}</td>
-              <td class="whitespace-nowrap tabular-nums text-muted">{o.customerPhone}</td>
+              <td class="whitespace-nowrap">
+                <a class="row-target font-semibold" href={`/orders/${o.orderNo}`}>{o.orderNo}</a>
+                {o.cancelRequested && <span class="pill relative z-[2] ml-2 border-accent text-accent">Cancel req.</span>}
+                <span class="mt-0.5 block text-[0.8125rem] text-muted tabular-nums">{fmtDate(o.createdAt)}</span>
+              </td>
+              <td>
+                <div class="flex min-w-0 items-center gap-3">
+                  <span class="avatar" aria-hidden="true">{initials(o.customerName)}</span>
+                  <div class="min-w-0">
+                    <p class="max-w-48 truncate font-medium">{o.customerName}</p>
+                    <p class="text-[0.8125rem] whitespace-nowrap text-muted tabular-nums">{o.customerPhone}</p>
+                  </div>
+                </div>
+              </td>
               <td>{o.phoneRisk ? <span class:list={["pill", RISK_CLASS[o.phoneRisk]]} title="Phone check">{RISK_LABEL[o.phoneRisk]}</span> : <span class="text-subtle">—</span>}</td>
-              <td class="text-right tabular-nums">{o.itemCount}</td>
-              <td class="text-right font-medium whitespace-nowrap tabular-nums">{formatMoney(o.total, o.currency)}</td>
-              <td class="whitespace-nowrap">{METHOD_LABEL[o.paymentMethod]} <span class:list={["pill ml-1", PAY_STATUS_CLASS[o.paymentStatus]]}>{PAY_STATUS_LABEL[o.paymentStatus]}</span></td>
+              <td class="text-right tabular-nums text-muted">{o.itemCount}</td>
+              <td class="text-right font-semibold whitespace-nowrap tabular-nums">{formatMoney(o.total, o.currency)}</td>
+              <td class="whitespace-nowrap"><span class="text-muted">{METHOD_LABEL[o.paymentMethod]}</span> <span class:list={["pill ml-1", PAY_STATUS_CLASS[o.paymentStatus]]}>{PAY_STATUS_LABEL[o.paymentStatus]}</span></td>
               <td><StatusPill status={o.status} /></td>
+              <td class="pl-0 text-subtle"><Icon name="chevron-right" class="row-chev size-4" /></td>
             </tr>
           ))}
         </tbody>

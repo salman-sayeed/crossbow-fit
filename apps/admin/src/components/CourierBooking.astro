@@ -5,6 +5,7 @@ import type { ProviderOption } from "@crossbow/core/couriers";
 import type { CourierOrder } from "@crossbow/core/db/admin";
 import { formatMoney } from "@crossbow/core/utils/money";
 import { fmtDate } from "../lib/orders-ui.ts";
+import Icon from "./Icon.astro";
 interface Props {
   order: CourierOrder;
   options: ProviderOption[];
@@ -21,15 +22,28 @@ const def = usable.find((p) => p.isDefault && p.state === "closed" && !p.setupNe
 const current = options.find((p) => p.id === o.provider);
 const label = (e: string) => e.replace(/^order\.|^booking\./, "").replaceAll("-", " ");
 const money = (n: number | null) => (n === null ? "—" : formatMoney(n, currency));
+// Nothing to show yet (e.g. a placed order): keep the box (the dialog script needs it) but hide it.
+const empty = !o.consignmentId && !(bookable && usable.length > 0) && o.flags.length === 0 && events.length === 0;
 ---
-<div class="grid gap-3 border-b border-line p-4 text-sm" data-courier-box data-order={o.orderNo} data-currency={currency}>
+<div class:list={["grid gap-4 border-b border-line px-5 py-4 text-sm md:px-6", empty && "!hidden"]} data-courier-box data-order={o.orderNo} data-currency={currency}>
   {o.consignmentId ? (
-    <div class="grid gap-1">
-      <p><span class="font-semibold">{current?.label ?? o.provider}</span> · <span class="tabular-nums">{o.consignmentId}</span>{o.provider && modes[o.provider] && <span class="pill ml-1.5 border-line text-muted">{modes[o.provider]}</span>}</p>
-      <p class="text-xs text-muted">Delivery fee {money(o.deliveryFee)} · COD fee {money(o.codFee)} · booked {o.bookedAt ? fmtDate(o.bookedAt) : "—"}</p>
-      <p class="text-xs">Last update: <span class="font-medium">{o.lastStatus ? label(o.lastStatus) : "—"}</span>{o.lastEventAt && ` (${fmtDate(o.lastEventAt)})`}</p>
+    <div class="grid gap-3">
+      <div class="flex items-center gap-3 rounded-md border border-line bg-surface-2 px-3 py-2.5">
+        <span class="icon-tile tone-violet size-8"><Icon name="package-check" /></span>
+        <div class="min-w-0 flex-1">
+          <p class="flex flex-wrap items-center gap-1.5 font-semibold">{current?.label ?? o.provider}{o.provider && modes[o.provider] && <span class="pill pill-outline">{modes[o.provider]}</span>}</p>
+          <p class="truncate text-[0.8125rem] text-muted tabular-nums">{o.consignmentId}</p>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm btn-icon" data-copy={o.consignmentId} aria-label="Copy consignment ID"><Icon name="copy" /></button>
+      </div>
+      <dl class="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1.5">
+        <dt class="text-muted">Last update</dt><dd><span class="font-medium capitalize">{o.lastStatus ? label(o.lastStatus) : "—"}</span>{o.lastEventAt && <span class="text-muted"> · {fmtDate(o.lastEventAt)}</span>}</dd>
+        <dt class="text-muted">Delivery fee</dt><dd class="tabular-nums">{money(o.deliveryFee)}</dd>
+        <dt class="text-muted">COD fee</dt><dd class="tabular-nums">{money(o.codFee)}</dd>
+        <dt class="text-muted">Booked</dt><dd class="tabular-nums">{o.bookedAt ? fmtDate(o.bookedAt) : "—"}</dd>
+      </dl>
       {canUpdate && current && (
-        <div class="mt-1 flex flex-wrap gap-2">
+        <div class="flex flex-wrap gap-2">
           {current.capabilities.cancel && ["confirmed", "packed", "shipped"].includes(o.status) && <button type="button" class="btn btn-sm btn-danger" data-cb-cancel>Cancel booking</button>}
           {current.capabilities.returnPickup && current.returnPickupWhen.includes(o.status) && <button type="button" class="btn btn-sm" data-cb-return>{o.status === "delivered" ? "Return pickup" : "Return request"}</button>}
           {current.capabilities.exchange && o.status === "delivered" && <button type="button" class="btn btn-sm" data-cb-exchange>Exchange</button>}
@@ -48,16 +62,20 @@ const money = (n: number | null) => (n === null ? "—" : formatMoney(n, currenc
           ))}
         </select>
       </div>
-      <button type="button" class="btn btn-primary btn-sm" data-cb-open disabled={!def}>Send to courier</button>
+      <button type="button" class="btn btn-primary" data-cb-open disabled={!def}><Icon name="truck" /> Send to courier</button>
     </div>
   ) : null}
   {o.flags.length > 0 && <ul class="flex flex-wrap gap-1">{o.flags.map((f) => <li class="pill border-accent text-accent normal-case">{f}</li>)}</ul>}
   {events.length > 0 && (
-    <details>
-      <summary class="text-xs font-semibold">Courier timeline ({events.length})</summary>
-      <ol class="mt-2 grid gap-1 text-xs">
+    <details class="group">
+      <summary class="inline-flex cursor-pointer list-none items-center gap-1.5 text-[0.8125rem] font-medium text-muted hover:text-ink [&::-webkit-details-marker]:hidden">Courier timeline ({events.length}) <Icon name="chevron-down" class="size-4 transition-transform group-open:rotate-180" /></summary>
+      <ol class="mt-3">
         {events.map((e) => (
-          <li><span class="text-muted tabular-nums">{fmtDate(e.at)}</span> · <span class="font-medium">{label(e.event)}</span>{e.consignmentId !== o.consignmentId && ` · ${e.consignmentId}`}{e.summary && <span class="text-muted"> · {e.summary}</span>}</li>
+          <li class="relative border-l border-line pb-3 pl-4 last:pb-0">
+            <span class="absolute top-1.5 -left-[4.5px] size-2 rounded-full bg-subtle" />
+            <p class="font-medium capitalize">{label(e.event)}{e.consignmentId !== o.consignmentId && <span class="font-normal normal-case text-muted"> · {e.consignmentId}</span>}</p>
+            <p class="text-xs text-muted"><span class="tabular-nums">{fmtDate(e.at)}</span>{e.summary && ` · ${e.summary}`}</p>
+          </li>
         ))}
       </ol>
     </details>
@@ -65,10 +83,13 @@ const money = (n: number | null) => (n === null ? "—" : formatMoney(n, currenc
 </div>
 
 <dialog id="cb-dialog" class="modal w-[min(94vw,34rem)]" aria-labelledby="cb-h">
-  <form method="dialog" class="grid gap-3 p-5" data-cb-form>
-    <h2 id="cb-h" class="font-heading text-sm font-bold uppercase tracking-wide">Send to courier</h2>
-    <p class="text-sm text-muted" data-cb-loading>Loading…</p>
-    <div class="hidden grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm" data-cb-fields>
+  <form method="dialog" class="grid gap-4 p-5 md:p-6" data-cb-form>
+    <div class="flex items-center gap-3">
+      <span class="icon-tile tone-violet"><Icon name="truck" class="size-[1.125rem]" /></span>
+      <div><h2 id="cb-h" class="section-title">Send to courier</h2><p class="text-[0.8125rem] text-muted">Check the details. Nothing is booked until you confirm.</p></div>
+    </div>
+    <div class="space-y-2" data-cb-loading aria-label="Loading"><span class="skeleton block h-4 w-3/4"></span><span class="skeleton block h-4 w-1/2"></span><span class="skeleton block h-4 w-2/3"></span></div>
+    <div class="hidden grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 rounded-md border border-line bg-surface-2 p-4 text-sm" data-cb-fields>
       <span class="text-muted">Courier</span><span data-f="courier"></span>
       <span class="text-muted">Name</span><span data-f="name"></span>
       <span class="text-muted">Phone</span><span data-f="phone" class="tabular-nums"></span>
@@ -88,17 +109,17 @@ const money = (n: number | null) => (n === null ? "—" : formatMoney(n, currenc
       <div><label class="label" for="cb-weight">Weight (kg)</label><input id="cb-weight" class="input" inputmode="decimal" value="0.5" /></div>
       <div><label class="label" for="cb-note">Note for the rider</label><input id="cb-note" class="input" maxlength="250" /></div>
     </div>
-    <div class="hidden rounded-sm border border-accent p-2 text-sm" role="alert" data-cb-error>
-      <p class="font-semibold text-accent" data-f="error"></p>
-      <div class="mt-2 flex flex-wrap gap-2">
+    <div class="hidden rounded-md border border-danger-border bg-danger-soft p-3 text-sm" role="alert" data-cb-error>
+      <p class="font-semibold text-danger" data-f="error"></p>
+      <div class="mt-3 flex flex-wrap gap-2">
         <button type="button" class="btn btn-sm" data-cb-retry>Retry</button>
         <button type="button" class="btn btn-sm" data-cb-other>Use another courier</button>
         <button type="button" class="btn btn-sm" data-cb-manual>Enter manually</button>
       </div>
     </div>
-    <div class="flex justify-end gap-2">
-      <button value="cancel" class="btn btn-sm">Close</button>
-      <button type="button" class="btn btn-primary btn-sm" data-cb-confirm disabled>Confirm booking</button>
+    <div class="-mx-5 -mb-5 flex justify-end gap-2 border-t border-line px-5 py-4 md:-mx-6 md:-mb-6 md:px-6">
+      <button value="cancel" class="btn">Close</button>
+      <button type="button" class="btn btn-primary" data-cb-confirm disabled>Confirm booking</button>
     </div>
   </form>
 </dialog>
