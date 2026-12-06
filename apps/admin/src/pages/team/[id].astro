@@ -19,7 +19,7 @@ if (!member) Astro.response.status = 404;
 <Base title={member?.name ?? "Not found"}>
   {!member ? <div class="card"><EmptyState title="Team member not found"><a href="/team" class="btn">Back to team</a></EmptyState></div> : (
     <>
-      <PageHeader title={member.name} back={{ href: "/team", label: "Team" }}>
+      <PageHeader title={member.name} subtitle={member.email} back={{ href: "/team", label: "Team" }}>
         {!member.active && <span slot="meta" class="pill pill-gray">Disabled</span>}
       </PageHeader>
       <TeamForm actor={admin} member={member} />

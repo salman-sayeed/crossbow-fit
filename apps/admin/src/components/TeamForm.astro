@@ -4,58 +4,90 @@
 // The temporary password (new member, reset) is shown once in a dialog.
 import type { Admin } from "@crossbow/core/db/admin";
 import { MOD_PRESETS, can, canGrant } from "@crossbow/core/permissions";
-import { PERMISSION_GROUPS } from "../lib/team-ui.ts";
+import { PERMISSION_GROUPS, initials } from "../lib/team-ui.ts";
+import { fmtDate, fmtDay } from "../lib/orders-ui.ts";
+import Card from "./ui/Card.astro";
+import Icon from "./Icon.astro";
 interface Props { actor: Admin; member: Admin | null }
 const { actor, member } = Astro.props;
 const canAdmins = can(actor, "admins.manage");
 const role = member?.role ?? "mod";
 const has = new Set(member?.permissions ?? []);
 ---
-<form id="team-form" class="flex max-w-3xl flex-col gap-4" data-id={member?.id ?? ""}>
-  <section class="panel grid gap-3 p-4 sm:grid-cols-2">
-    <div><label class="label" for="t-name">Name</label><input id="t-name" name="name" required minlength="2" maxlength="60" value={member?.name ?? ""} class="input" /></div>
-    <div><label class="label" for="t-email">Email</label><input id="t-email" name="email" type="email" required maxlength="120" value={member?.email ?? ""} class="input" autocomplete="off" /></div>
-    <div><label class="label" for="t-role">Role</label>
-      <select id="t-role" name="role" class="input">
-        <option value="mod" selected={role === "mod"}>Mod (only the ticked permissions)</option>
-        {canAdmins && <option value="admin" selected={role === "admin"}>Admin (everything except sysadmin-only)</option>}
-      </select></div>
-    {!member && <p class="self-end pb-2 text-xs text-muted">A temporary password is made for them and shown once. They choose their own at first login.</p>}
-  </section>
+<form id="team-form" class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start" data-id={member?.id ?? ""}>
+  <div class="flex min-w-0 flex-col gap-6">
+    <Card title="Profile" subtitle="Their name shows in the activity log and on orders they handle." icon="user-round">
+      <div class="grid gap-4 sm:grid-cols-2">
+        <div><label class="label" for="t-name">Name</label><input id="t-name" name="name" required minlength="2" maxlength="60" value={member?.name ?? ""} class="input" /></div>
+        <div><label class="label" for="t-email">Email</label><input id="t-email" name="email" type="email" required maxlength="120" value={member?.email ?? ""} class="input" autocomplete="off" /></div>
+        <div class="sm:col-span-2"><label class="label" for="t-role">Role</label>
+          <select id="t-role" name="role" class="input">
+            <option value="mod" selected={role === "mod"}>Mod (only the ticked permissions)</option>
+            {canAdmins && <option value="admin" selected={role === "admin"}>Admin (everything except sysadmin-only)</option>}
+          </select></div>
+      </div>
+    </Card>
 
-  <section class="panel" data-perms hidden={role !== "mod"}>
-    <div class="panel-h">Permissions
-      <span class="flex gap-1">{Object.entries(MOD_PRESETS).map(([key, p]) => <button type="button" class="btn btn-sm" data-preset={p.permissions.join(" ")} disabled={!p.permissions.every((x) => canGrant(actor, x))}>{p.label}</button>)}</span>
-    </div>
-    <div class="grid gap-4 p-4 sm:grid-cols-3">
-      {PERMISSION_GROUPS.map((g) => (
-        <fieldset>
-          <legend class="label">{g.label}</legend>
-          {g.items.map(([perm, label]) => (
-            <label class="flex items-start gap-2 py-0.5 text-sm"><input type="checkbox" name="perm" value={perm} checked={has.has(perm)} disabled={!canGrant(actor, perm)} class="mt-1" /> {label}</label>
-          ))}
-        </fieldset>
-      ))}
-    </div>
-    <p class="px-4 pb-3 text-xs text-muted">Mods never get team, settings, homepage, coupons, reports, logs, delete or export.</p>
-  </section>
+    <section class="card overflow-hidden" data-perms hidden={role !== "mod"}>
+      <header class="card-h flex-wrap">
+        <div class="flex min-w-0 items-center gap-3">
+          <span class="icon-tile tone-blue"><Icon name="shield-alert" class="size-[1.125rem]" /></span>
+          <div class="min-w-0"><h2 class="section-title">Permissions</h2><p class="mt-0.5 text-sm font-normal text-muted">Start from a preset, then fine-tune.</p></div>
+        </div>
+        <span class="flex flex-wrap gap-2">{Object.entries(MOD_PRESETS).map(([key, p]) => <button type="button" class="btn btn-sm" data-preset={p.permissions.join(" ")} disabled={!p.permissions.every((x) => canGrant(actor, x))}>{p.label}</button>)}</span>
+      </header>
+      <div class="grid gap-6 p-5 sm:grid-cols-2 md:p-6">
+        {PERMISSION_GROUPS.map((g) => (
+          <fieldset>
+            <legend class="mb-2 text-xs font-semibold tracking-wide text-muted uppercase">{g.label}</legend>
+            <div class="grid gap-1">
+            {g.items.map(([perm, label]) => (
+              <label class="flex items-start gap-2.5 rounded-md px-2 py-1.5 text-sm hover:bg-surface-2 -mx-2"><input type="checkbox" name="perm" value={perm} checked={has.has(perm)} disabled={!canGrant(actor, perm)} class="mt-0.5 size-4 accent-[var(--primary)]" /> {label}</label>
+            ))}
+            </div>
+          </fieldset>
+        ))}
+      </div>
+      <p class="flex items-center gap-1.5 border-t border-line px-5 py-3 text-[0.8125rem] text-muted md:px-6"><Icon name="info" class="size-4 shrink-0" />Mods never get team, settings, homepage, coupons, reports, logs, delete or export.</p>
+    </section>
+  </div>
 
-  <div class="savebar">
-    <span id="dirty-note" class="savebar-dirty" hidden>Unsaved changes</span>
-    {member && (
-      <>
-        <button type="button" class="btn" data-reset>Reset password</button>
-        <button type="button" class:list={["btn", member.active && "btn-danger"]} data-active={member.active ? "0" : "1"}>{member.active ? "Disable" : "Enable"}</button>
-      </>
+  <aside class="flex flex-col gap-6 lg:sticky lg:top-24">
+    {member ? (
+      <Card title="Account" icon="clock" class={!member.active ? "needs-action" : undefined}>
+        <div class="flex items-center gap-3">
+          <span class="avatar avatar-lg">{initials(member.name)}</span>
+          <div class="min-w-0">
+            <p class="truncate font-semibold">{member.name}</p>
+            {!member.active ? <span class="pill pill-outline">Disabled</span> : member.mustChangePassword ? <span class="pill pill-amber pill-dot">Waiting for new password</span> : <span class="pill pill-green pill-dot">Active</span>}
+          </div>
+        </div>
+        <dl class="mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 border-t border-line pt-4 text-sm">
+          <dt class="text-muted">Last login</dt><dd class="text-right tabular-nums">{member.lastLoginAt ? fmtDate(member.lastLoginAt) : "Never"}</dd>
+          <dt class="text-muted">Added</dt><dd class="text-right tabular-nums">{fmtDay(member.createdAt)}</dd>
+        </dl>
+        <div class="mt-4 grid gap-2 border-t border-line pt-4">
+          <button type="button" class="btn w-full" data-reset><Icon name="undo" /> Reset password</button>
+          <button type="button" class:list={["btn w-full", member.active && "btn-danger"]} data-active={member.active ? "0" : "1"}>{member.active ? "Disable account" : "Enable account"}</button>
+        </div>
+      </Card>
+    ) : (
+      <Card title="Their first login" icon="info">
+        <p class="text-sm text-muted">A temporary password is made for them and shown once after you add them. Give it to them privately; they choose their own when they log in.</p>
+      </Card>
     )}
+  </aside>
+
+  <div class="savebar lg:col-span-2">
+    <span id="dirty-note" class="savebar-dirty" hidden>Unsaved changes</span>
     <span class="savebar-actions"><button type="button" class="btn btn-ghost" data-discard>Discard</button><button type="submit" class="btn btn-primary">{member ? "Save" : "Add member"}</button></span>
   </div>
 </form>
 
-<dialog id="temp-pw" class="modal p-6" aria-labelledby="temp-pw-h">
+<dialog id="temp-pw" class="modal w-[min(94vw,28rem)] p-6" aria-labelledby="temp-pw-h">
   <h2 id="temp-pw-h" class="section-title mb-2">Temporary password</h2>
-  <p class="mb-3 text-sm text-muted">Give it to them privately. It won't be shown again. They must change it when they log in.</p>
-  <div class="mb-4 flex items-center gap-2"><code class="rounded-sm border border-line bg-canvas px-3 py-1.5 text-base" data-pw></code><button type="button" class="btn btn-sm" data-copy-pw>Copy</button></div>
+  <p class="mb-4 text-sm text-muted">Give it to them privately. It won't be shown again. They must change it when they log in.</p>
+  <div class="mb-5 flex items-center gap-2"><code class="min-w-0 flex-1 truncate rounded-md bg-surface-2 px-3 py-2 font-mono text-base" data-pw></code><button type="button" class="btn btn-sm" data-copy-pw><Icon name="copy" /> Copy</button></div>
   <form method="dialog" class="text-right"><button class="btn btn-primary">Done</button></form>
 </dialog>
 

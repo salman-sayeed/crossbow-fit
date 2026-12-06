@@ -19,7 +19,11 @@ export const PERMISSION_GROUPS: { label: string; items: [Permission, string][] }
   { label: "Messages", items: [["messages.view", "Read and answer contact messages"]] },
 ];
 
-export const ROLE_CLASS = { sysadmin: "border-accent text-accent", admin: "border-ink text-ink", mod: "border-line text-muted" } as const;
+export const ROLE_CLASS = { sysadmin: "pill-violet", admin: "pill-blue", mod: "pill-gray" } as const;
+
+/** "Salman Sayeed" → "SS" (avatars). */
+export const initials = (name: string | null | undefined) =>
+  (name ?? "").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("") || "?";
 
 /** "Order handler", "Catalog manager + 1 more", "3 permissions", "Everything". */
 export function permissionSummary(role: string, permissions: readonly string[]): string {

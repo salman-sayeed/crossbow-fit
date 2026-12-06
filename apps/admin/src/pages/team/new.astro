@@ -7,6 +7,6 @@ const admin = await requirePagePermission(Astro, "mods.manage", "admins.manage")
 if (admin instanceof Response) return admin;
 ---
 <Base title="Add team member">
-  <PageHeader title="New team member" back={{ href: "/team", label: "Team" }} />
+  <PageHeader title="New team member" subtitle="They get a temporary password and choose their own at first login." back={{ href: "/team", label: "Team" }} />
   <TeamForm actor={admin} member={null} />
 </Base>

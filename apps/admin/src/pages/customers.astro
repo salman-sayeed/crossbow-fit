@@ -7,6 +7,8 @@ import { can } from "@crossbow/core/permissions";
 import Base from "../layouts/Base.astro";
 import EmptyState from "../components/ui/EmptyState.astro";
 import PageHeader from "../components/ui/PageHeader.astro";
+import Card from "../components/ui/Card.astro";
+import Icon from "../components/Icon.astro";
 import CustomerHistory from "../components/CustomerHistory.astro";
 import PhoneRisk from "../components/PhoneRisk.astro";
 import { checkPhone } from "@crossbow/core/couriers";
@@ -33,67 +35,90 @@ const phoneCheck = history ? await checkPhone(env.DB, courierContext(), history.
 const orders = history && can(admin, "orders.view") ? (await listOrders(env.DB, { phone: history.phone, pageSize: 50 })).orders.map((o) => summaryForViewer(o, admin)) : [];
 ---
 <Base title="Customers">
-  <PageHeader title="Customers" subtitle="Look up a phone number's order history, or manage blocked numbers." />
+  <PageHeader title="Customers" subtitle="Look up a phone number's order history and courier record, or manage blocked numbers." />
   <nav class="tabs" aria-label="Customers sections">
     {tabs.map(([t, label]) => (
       <a href={`/customers?tab=${t}`} aria-current={t === tab ? "page" : undefined}
-        class="tab">{label}{t === "blocked" && tab === "blocked" && <span class="tab-count">{blocked.length}</span>}</a>
+        class="tab inline-flex items-center gap-2"><Icon name={t === "lookup" ? "search" : "shield-alert"} class="size-4 shrink-0" />{label}{t === "blocked" && tab === "blocked" && <span class="tab-count">{blocked.length}</span>}</a>
     ))}
   </nav>
 
   {tab === "lookup" && (
-    <div class="flex max-w-5xl flex-col gap-4">
-      <form method="get" class="panel flex flex-wrap items-end gap-2 p-4">
+    <div class="flex flex-col gap-6">
+      <form method="get" class="card flex flex-col gap-3 p-4 sm:flex-row sm:items-end md:p-5">
         <input type="hidden" name="tab" value="lookup" />
-        <div><label class="label" for="c-q">Phone number</label><input id="c-q" name="phone" value={q} required inputmode="tel" maxlength="20" placeholder="017XXXXXXXX" class="input w-56" /></div>
-        <button class="btn btn-primary">Look up</button>
+        <div class="min-w-0 flex-1 sm:max-w-sm">
+          <label class="label" for="c-q">Phone number</label>
+          <div class="relative">
+            <Icon name="phone" class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-subtle" />
+            <input id="c-q" name="phone" value={q} required inputmode="tel" maxlength="20" placeholder="017XXXXXXXX" class="input pl-9 tabular-nums" />
+          </div>
+        </div>
+        <button class="btn btn-primary"><Icon name="search" /> Look up</button>
+        <p class="text-[0.8125rem] text-muted sm:ml-auto sm:max-w-xs sm:text-right">Matches the main or alternative phone on every order.</p>
       </form>
-      {q && !history && <p class="panel p-4 text-sm text-accent">Enter a valid Bangladesh mobile number.</p>}
+      {q && !history && <p class="alert-danger" role="alert">Enter a valid Bangladesh mobile number, like 017XXXXXXXX.</p>}
+      {!q && (
+        <div class="card"><EmptyState title="Look up a customer." text="Type a phone number to see their orders, how many were delivered, and what couriers know about them." /></div>
+      )}
       {history && (
-        <>
-          <section class="panel">
-            <div class="panel-h">{history.phone}
-              {canBlock && !history.blocked && <button type="button" class="btn btn-sm btn-danger" data-block={history.phone}>Block number</button>}
-              {canBlock && history.blocked && <button type="button" class="btn btn-sm" data-unblock={history.phone}>Unblock</button>}
-            </div>
-            <div class="p-4"><CustomerHistory history={history} currency={DEFAULT_CURRENCY} /></div>
-          </section>
-          {can(admin, "orders.view") && (
-            <section class="panel">
-              <div class="panel-h">Orders <span class="text-muted">main or alt phone, newest first{orders.length === 50 && " (latest 50)"}</span></div>
-              <OrdersTable orders={orders} empty="No orders with this number." />
-            </section>
-          )}
-          <section class="panel p-4"><PhoneRisk check={phoneCheck} recheck={{ phone: history.phone }} /></section>
-        </>
+        <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start">
+          <div class="flex min-w-0 flex-col gap-6">
+            <Card title={history.phone} subtitle={history.blocked ? "Blocked: can't place orders" : `${history.total} order${history.total === 1 ? "" : "s"} on record`} icon="user-round" tone={history.blocked || history.risky ? "accent" : "neutral"} class={history.blocked || history.risky ? "needs-action" : undefined}>
+              <Fragment slot="actions">
+                {canBlock && !history.blocked && <button type="button" class="btn btn-sm btn-danger" data-block={history.phone}>Block number</button>}
+                {canBlock && history.blocked && <button type="button" class="btn btn-sm" data-unblock={history.phone}>Unblock</button>}
+              </Fragment>
+              <CustomerHistory history={history} currency={DEFAULT_CURRENCY} />
+            </Card>
+            {can(admin, "orders.view") && (
+              <Card title="Orders" subtitle={`Main or alt phone, newest first${orders.length === 50 ? " (latest 50)" : ""}`} icon="orders" flush>
+                <OrdersTable orders={orders} empty="No orders with this number yet." emptyText="Their orders will show here once they buy." />
+              </Card>
+            )}
+          </div>
+          <aside class="lg:sticky lg:top-24">
+            <Card title="Courier check" subtitle="A suggestion only. It never blocks an order." icon="truck">
+              <PhoneRisk check={phoneCheck} recheck={{ phone: history.phone }} />
+            </Card>
+          </aside>
+        </div>
       )}
     </div>
   )}
 
   {tab === "blocked" && (
-    <div class="flex max-w-4xl flex-col gap-4">
-      <form class="panel flex flex-wrap items-end gap-2 p-4" data-block-form>
-        <div><label class="label" for="b-phone">Phone number</label><input id="b-phone" name="phone" required inputmode="tel" maxlength="20" placeholder="017XXXXXXXX" class="input w-48" /></div>
-        <div class="min-w-48 flex-1"><label class="label" for="b-reason">Reason</label><input id="b-reason" name="reason" maxlength="200" placeholder="Fake orders, refused twice…" class="input" /></div>
-        <button class="btn btn-primary">Block</button>
-      </form>
-      <p class="text-xs text-muted">A blocked number can't place orders. Checkout only says "Please contact us to place this order".</p>
-      <section class="panel overflow-x-auto">
-        {blocked.length === 0 ? <EmptyState title="No blocked numbers." text="Numbers you block can't place orders." compact /> : (
-          <table class="tbl">
-            <thead><tr><th>Phone</th><th>Reason</th><th>Blocked by</th><th>When</th><th></th></tr></thead>
+    <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start">
+      <Card title="Blocked numbers" subtitle={`They can't place orders. Checkout only says "Please contact us to place this order".`} icon="shield-alert" flush>
+        {blocked.length === 0 ? <EmptyState title="No blocked numbers." text="Block a number that keeps placing fake orders or refusing parcels." compact /> : (
+          <table class="tbl tbl-stack">
+            <thead><tr><th>Phone</th><th>Reason</th><th>Blocked by</th><th>When</th><th class="w-24"><span class="sr-only">Actions</span></th></tr></thead>
             <tbody>{blocked.map((b) => (
               <tr>
-                <td class="tabular-nums">{canCheck ? <a href={`/customers?tab=lookup&phone=${b.phone}`} class="link">{b.phone}</a> : b.phone}</td>
-                <td>{b.reason || <span class="text-muted">—</span>}</td>
-                <td>{b.blockedBy ?? <span class="text-muted">—</span>}</td>
-                <td class="whitespace-nowrap">{fmtDate(b.blockedAt)}</td>
-                <td class="text-right"><button type="button" class="btn btn-sm" data-unblock={b.phone}>Unblock</button></td>
+                <td data-stack="full">
+                  <div class="flex items-center gap-3">
+                    <span class="icon-tile tone-neutral"><Icon name="phone-off" class="size-[1.125rem]" /></span>
+                    <span class="font-semibold tabular-nums">{canCheck ? <a href={`/customers?tab=lookup&phone=${b.phone}`} class="link">{b.phone}</a> : b.phone}</span>
+                  </div>
+                </td>
+                <td data-label="Reason">{b.reason || <span class="text-subtle">None given</span>}</td>
+                <td data-label="Blocked by">{b.blockedBy ?? <span class="text-subtle">—</span>}</td>
+                <td data-label="When" class="whitespace-nowrap text-muted tabular-nums">{fmtDate(b.blockedAt)}</td>
+                <td class="text-right"><button type="button" class="btn btn-sm" data-unblock={b.phone}><Icon name="undo" /> Unblock</button></td>
               </tr>
             ))}</tbody>
           </table>
         )}
-      </section>
+      </Card>
+      <aside class="lg:sticky lg:top-24 lg:order-last max-lg:order-first">
+        <Card title="Block a number" icon="plus">
+          <form class="grid gap-4" data-block-form>
+            <div><label class="label" for="b-phone">Phone number</label><input id="b-phone" name="phone" required inputmode="tel" maxlength="20" placeholder="017XXXXXXXX" class="input tabular-nums" /></div>
+            <div><label class="label" for="b-reason">Reason <span class="font-normal text-muted">(optional)</span></label><input id="b-reason" name="reason" maxlength="200" placeholder="Fake orders, refused twice…" class="input" /></div>
+            <div><button class="btn btn-primary w-full">Block number</button></div>
+          </form>
+        </Card>
+      </aside>
     </div>
   )}
 </Base>
