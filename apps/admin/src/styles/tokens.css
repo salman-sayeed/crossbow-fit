@@ -5,6 +5,10 @@
  * Dark mode is these variables only: no `dark:` classes in markup.
  */
 :root {
+  /* Toasts and the "Saved" button state stay the same strong colours in both themes. */
+  --toast-bg: #1a1a1a;
+  --toast-danger: #b00027;
+  --save-ok: #1a7f37;
   color-scheme: light;
 
   /* Surfaces */
@@ -81,6 +85,7 @@
 }
 
 [data-theme="dark"] {
+  --toast-bg: #2e2e2e; /* lifted off the dark canvas */
   color-scheme: dark;
   --canvas: #0f0f0f;
   --surface: #181818;

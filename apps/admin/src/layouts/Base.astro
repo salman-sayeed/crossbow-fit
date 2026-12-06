@@ -54,7 +54,7 @@ crumbs.push({ label: title ?? item?.label ?? "Admin" });
         <div class="fade-in"><slot /></div>
       </main>
     </div>
-    <div id="toasts" class="fixed right-4 bottom-4 z-[60] flex flex-col items-end gap-2" aria-live="polite"></div>
+    <div id="toasts" popover="manual" aria-live="polite"></div>
     <dialog id="confirm-dialog" class="modal">
       <form method="dialog" class="p-6">
         <p data-msg class="mb-6 text-[0.9375rem] leading-relaxed"></p>
