@@ -4,6 +4,7 @@ import { env } from "cloudflare:workers";
 import { countNewContactMessages, countOrdersNeedingAction } from "@crossbow/core/db/admin";
 import { can } from "@crossbow/core/permissions";
 import AdminHead from "../components/AdminHead.astro";
+import InstallGuide from "../components/InstallGuide.astro";
 import Sidebar from "../components/shell/Sidebar.astro";
 import Topbar from "../components/shell/Topbar.astro";
 import { NAV, type NavItem, isActive } from "../components/shell/nav.ts";
@@ -68,11 +69,14 @@ crumbs.push({ label: title ?? item?.label ?? "Admin" });
         </div>
       </form>
     </dialog>
+    <InstallGuide />
     <style is:global>
       .shell-main { padding-left: var(--shell-w); transition: padding-left 0.2s ease; }
     </style>
     <script>
       import { bindCopyButtons, bindDiscardButtons, showFlash } from "../lib/ui-client.ts";
+      import { initInstall } from "../lib/pwa-client.ts";
+      initInstall();
       showFlash();
       bindCopyButtons();
       bindDiscardButtons();

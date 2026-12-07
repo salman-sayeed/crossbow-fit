@@ -317,6 +317,19 @@ function cfPath(size: number, fontSize: number, dx = 0, dy = 0): string {
     writeFileSync(file, await sharp(await adminIcon(s, 0, 0.62, Math.round(s / 7.5))).flatten({ background: DARK }).png({ compressionLevel: 9 }).toBuffer());
     note(file);
   }
+  // Maskable (Android crops to a circle/squircle): everything inside the 80% safe circle,
+  // so a smaller crossbow and the red dot pulled in towards the centre.
+  {
+    const s = 512;
+    const bow = await sharp(whiteBow).resize({ width: Math.round(s * 0.46), height: Math.round(s * 0.46), fit: "inside", kernel: "lanczos3" }).png().toBuffer();
+    const dot = Buffer.from(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${s}" height="${s}"><rect width="${s}" height="${s}" fill="#141414"/>` +
+        `<circle cx="${s * 0.75}" cy="${s * 0.25}" r="${s * 0.045}" fill="#D0002F"/></svg>`,
+    );
+    const file = join(ADMIN_PUBLIC, "icon-maskable-512.png");
+    writeFileSync(file, await sharp(dot).composite([{ input: bow, gravity: "centre" }]).flatten({ background: DARK }).png({ compressionLevel: 9 }).toBuffer());
+    note(file);
+  }
 }
 
 console.log(`Trimmed badge: ${tmeta.width}×${tmeta.height}px`);

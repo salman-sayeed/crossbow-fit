@@ -12,6 +12,7 @@ import { type CarrybeeCredentials, carrybeeClient } from "./carrybee.ts";
 import { type PathaoCredentials, pathaoClient } from "./pathao.ts";
 import { tokenStore } from "./providers.ts";
 import { type SteadfastCredentials, steadfastBalance, steadfastCheckPhone } from "./steadfast.ts";
+import type { CourierProblem } from "../notifications.ts";
 
 /** What the admin Worker passes in: credentials from its secrets (a missing provider = not configured). */
 export interface CourierContext {
@@ -24,6 +25,8 @@ export interface CourierContext {
   /** Tests only: a shorter timeout than COURIER_TIMEOUT_MS. */
   timeoutMs?: number;
   now?: () => Date;
+  /** Called (never awaited) on a failed booking or a courier problem event; the admin sends a push. */
+  onProblem?: (p: CourierProblem) => void;
 }
 
 export interface PhoneCheck {

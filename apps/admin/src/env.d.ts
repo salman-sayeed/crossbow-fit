@@ -18,6 +18,10 @@ declare namespace Cloudflare {
     PATHAO_USERNAME: string;
     PATHAO_PASSWORD: string;
     PATHAO_BASE_URL: string;
+    // Web Push (Notifications page). Missing = push is off. Generate with `node scripts/vapid-keys.ts`.
+    VAPID_PUBLIC_KEY: string;
+    VAPID_PRIVATE_KEY: string;
+    VAPID_SUBJECT: string;
   }
 }
 

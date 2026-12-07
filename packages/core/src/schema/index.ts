@@ -10,3 +10,4 @@ export * from "./contact.ts";
 export * from "./couriers.ts";
 export * from "./navigation.ts";
 export * from "./homeSections.ts";
+export * from "./push.ts";

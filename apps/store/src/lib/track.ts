@@ -8,6 +8,7 @@ import { type CancelRequestInput, cancelRequestInput, trackOrderInput } from "@c
 import { type TrackedOrder, getOrderForTracking, requestCancellation } from "@crossbow/core/db/store";
 import { clientIp, underLimit } from "./http.ts";
 import { verifyTurnstile } from "./turnstile.ts";
+import { notifyAdmin } from "./notify-admin.ts";
 
 type CommonError = "rate_limited" | "invalid_input" | "turnstile_failed" | "not_found";
 
@@ -56,5 +57,7 @@ export async function trackOrder(request: Request, input: unknown): Promise<Trac
 export async function requestOrderCancellation(request: Request, input: unknown): Promise<CancelResult> {
   const g = await guard<CancelRequestInput>(request, input, cancelRequestInput);
   if (!g.ok) return g;
-  return requestCancellation(env.DB, g.data);
+  const r = await requestCancellation(env.DB, g.data);
+  if (r.ok) notifyAdmin({ kind: "cancel_requested", orderNo: g.data.orderNo });
+  return r;
 }

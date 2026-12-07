@@ -4,6 +4,7 @@ import { env } from "cloudflare:workers";
 import { createContactMessage } from "@crossbow/core/db/store";
 import { contactMessageInput } from "@crossbow/core/schema";
 import { clientIp, fieldErrors, underLimit } from "./http.ts";
+import { notifyAdmin } from "./notify-admin.ts";
 import { verifyTurnstile } from "./turnstile.ts";
 
 export type ContactError = "invalid_input" | "rate_limited" | "turnstile_failed" | "too_many";
@@ -28,7 +29,9 @@ export async function submitContact(request: Request, input: unknown): Promise<C
   if (!(await verifyTurnstile(parsed.data.turnstileToken ?? "", ip))) return { ok: false, error: "turnstile_failed" };
   const { name, phone, topic, message } = parsed.data;
   const saved = await createContactMessage(env.DB, { name, phone, topic, message });
-  return saved.ok ? { ok: true } : { ok: false, error: saved.error };
+  if (!saved.ok) return { ok: false, error: saved.error };
+  notifyAdmin({ kind: "contact_message", id: saved.id });
+  return { ok: true };
 }
 
 /** "Open now" for the pickup point: Saturday–Thursday 10:00–18:00 Dhaka time (UTC+6, no DST), Friday closed. */

@@ -5,6 +5,7 @@ import { type CreateOrderError, createOrder, findOrderByIdempotencyKey } from "@
 import { DEFAULT_CURRENCY } from "@crossbow/core/constants";
 import { couponMessage, stockMessage } from "../../lib/checkout.ts";
 import { clientIp, error, fieldErrors, json, readJson, tooManyRequests, underLimit } from "../../lib/http.ts";
+import { notifyAdmin } from "../../lib/notify-admin.ts";
 import { verifyTurnstile } from "../../lib/turnstile.ts";
 
 const MESSAGES: Record<Exclude<CreateOrderError, "unavailable" | "insufficient_stock" | "coupon_invalid">, [status: number, message: string]> = {
@@ -50,7 +51,10 @@ export const POST: APIRoute = async ({ request }) => {
   }
 
   const result = await createOrder(env.DB, input);
-  if (result.ok) return json(result, result.existing ? 200 : 201);
+  if (result.ok) {
+    if (!result.existing) notifyAdmin({ kind: "order_placed", orderNo: result.orderNo });
+    return json(result, result.existing ? 200 : 201);
+  }
 
   switch (result.error) {
     case "unavailable":

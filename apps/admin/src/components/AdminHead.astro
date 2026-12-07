@@ -1,9 +1,18 @@
 ---
-// Icons and manifest for every admin page (Base + login). Files come from scripts/brand-assets.ts.
+// Icons, manifest and PWA hooks for every admin page (Base + login). Icons come from scripts/brand-assets.ts.
+// crossorigin="use-credentials": behind Cloudflare Access the manifest needs the Access cookie, or it loads the login page.
 ---
 <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
 <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32" />
 <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-<link rel="manifest" href="/manifest.webmanifest" />
+<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />
 <meta name="theme-color" content="#141414" />
 <meta name="apple-mobile-web-app-title" content="CF Admin" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black" />
+<!-- beforeinstallprompt can fire before module scripts run: keep it for lib/pwa-client.ts. -->
+<script is:inline>
+  addEventListener("beforeinstallprompt", function (e) { e.preventDefault(); window.__cfInstall = e; dispatchEvent(new Event("cf-installable")); });
+  if ("serviceWorker" in navigator) addEventListener("load", function () { navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(function () {}); });
+</script>
