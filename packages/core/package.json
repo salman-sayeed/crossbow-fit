@@ -8,6 +8,7 @@
     "./permissions": "./src/permissions.ts",
     "./media": "./src/media.ts",
     "./navigation": "./src/navigation.ts",
+    "./homeSections": "./src/homeSections.ts",
     "./schema": "./src/schema/index.ts",
     "./data/districts": "./src/data/districts.ts",
     "./utils/phone": "./src/utils/phone.ts",

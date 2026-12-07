@@ -11,8 +11,8 @@ interface Props {
   scope: MediaScope;
   /** Owner id for the R2 path (product/category/size chart id). Null = save the item first. */
   owner: number | null;
-  /** Crop: "4:5" (products, phone hero, mobile covers), "9:5" (desktop hero), "3:1" (desktop collection cover), "free" (keep the shape). */
-  aspect?: "4:5" | "9:5" | "3:1" | "free";
+  /** Crop: "4:5" (products, phone hero, mobile covers), "9:5" (desktop hero), "3:1" (desktop collection cover / full banner), "3:2" (split banner panel), "free" (keep the shape). */
+  aspect?: "4:5" | "9:5" | "3:1" | "3:2" | "free";
   multiple?: boolean;
   altText?: boolean;
   value?: { key: string; alt?: string }[];
@@ -20,9 +20,9 @@ interface Props {
 }
 const { id, scope, owner, aspect = "4:5", multiple = false, altText = true, value = [], label = "Images" } = Astro.props;
 const canDelete = can(Astro.locals.admin, "data.delete");
-const ratio = aspect === "free" ? 0 : aspect === "9:5" ? 9 / 5 : aspect === "3:1" ? 3 : 4 / 5;
-const wide = aspect === "9:5" || aspect === "3:1";
-const thumbClass = aspect === "9:5" ? "aspect-[9/5]" : aspect === "3:1" ? "aspect-[3/1]" : aspect === "free" ? "aspect-square" : "aspect-[4/5]";
+const ratio = aspect === "free" ? 0 : aspect === "9:5" ? 9 / 5 : aspect === "3:1" ? 3 : aspect === "3:2" ? 3 / 2 : 4 / 5;
+const wide = aspect === "9:5" || aspect === "3:1" || aspect === "3:2";
+const thumbClass = aspect === "9:5" ? "aspect-[9/5]" : aspect === "3:1" ? "aspect-[3/1]" : aspect === "3:2" ? "aspect-[3/2]" : aspect === "free" ? "aspect-square" : "aspect-[4/5]";
 ---
 <div data-uploader id={id} data-scope={scope} data-owner={owner ?? ""} data-ratio={ratio} data-multiple={multiple ? "1" : ""}
   data-alt={altText ? "1" : ""} data-can-delete={canDelete ? "1" : ""} data-thumb={thumbClass}>

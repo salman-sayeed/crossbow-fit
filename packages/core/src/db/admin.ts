@@ -23,6 +23,16 @@ export {
   type SizeChartWriteResult,
   type AttachSizeChartResult,
 } from "./sizeCharts.ts";
+export {
+  listHomeSections,
+  createHomeSection,
+  updateHomeSection,
+  setHomeSectionVisible,
+  deleteHomeSection,
+  reorderHomeSections,
+  type HomeSectionRecord,
+  type HomeSectionWriteResult,
+} from "./homeSections.ts";
 export { listSectionCards, removeSectionCard, setSectionCards, type AdminSectionCard, type SetSectionCardsResult } from "./sections.ts";
 export {
   upsertCategory,

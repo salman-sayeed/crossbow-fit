@@ -1,41 +1,75 @@
 ---
-// Home page product section ("New arrivals", "Best selling", "On sale"): heading,
-// subtitle, ProductCard grid and a "View all" link. Columns 2 / 3 (md) / 4 (lg) /
-// 5 (xl); it gets 4–10 products and CSS shows whole rows at each width (at most
-// 6 on phones; fewer than one row shows them all). Hidden when there are no
-// products. Needs <QuickBuy /> and <SizeChartModal /> once on the page.
-import type { ListedProduct } from "@crossbow/core/db/store";
+// Home page product section (New arrivals, Best selling, a collection, a filter,
+// On sale): heading, subtitle, ProductCard grid and an optional "View all".
+// Columns 2 (phones) / 3 (md) / 4 (lg) / 5 (xl). getHomePage reads enough
+// products for the widest row count once; here each width shows its own
+// rows × columns (whole rows only) and hides the rest with CSS, so it stays
+// server-rendered. Fewer products than one row: centred, cards keep their size.
+// Needs <QuickBuy /> and <SizeChartModal /> once on the page.
+import type { HomeRows, ListedProduct } from "@crossbow/core/db/store";
 import ProductCard from "../ProductCard.astro";
 
 interface Props {
   id: string;
   title: string;
-  subtitle: string;
+  subtitle: string | null;
+  rows: HomeRows;
   products: ListedProduct[];
-  viewAllHref: string;
+  viewAllHref: string | null;
 }
-const { id, title, subtitle, products, viewAllHref } = Astro.props;
+const { id, title, subtitle, rows, products, viewAllHref } = Astro.props;
 const sizes = "(min-width: 1536px) 280px, (min-width: 1280px) 18vw, (min-width: 1024px) 23vw, (min-width: 768px) 31vw, 46vw";
-// Which cards each width hides, so every width shows whole rows.
 const n = products.length;
-const rows = (cols: number, cap = n) => Math.min(n < cols ? n : Math.floor(n / cols) * cols, cap);
-const [phone, md, lg, xl] = [rows(2, 6), rows(3), rows(4), rows(5)];
+// Cards shown at a width: its rows × columns, whole rows only (all of them when under one row).
+const shown = (cols: number, r: number) => (n < cols ? n : Math.min(r * cols, Math.floor(n / cols) * cols));
+const [phone, md, lg, xl] = [shown(2, rows.phoneRows), shown(3, rows.desktopRows), shown(4, rows.desktopRows), shown(5, rows.desktopRows)];
 const hide = (i: number) =>
   [i >= phone && "max-md:hidden", i >= md && "md:max-lg:hidden", i >= lg && "lg:max-xl:hidden", i >= xl && "xl:hidden"].filter(Boolean).join(" ") || undefined;
+const center = [phone < 2 && "max-md:justify-center", md < 3 && "md:max-lg:justify-center", lg < 4 && "lg:max-xl:justify-center", xl < 5 && "xl:justify-center"];
 ---
-{products.length > 0 && (
+{n > 0 && (
   <section aria-labelledby={id} class="mt-20 md:mt-28">
     <h2 id={id} class="caps text-center text-xl font-bold md:text-2xl">{title}</h2>
-    <p class="mt-1.5 text-center text-sm text-muted">{subtitle}</p>
-    <ul class="mt-5 grid grid-cols-2 gap-x-3 gap-y-5 sm:gap-x-4 sm:gap-y-6 md:mt-6 md:grid-cols-3 md:gap-x-5 md:gap-y-8 lg:grid-cols-4 xl:grid-cols-5 xl:gap-x-6" role="list">
+    {subtitle && <p class="mt-1.5 text-center text-sm text-muted">{subtitle}</p>}
+    <ul class:list={["home-grid mt-5 md:mt-6", center]} role="list">
       {products.map((p, i) => (
         <li class={hide(i)}><ProductCard product={p} sizes={sizes} /></li>
       ))}
     </ul>
-    <div class="mt-8 flex justify-center md:mt-10">
-      <a href={viewAllHref} class="btn btn-secondary">
-        View all <span class="sr-only">{title.toLowerCase()}</span><span aria-hidden="true">→</span>
-      </a>
-    </div>
+    {viewAllHref && (
+      <div class="mt-8 flex justify-center md:mt-10">
+        <a href={viewAllHref} class="btn btn-secondary">
+          View all <span class="sr-only">{title.toLowerCase()}</span><span aria-hidden="true">→</span>
+        </a>
+      </div>
+    )}
   </section>
 )}
+
+<style>
+  /* Flex instead of grid so a short row can be centred; each card is exactly one column wide. */
+  .home-grid {
+    --cols: 2;
+    --gx: 0.75rem;
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: var(--gx);
+    row-gap: 1.25rem;
+  }
+  .home-grid > li {
+    flex: 0 0 calc((100% - (var(--cols) - 1) * var(--gx)) / var(--cols));
+    min-width: 0;
+  }
+  @media (min-width: 640px) {
+    .home-grid { --gx: 1rem; row-gap: 1.5rem; }
+  }
+  @media (min-width: 768px) {
+    .home-grid { --cols: 3; --gx: 1.25rem; row-gap: 2rem; }
+  }
+  @media (min-width: 1024px) {
+    .home-grid { --cols: 4; }
+  }
+  @media (min-width: 1280px) {
+    .home-grid { --cols: 5; --gx: 1.5rem; }
+  }
+</style>

@@ -3,9 +3,6 @@ import {
   DEFAULT_CURRENCY,
   DELIVERY_ZONES,
   HERO_INTERVAL,
-  HOME_SECTION_IDS,
-  HOME_SECTION_ITEMS,
-  type HomeSectionId,
   type PaymentMethod,
 } from "../constants.ts";
 import { amount, bdPhone, currency, imageKey, optionalDate, siteLink } from "./common.ts";
@@ -39,40 +36,6 @@ const deliveryZones = z
     message: `List each delivery zone once: ${DELIVERY_ZONES.join(", ")}`,
   });
 
-const DEFAULT_HOME_SECTIONS = HOME_SECTION_IDS.map((id) => ({ id, visible: true }));
-
-/** Every home section once, in the saved order. Unknown ids are dropped, missing ones (a new section) added at the end, shown. */
-const homeSectionList = z.array(z.object({ id: z.string(), visible: z.boolean() })).max(20).transform((list) => {
-  const known = new Set<string>(HOME_SECTION_IDS);
-  const out: { id: HomeSectionId; visible: boolean }[] = [];
-  for (const s of list) if (known.has(s.id) && !out.some((o) => o.id === s.id)) out.push({ id: s.id as HomeSectionId, visible: s.visible });
-  for (const id of HOME_SECTION_IDS) if (!out.some((o) => o.id === id)) out.push({ id, visible: true });
-  return out;
-});
-
-const productSectionDefault = (title: string, subtitle: string) => ({ title, subtitle, maxItems: HOME_SECTION_ITEMS.default });
-const productSection = (title: string, subtitle: string) =>
-  z
-    .object({
-      title: z.string().trim().min(1).max(60).default(title),
-      subtitle: z.string().trim().max(120).default(subtitle),
-      maxItems: z.number().int().min(HOME_SECTION_ITEMS.min).max(HOME_SECTION_ITEMS.max).default(HOME_SECTION_ITEMS.default),
-    })
-    .default(productSectionDefault(title, subtitle));
-
-const DEFAULT_FEATURED_DROP = {
-  desktopImageKey: "",
-  mobileImageKey: "",
-  eyebrow: "",
-  title: "",
-  subtitle: "",
-  buttonText: "Shop now",
-  link: "",
-  startsAt: null,
-  endsAt: null,
-  textColor: "light" as const,
-  textPosition: "left" as const,
-};
 
 /** The single settings document. */
 export const settingsSchema = z.object({
@@ -138,60 +101,8 @@ export const settingsSchema = z.object({
       if (!v.alt) ctx.addIssue({ code: "custom", path: ["alt"], message: "Describe the side image" });
     })
     .default({ imageKey: "", link: "", alt: "" }),
-  /** Home page: section order, show/hide, and "don't repeat products across sections". */
-  homeLayout: z
-    .object({
-      avoidRepeats: z.boolean().default(true),
-      sections: homeSectionList.default(DEFAULT_HOME_SECTIONS),
-    })
-    .default({ avoidRepeats: true, sections: DEFAULT_HOME_SECTIONS }),
-  /** Home page product sections: heading, subtitle, how many products. */
-  homeProducts: z
-    .object({
-      newArrivals: productSection("New arrivals", "Fresh from the latest drop."),
-      bestSelling: productSection("Best selling", "What everyone's wearing right now."),
-      onSale: productSection("On sale", "Good pieces, better prices."),
-    })
-    .default({
-      newArrivals: productSectionDefault("New arrivals", "Fresh from the latest drop."),
-      bestSelling: productSectionDefault("Best selling", "What everyone's wearing right now."),
-      onSale: productSectionDefault("On sale", "Good pieces, better prices."),
-    }),
-  /** Home page "featured drop" banner. Hidden without a desktop image or outside its dates. */
-  featuredDrop: z
-    .object({
-      desktopImageKey: z.union([z.literal(""), imageKey]).default(""),
-      /** Empty = phones use the desktop image. */
-      mobileImageKey: z.union([z.literal(""), imageKey]).default(""),
-      eyebrow: z.string().trim().max(40).default(""),
-      title: z.string().trim().max(80).default(""),
-      subtitle: z.string().trim().max(160).default(""),
-      buttonText: z.string().trim().max(30).default("Shop now"),
-      link: z.union([z.literal(""), siteLink]).default(""),
-      startsAt: optionalDate,
-      endsAt: optionalDate,
-      textColor: z.enum(["light", "dark"]).default("light"),
-      textPosition: z.enum(["left", "center"]).default("left"),
-    })
-    .superRefine((v, ctx) => {
-      if (v.startsAt && v.endsAt && v.endsAt <= v.startsAt) ctx.addIssue({ code: "custom", path: ["endsAt"], message: "The end must be after the start" });
-      if (!v.desktopImageKey) return;
-      if (!v.link) ctx.addIssue({ code: "custom", path: ["link"], message: "Add a link for the banner" });
-      if (!v.title) ctx.addIssue({ code: "custom", path: ["title"], message: "Add a title for the banner" });
-    })
-    .default(DEFAULT_FEATURED_DROP),
-  /** Home page dark brand band ("Our story" → /about). */
-  brandStory: z
-    .object({
-      title: z.string().trim().min(1).max(100).default("Made for the street. Sharp enough for the room."),
-      line: z.string().trim().max(200).default("Old-school style for a new generation, made in Bangladesh."),
-      buttonText: z.string().trim().min(1).max(30).default("Our story"),
-    })
-    .default({
-      title: "Made for the street. Sharp enough for the room.",
-      line: "Old-school style for a new generation, made in Bangladesh.",
-      buttonText: "Our story",
-    }),
+  /** Home page: "don't repeat products across sections". The sections themselves are the home_sections table. */
+  homeLayout: z.object({ avoidRepeats: z.boolean().default(true) }).default({ avoidRepeats: true }),
 });
 export type Settings = z.infer<typeof settingsSchema>;
 
@@ -218,7 +129,7 @@ function patchOf(field: z.ZodType): z.ZodType {
 export const settingsPatch = patchOf(settingsSchema) as z.ZodType<SettingsPatch>;
 
 /** Admin → Homepage page: the home page settings it edits, any of them (each tab saves its own). */
-const HOMEPAGE_FIELDS = { heroInterval: true, heroSide: true, homeLayout: true, homeProducts: true, featuredDrop: true, brandStory: true } as const;
+const HOMEPAGE_FIELDS = { heroInterval: true, heroSide: true, homeLayout: true } as const;
 export type HeroSettingsInput = Pick<SettingsPatch, keyof typeof HOMEPAGE_FIELDS>;
 export const heroSettingsInput = (patchOf(settingsSchema.pick(HOMEPAGE_FIELDS)) as z.ZodType<HeroSettingsInput>).refine((v) => Object.keys(v).length > 0, "Nothing to save");
 

@@ -1,0 +1,60 @@
+---
+// Home page full-width banner (Admin → Homepage, banner_full): desktop image 3:1
+// (1920×640), phones the 4:5 mobile image when there is one. Soft shade behind the
+// text, eyebrow, title, line and a button; the whole banner is one link. Lazy image.
+import type { HomeSection } from "@crossbow/core/db/store";
+import { productImageSrcset, productImageUrl } from "../../lib/images";
+
+type Props = Extract<HomeSection, { type: "banner_full" }>;
+const b = Astro.props;
+const center = b.textPosition === "center";
+const light = b.textColor === "light";
+const hid = `home-s${b.id}`;
+---
+<section aria-labelledby={hid} class="mt-20 md:mt-28">
+  <a
+    href={b.href}
+    class:list={[
+      "drop group relative flex overflow-hidden rounded-card bg-line md:aspect-[3/1] md:h-auto md:max-h-[560px]",
+      b.mobileImageKey ? "max-md:aspect-[4/5]" : "max-md:h-[320px]",
+      light ? "drop-light text-white" : "drop-dark text-ink",
+      center ? "drop-center items-center justify-center text-center" : "items-center",
+    ]}
+  >
+    <picture>
+      {b.mobileImageKey && <source media="(max-width: 767px)" srcset={productImageSrcset(b.mobileImageKey)} sizes="100vw" />}
+      <img
+        src={productImageUrl(b.desktopImageKey, 1200)}
+        srcset={productImageSrcset(b.desktopImageKey)}
+        sizes="(min-width: 1536px) 1456px, 100vw"
+        alt={b.alt}
+        width="1200"
+        height="400"
+        loading="lazy"
+        decoding="async"
+        class="absolute inset-0 size-full object-cover transition-transform duration-500 group-hover:scale-[1.02]"
+      />
+    </picture>
+    <span class="drop-shade absolute inset-0" aria-hidden="true"></span>
+    <div class:list={["relative px-6 md:px-14", center ? "max-w-[640px]" : "max-w-[560px]"]}>
+      {b.eyebrow && <p class="caps text-xs font-semibold tracking-[0.2em]">{b.eyebrow}</p>}
+      <h2 id={hid} class="caps mt-2 text-2xl font-bold md:text-4xl">{b.title}</h2>
+      {b.line && <p class="mt-3 text-sm md:text-base">{b.line}</p>}
+      {b.buttonText && <span class="btn btn-primary mt-6">{b.buttonText}</span>}
+    </div>
+  </a>
+</section>
+
+<style>
+  /* Soft gradient behind the text so it reads on any photo. */
+  .drop-light .drop-shade { background: linear-gradient(90deg, rgb(0 0 0 / 0.62), rgb(0 0 0 / 0.28) 55%, rgb(0 0 0 / 0) 85%); }
+  .drop-dark .drop-shade { background: linear-gradient(90deg, rgb(255 255 255 / 0.85), rgb(255 255 255 / 0.4) 55%, rgb(255 255 255 / 0) 85%); }
+  .drop-light.drop-center .drop-shade { background: radial-gradient(ellipse at center, rgb(0 0 0 / 0.55), rgb(0 0 0 / 0.2) 70%); }
+  .drop-dark.drop-center .drop-shade { background: radial-gradient(ellipse at center, rgb(255 255 255 / 0.8), rgb(255 255 255 / 0.3) 70%); }
+  /* Phones: the text covers most of the banner, so shade it all evenly. */
+  @media (max-width: 767px) {
+    .drop-light .drop-shade { background: rgb(0 0 0 / 0.45); }
+    .drop-dark .drop-shade { background: rgb(255 255 255 / 0.65); }
+  }
+  .drop:focus-visible { outline-offset: 3px; }
+</style>

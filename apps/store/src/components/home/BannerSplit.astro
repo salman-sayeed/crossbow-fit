@@ -1,0 +1,45 @@
+---
+// Home page split banner (Admin → Homepage, banner_split): two linked panels side
+// by side from md (3:2 images, 960×640), stacked on phones (4:5 mobile image when
+// there is one). Text at the bottom-left over a soft shade. Lazy images.
+import type { HomeSection } from "@crossbow/core/db/store";
+import { productImageSrcset, productImageUrl } from "../../lib/images";
+
+type Props = Extract<HomeSection, { type: "banner_split" }>;
+const { id, title, panels } = Astro.props;
+const hid = `home-s${id}`;
+---
+<section aria-labelledby={title ? hid : undefined} aria-label={title ? undefined : panels.map((p) => p.title).join(" and ")} class="mt-20 md:mt-28">
+  {title && <h2 id={hid} class="caps mb-5 text-center text-xl font-bold md:mb-6 md:text-2xl">{title}</h2>}
+  <div class="grid gap-3 md:grid-cols-2 md:gap-5">
+    {panels.map((p) => (
+      <a href={p.href} class:list={["split group relative flex items-end overflow-hidden rounded-card bg-line text-white md:aspect-[3/2]", p.mobileImageKey ? "max-md:aspect-[4/5]" : "max-md:aspect-[3/2]"]}>
+        <picture>
+          {p.mobileImageKey && <source media="(max-width: 767px)" srcset={productImageSrcset(p.mobileImageKey)} sizes="100vw" />}
+          <img
+            src={productImageUrl(p.desktopImageKey, 800)}
+            srcset={productImageSrcset(p.desktopImageKey)}
+            sizes="(min-width: 1536px) 720px, (min-width: 768px) 50vw, 100vw"
+            alt={p.alt}
+            width="800"
+            height="533"
+            loading="lazy"
+            decoding="async"
+            class="absolute inset-0 size-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+          />
+        </picture>
+        <span class="split-shade absolute inset-0" aria-hidden="true"></span>
+        <span class="relative block p-5 md:p-8">
+          {p.eyebrow && <span class="caps block text-xs font-semibold tracking-[0.2em]">{p.eyebrow}</span>}
+          <span class="caps mt-1.5 block text-xl font-bold md:text-2xl">{p.title}</span>
+          {p.buttonText && <span class="btn btn-secondary mt-4">{p.buttonText}</span>}
+        </span>
+      </a>
+    ))}
+  </div>
+</section>
+
+<style>
+  .split-shade { background: linear-gradient(0deg, rgb(0 0 0 / 0.6), rgb(0 0 0 / 0.15) 50%, rgb(0 0 0 / 0) 75%); }
+  .split:focus-visible { outline-offset: 3px; }
+</style>

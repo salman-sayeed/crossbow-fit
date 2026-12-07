@@ -2,7 +2,7 @@
 
 export const ACTION_GROUPS = [
   ["order.", "Orders"], ["product.", "Products"], ["stock.", "Stock"], ["category.", "Categories"], ["size_chart.", "Size charts"],
-  ["section.", "Section cards"], ["hero.", "Homepage slides"], ["collection.", "Collections"], ["nav.", "Navigation"], ["settings.", "Settings"], ["coupon.", "Coupons"],
+  ["section.", "Section cards"], ["hero.", "Homepage slides"], ["home.", "Homepage sections"], ["collection.", "Collections"], ["nav.", "Navigation"], ["settings.", "Settings"], ["coupon.", "Coupons"],
   ["customer.", "Customers"], ["message.", "Messages"], ["admin.", "Team"], ["account.", "My account"], ["media.", "Images"], ["data.", "Export / delete"],
 ] as const;
 

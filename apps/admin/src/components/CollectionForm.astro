@@ -353,7 +353,7 @@ const H = {
       const lines = [
         ...i.navItems.map((n) => `Menu item "${n.label}" is deleted.`),
         ...i.heroSlides.map((s) => `Hero slide "${s.alt}" is switched off.`),
-        ...i.banners.map((b) => `${b === "featuredDrop" ? "Featured drop" : "Hero side image"} link changes to /shop.`),
+        ...i.banners.map(() => "Hero side image link changes to /shop."),
       ];
       const msg = `Delete "${i.name}"? Its page stops working and its cover images are removed.${lines.length ? `\n\n${lines.join("\n")}` : ""}\n\nThis can't be undone.`;
       if (!(await confirmDialog(msg, "Delete collection"))) return;

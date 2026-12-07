@@ -1,39 +1,62 @@
 ---
-// Homepage, in tabs: Hero slides (+ seconds between slides), Side image, Sections
-// (order, show/hide and settings of every home section, "avoid repeating
-// products", the "Shop by category" row, featured drop banner, brand story). Images go to R2 with ImageUploader. Every save is logged.
+// Homepage builder, in tabs: Sections (every home section in one list: hero pinned
+// first, the rest drag/arrow sortable; show/hide, dates and settings per section;
+// add / delete custom sections; "avoid repeating products"), Hero slides (+ seconds
+// between slides), Side image. Images go to R2 with ImageUploader. Every save is logged.
 import PageHeader from "../components/ui/PageHeader.astro";
 import Card from "../components/ui/Card.astro";
 import EmptyState from "../components/ui/EmptyState.astro";
 import Icon from "../components/Icon.astro";
+import HomeSectionForm from "../components/HomeSectionForm.astro";
 import { env } from "cloudflare:workers";
-import { HERO_INTERVAL, HOME_SECTION_ITEMS, type HomeSectionId, MAX_ACTIVE_HERO_SLIDES } from "@crossbow/core/constants";
-import { type AdminHeroSlide, getSettings, listCategories, listHeroSlides } from "@crossbow/core/db/admin";
+import { HERO_INTERVAL, MAX_ACTIVE_HERO_SLIDES } from "@crossbow/core/constants";
+import { CUSTOM_HOME_SECTION_TYPES, HOME_ROWS, HOME_SECTION_LABELS, MAX_HOME_SECTIONS } from "@crossbow/core/homeSections";
+import { type AdminHeroSlide, getSettings, listCategories, listCollectionOptions, listHeroSlides, listHomeSections } from "@crossbow/core/db/admin";
 import Base from "../layouts/Base.astro";
 import ImageUploader from "../components/ImageUploader.astro";
 import { requirePagePermission } from "../lib/auth.ts";
+import { dateRange } from "../lib/collections-ui.ts";
+import { fmtDay } from "../lib/orders-ui.ts";
+import { HOME_SECTION_ICON, homeSectionSummary, sectionName } from "../lib/home-sections.ts";
 const admin = await requirePagePermission(Astro, "settings.edit");
 if (admin instanceof Response) return admin;
 
-const TABS = [["slides", "Hero slides"], ["side", "Side image"], ["sections", "Sections"]] as const;
+const TABS = [["sections", "Sections"], ["slides", "Hero slides"], ["side", "Side image"]] as const;
 const asked = Astro.url.searchParams.get("tab");
-const tab = TABS.some(([t]) => t === asked) ? asked! : "slides";
+const tab = TABS.some(([t]) => t === asked) ? asked! : "sections";
 const storeUrl = env.STORE_URL ?? "https://crossbowfit.studio";
-const [slides, settings, categories] = await Promise.all([listHeroSlides(env.DB), getSettings(env.DB), listCategories(env.DB, { activeOnly: false })]);
+const now = new Date();
+const [slides, settings, categories, collections, sections] = await Promise.all([
+  listHeroSlides(env.DB),
+  getSettings(env.DB),
+  listCategories(env.DB, { activeOnly: false }),
+  listCollectionOptions(env.DB, now),
+  listHomeSections(env.DB),
+]);
 const homeOrder = [...categories].sort((a, b) => Number(b.showOnHome) - Number(a.showOnHome) || a.homeSortOrder - b.homeSortOrder || a.name.localeCompare(b.name));
 const activeCount = slides.filter((s) => s.active).length;
-const layout = settings.homeLayout;
-const drop = settings.featuredDrop;
-const shownCount = layout.sections.filter((s) => s.visible).length;
-const SECTION_INFO: Record<HomeSectionId, { name: string; text: string; icon: "image" | "grid" | "tag" | "flame" | "chart" | "ticket" | "store" }> = {
-  hero: { name: "Hero", text: "The slides and side image (Hero slides and Side image tabs).", icon: "image" },
-  categories: { name: "Shop by category", text: "The round category row.", icon: "grid" },
-  newArrivals: { name: "New arrivals", text: "The newest products.", icon: "tag" },
-  featuredDrop: { name: "Featured drop banner", text: drop.desktopImageKey ? drop.title || "No title yet" : "No image yet: hidden", icon: "flame" },
-  bestSelling: { name: "Best selling", text: "Best sellers in stock, then hot, then newest.", icon: "chart" },
-  onSale: { name: "On sale", text: "Discounted products in stock, biggest % off first. Hidden when nothing is on sale.", icon: "ticket" },
-  brandStory: { name: "Brand story band", text: "Dark band with the \u201cOur story\u201d button.", icon: "store" },
-};
+const lookups = { categories: new Map(categories.map((c) => [c.id, c.name])), collections: new Map(collections.map((c) => [c.id, c.name])) };
+const pickLists = { categories: categories.map((c) => ({ id: c.id, name: c.name, active: c.active })), collections };
+const hero = sections.find((s) => s.type === "hero");
+const others = sections.filter((s) => s.type !== "hero");
+const shownCount = sections.filter((s) => s.visible).length;
+const full = sections.length >= MAX_HOME_SECTIONS;
+const rowsDefault = { desktopRows: HOME_ROWS.desktop.default, phoneRows: HOME_ROWS.phone.default, viewAll: true };
+const link = { type: "page", target: "shop" };
+const NEW_DEFAULTS = {
+  product_section: { title: "", config: { source: "collection", collectionId: null, filterSection: null, filterCategoryId: null, sort: "featured", ...rowsDefault } },
+  banner_full: { title: "", config: { desktopImageKey: "", mobileImageKey: "", alt: "", eyebrow: "", line: "", buttonText: "Shop now", link, textPosition: "left", textColor: "light" } },
+  banner_split: { title: "", config: { panels: [0, 1].map(() => ({ desktopImageKey: "", mobileImageKey: "", alt: "", eyebrow: "", title: "", buttonText: "Shop now", link })) } },
+  text_band: { title: "", config: { line: "", buttonText: "", link: null, tone: "dark" } },
+} as const;
+const TYPE_TEXT = {
+  product_section: "Products from a collection, a section/category, or on sale.",
+  banner_full: "One wide image with text and a button.",
+  banner_split: "Two images side by side (stacked on phones).",
+  text_band: "A plain band with a heading, a line and a button.",
+} as const;
+const dates = (s: { startsAt: string | null; endsAt: string | null }) => dateRange(s.startsAt, s.endsAt, fmtDay);
+const live = (s: { startsAt: string | null; endsAt: string | null }) => (!s.startsAt || s.startsAt <= now.toISOString()) && (!s.endsAt || s.endsAt > now.toISOString());
 const TAB_ICON = { slides: "image", side: "layers", sections: "grid" } as const;
 const blank: Omit<AdminHeroSlide, "id" | "sortOrder" | "createdAt"> = {
   desktopImageKey: "", mobileImageKey: "", link: "", alt: "", active: true, startsAt: null, endsAt: null,
@@ -43,7 +66,7 @@ const rows: (typeof blank & { id?: number })[] = [...slides, blank];
 const thumb = (key: string) => (key.startsWith("dev/") ? `/media/${key}` : `/media/${key.replace(/\.webp$/, "-400.webp")}`);
 ---
 <Base title="Homepage">
-  <PageHeader title="Homepage" subtitle="The big banner slides, the side image, and the order and settings of the store's home page sections.">
+  <PageHeader title="Homepage" subtitle="Every section of the store's home page, top to bottom. Changes show on the next page load.">
     <a slot="actions" href={storeUrl} target="_blank" rel="noopener" class="btn"><Icon name="external" /> Preview store</a>
   </PageHeader>
   <div class="tabs" role="tablist">
@@ -141,73 +164,63 @@ const thumb = (key: string) => (key.startsWith("dev/") ? `/media/${key}` : `/med
 
   <div role="tabpanel" id="panel-sections" aria-labelledby="tab-sections" hidden={tab !== "sections"}>
     <div class="max-w-5xl" data-sections-panel>
-    <Card title="Avoid repeating products" subtitle="A product shown in an earlier section is skipped in later ones. A section left with nothing hides itself." icon="layers" tone="amber" class="mb-6">
-      <label class="flex items-center justify-between gap-3"><span class="text-sm font-medium">Show each product once on the home page</span>
-        <input type="checkbox" class="toggle" data-avoid-repeats checked={layout.avoidRepeats} /></label>
-    </Card>
+    <div class="mb-6 grid gap-6 md:grid-cols-2">
+      <Card title="Avoid repeating products" subtitle="A product shown in an earlier section is skipped in later ones. A section left with nothing hides itself." icon="layers" tone="amber">
+        <label class="flex items-center justify-between gap-3"><span class="text-sm font-medium">Show each product once on the home page</span>
+          <input type="checkbox" class="toggle" data-avoid-repeats checked={settings.homeLayout.avoidRepeats} /></label>
+      </Card>
+      <Card title="Sections" subtitle="Built-in sections can be hidden. Your own sections can be hidden or deleted." icon="grid" tone="blue">
+        <p class="flex items-baseline gap-1.5"><span class="text-[2rem] leading-none font-semibold tabular-nums">{sections.length}</span><span class="text-sm text-muted">of {MAX_HOME_SECTIONS} · {shownCount} shown</span></p>
+        <button type="button" class="btn btn-primary mt-3" data-add-section disabled={full} title={full ? `At most ${MAX_HOME_SECTIONS} sections` : undefined}><Icon name="plus" /> Add section</button>
+      </Card>
+    </div>
 
     <div data-collapse-group>
-    <div class="mb-3 flex items-center justify-between gap-3"><h2 class="section-title">Sections, top to bottom</h2><button type="button" class="btn btn-ghost btn-sm" data-collapse-all>Expand all</button></div>
+    <div class="mb-3 flex items-center justify-between gap-3"><h2 class="section-title">Sections, top to bottom</h2><p class="text-[0.8125rem] text-muted max-sm:hidden">Drag or use the arrows. Order and Show save at once.</p></div>
     <ol class="space-y-2" data-section-list>
-      {layout.sections.map(({ id, visible }, i) => {
-        const info = SECTION_INFO[id];
-        const product = id === "newArrivals" || id === "bestSelling" || id === "onSale" ? settings.homeProducts[id] : null;
-        const editable = id !== "hero";
-        return (
-        <li data-section data-id={id} data-collapse-item>
+      {hero && (
+        <li class="home-row" data-collapse-item data-hero data-id={hero.id}>
           <div class="flex cursor-pointer items-center gap-3 px-4 py-2.5" data-collapse-head>
-            <span class="flex flex-col">
-              <button type="button" class="btn btn-ghost btn-sm btn-icon h-6" data-section-move="-1" aria-label={`Move ${info.name} up`} disabled={i === 0}><Icon name="chevron-up" /></button>
-              <button type="button" class="btn btn-ghost btn-sm btn-icon h-6" data-section-move="1" aria-label={`Move ${info.name} down`} disabled={i === layout.sections.length - 1}><Icon name="chevron-down" /></button>
-            </span>
-            <span class="icon-tile tone-neutral max-sm:hidden" aria-hidden="true"><Icon name={info.icon} class="size-[1.125rem]" /></span>
+            <span class="w-6 shrink-0 max-sm:hidden" aria-hidden="true"></span>
+            <span class="icon-tile tone-neutral" aria-hidden="true"><Icon name="image" class="size-[1.125rem]" /></span>
             <span class="min-w-0 flex-1">
-              <span class="block truncate text-sm font-medium">{product ? `${info.name}: “${product.title}”` : info.name}</span>
-              <span class="block truncate text-xs text-muted">{info.text}</span>
+              <span class="block truncate text-sm font-medium">Hero <span class="pill pill-gray ml-1">Always first</span></span>
+              <span class="block truncate text-xs text-muted">{activeCount} active slide{activeCount === 1 ? "" : "s"}{settings.heroSide.imageKey ? " · side image" : ""} · every {settings.heroInterval} s</span>
+            </span>
+            <label class="flex items-center gap-2 text-xs font-medium text-muted"><span class="max-sm:sr-only">Show</span><input type="checkbox" class="toggle" data-visible checked={hero.visible} aria-label="Show the hero" /></label>
+            <button type="button" class="btn btn-sm btn-icon" data-collapse-toggle aria-expanded="false" aria-controls="sec-body-hero" aria-label="Open the hero"><Icon name="chevron-down" class="chev size-4" /></button>
+          </div>
+          <div id="sec-body-hero" data-collapse-body hidden class="border-t border-line p-4">
+            <p class="mb-3 text-sm text-muted">The hero's slides and side image have their own tabs.</p>
+            <div class="flex flex-wrap gap-2"><button type="button" class="btn" data-goto-tab="slides"><Icon name="image" /> Edit slides</button><button type="button" class="btn" data-goto-tab="side"><Icon name="layers" /> Side image</button></div>
+          </div>
+        </li>
+      )}
+      {others.map((s, i) => (
+        <li class="home-row" data-collapse-item data-section data-id={s.id} draggable="true">
+          <div class="flex cursor-pointer items-center gap-3 px-4 py-2.5" data-collapse-head>
+            <span class="cursor-grab text-subtle max-sm:hidden" aria-hidden="true"><Icon name="grip" /></span>
+            <span class="flex flex-col">
+              <button type="button" class="btn btn-ghost btn-sm btn-icon h-6" data-move="-1" aria-label={`Move ${sectionName(s)} up`} disabled={i === 0}><Icon name="chevron-up" /></button>
+              <button type="button" class="btn btn-ghost btn-sm btn-icon h-6" data-move="1" aria-label={`Move ${sectionName(s)} down`} disabled={i === others.length - 1}><Icon name="chevron-down" /></button>
+            </span>
+            <span class="icon-tile tone-neutral max-sm:hidden" aria-hidden="true"><Icon name={HOME_SECTION_ICON[s.type]} class="size-[1.125rem]" /></span>
+            <span class="min-w-0 flex-1">
+              <span class="block truncate text-sm font-medium">{sectionName(s)}{s.title && s.title !== HOME_SECTION_LABELS[s.type] && <span class="text-xs font-normal text-muted"> · {HOME_SECTION_LABELS[s.type]}</span>}
+                {!s.config && <span class="pill pill-outline ml-1">needs fixing</span>}
+                {s.visible && !live(s) && <span class="pill pill-gray ml-1">{s.startsAt && s.startsAt > now.toISOString() ? "Scheduled" : "Ended"}</span>}</span>
+              <span class="block truncate text-xs text-muted">{homeSectionSummary(s, lookups)}{(s.startsAt || s.endsAt) && <> · <Icon name="clock" class="inline size-3" /> {dates(s)}</>}</span>
             </span>
             <span data-dirty-dot hidden class="size-2 shrink-0 rounded-full bg-accent" title="Unsaved changes"><span class="sr-only">Unsaved changes</span></span>
-            <label class="flex items-center gap-2 text-xs font-medium text-muted"><span class="max-sm:sr-only">Show</span><input type="checkbox" class="toggle" name="visible" checked={visible} aria-label={`Show ${info.name}`} /></label>
-            {editable ? <button type="button" class="btn btn-sm" data-collapse-toggle aria-expanded="false" aria-controls={`sec-body-${id}`}>Edit <Icon name="chevron-down" class="chev size-4" /></button>
-              : <a href="?tab=slides" class="btn btn-sm">Slides</a>}
+            <label class="flex items-center gap-2 text-xs font-medium text-muted"><span class="max-sm:sr-only">Show</span><input type="checkbox" class="toggle" data-visible checked={s.visible} aria-label={`Show ${sectionName(s)}`} /></label>
+            <button type="button" class="btn btn-sm btn-icon" data-collapse-toggle aria-expanded="false" aria-controls={`sec-body-${s.id}`} aria-label={`Edit ${sectionName(s)}`}><Icon name="chevron-down" class="chev size-4" /></button>
           </div>
-          {editable && (
-          <div id={`sec-body-${id}`} data-collapse-body hidden class="border-t border-line">
-            {product && (
-              <div class="grid gap-3 p-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_8rem]" data-product-fields>
-                <div><label class="label" for={`${id}-title`}>Title</label><input id={`${id}-title`} name="title" value={product.title} required maxlength="60" class="input" /></div>
-                <div><label class="label" for={`${id}-subtitle`}>Subtitle</label><input id={`${id}-subtitle`} name="subtitle" value={product.subtitle} maxlength="120" class="input" /></div>
-                <div><label class="label" for={`${id}-max`}>Max items ({HOME_SECTION_ITEMS.min}–{HOME_SECTION_ITEMS.max})</label><input id={`${id}-max`} type="number" name="maxItems" value={product.maxItems} min={HOME_SECTION_ITEMS.min} max={HOME_SECTION_ITEMS.max} step="1" required class="input w-24 tabular-nums" /></div>
-              </div>
-            )}
-            {id === "featuredDrop" && (
-              <div class="grid gap-3 p-4 sm:grid-cols-2" data-drop-fields>
-                <ImageUploader id="drop-desk" scope="hero" owner={null} aspect="free" altText={false} label="Desktop image (wide, about 3:1; none = banner hidden)" value={drop.desktopImageKey ? [{ key: drop.desktopImageKey }] : []} />
-                <ImageUploader id="drop-mob" scope="hero" owner={null} aspect="free" altText={false} label="Phone image (optional, about 5:4)" value={drop.mobileImageKey ? [{ key: drop.mobileImageKey }] : []} />
-                <div><label class="label" for="drop-eyebrow">Eyebrow</label><input id="drop-eyebrow" name="eyebrow" value={drop.eyebrow} maxlength="40" placeholder="NEW DROP" class="input" /></div>
-                <div><label class="label" for="drop-title">Title</label><input id="drop-title" name="title" value={drop.title} maxlength="80" class="input" /></div>
-                <div class="sm:col-span-2"><label class="label" for="drop-subtitle">Subtitle</label><input id="drop-subtitle" name="subtitle" value={drop.subtitle} maxlength="160" class="input" /></div>
-                <div><label class="label" for="drop-button">Button text</label><input id="drop-button" name="buttonText" value={drop.buttonText} maxlength="30" class="input" /></div>
-                <div><label class="label" for="drop-link">Link</label><input id="drop-link" name="link" value={drop.link} maxlength="300" placeholder="/shop/hoodies" class="input" /></div>
-                <div><label class="label" for="drop-start">Starts (optional)</label><input id="drop-start" type="datetime-local" name="startsAt" data-iso={drop.startsAt ?? ""} class="input" /></div>
-                <div><label class="label" for="drop-end">Ends (optional)</label><input id="drop-end" type="datetime-local" name="endsAt" data-iso={drop.endsAt ?? ""} class="input" /></div>
-                <div><label class="label" for="drop-color">Text colour</label><select id="drop-color" name="textColor" class="input">
-                  <option value="light" selected={drop.textColor === "light"}>Light (on dark photos)</option>
-                  <option value="dark" selected={drop.textColor === "dark"}>Dark (on light photos)</option></select></div>
-                <div><label class="label" for="drop-pos">Text position</label><select id="drop-pos" name="textPosition" class="input">
-                  <option value="left" selected={drop.textPosition === "left"}>Left</option>
-                  <option value="center" selected={drop.textPosition === "center"}>Centre</option></select></div>
-                <p class="help sm:col-span-2">Shows only with a desktop image, title and link, inside its dates. The whole banner links to the link.</p>
-              </div>
-            )}
-            {id === "brandStory" && (
-              <div class="grid gap-3 p-4 sm:grid-cols-2" data-story-fields>
-                <div class="sm:col-span-2"><label class="label" for="story-title">Heading</label><input id="story-title" name="title" value={settings.brandStory.title} required maxlength="100" class="input" /></div>
-                <div><label class="label" for="story-line">Line</label><input id="story-line" name="line" value={settings.brandStory.line} maxlength="200" class="input" /></div>
-                <div><label class="label" for="story-button">Button text (links to /about)</label><input id="story-button" name="buttonText" value={settings.brandStory.buttonText} required maxlength="30" class="input" /></div>
-              </div>
-            )}
-            {id === "categories" && (
-              <form data-home-form>
+          <div id={`sec-body-${s.id}`} data-collapse-body hidden class="border-t border-line">
+            <HomeSectionForm uid={`s${s.id}`} type={s.type} id={s.id} title={s.title} subtitle={s.subtitle} startsAt={s.startsAt} endsAt={s.endsAt}
+              config={(s.config ?? {}) as Record<string, unknown>} builtin={s.isBuiltin} {...pickLists} />
+            {s.type === "category_row" && (
+              <form data-home-form class="border-t border-line">
+                <p class="px-4 pt-4 text-sm font-medium">Which categories</p>
                 {homeOrder.length === 0 ? <EmptyState title="No categories yet." text="Make categories first, then pick the ones for the home page." compact><a href="/categories" class="btn">Go to Categories</a></EmptyState> : (
                 <table class="tbl tbl-stack">
                   <thead><tr><th>Category</th><th class="w-28">On home</th><th class="w-32">Home order</th></tr></thead>
@@ -224,28 +237,72 @@ const thumb = (key: string) => (key.startsWith("dev/") ? `/media/${key}` : `/med
                 )}
                 <div class="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3">
                   <p class="text-[0.8125rem] text-muted">Lower order shows first; a category with no active products stays hidden. Saved on its own.</p>
-                  <button type="submit" class="btn btn-primary" disabled={homeOrder.length === 0}>Save category row</button>
+                  <button type="submit" class="btn btn-primary" disabled={homeOrder.length === 0}>Save categories</button>
                 </div>
               </form>
             )}
           </div>
-          )}
         </li>
-        );
-      })}
+      ))}
     </ol>
-    </div>
-    <div class="savebar">
-      <span class="savebar-dirty" data-sections-dirty hidden>Unsaved changes</span>
-      <span class="savebar-actions"><button type="button" class="btn btn-ghost" data-discard>Discard</button><button type="button" class="btn btn-primary" data-sections-save>Save sections</button></span>
+
+    <ol class="mt-2 space-y-2" data-new-list>
+      {CUSTOM_HOME_SECTION_TYPES.map((type) => (
+        <li class="home-row home-row-new" data-collapse-item data-new={type} hidden>
+          <div class="flex cursor-pointer items-center gap-3 px-4 py-2.5" data-collapse-head>
+            <span class="icon-tile tone-accent" aria-hidden="true"><Icon name="plus" class="size-[1.125rem]" /></span>
+            <span class="min-w-0 flex-1"><span class="block truncate text-sm font-medium">New: {HOME_SECTION_LABELS[type]}</span><span class="block truncate text-xs text-muted">Added at the bottom, shown. Not saved yet.</span></span>
+            <button type="button" class="btn btn-sm btn-icon" data-collapse-toggle aria-expanded="false" aria-controls={`new-body-${type}`} aria-label={`Edit the new ${HOME_SECTION_LABELS[type]}`}><Icon name="chevron-down" class="chev size-4" /></button>
+          </div>
+          <div id={`new-body-${type}`} data-collapse-body hidden class="border-t border-line">
+            <HomeSectionForm uid={`new-${type}`} type={type} title={NEW_DEFAULTS[type].title} subtitle={null} startsAt={null} endsAt={null}
+              config={NEW_DEFAULTS[type].config as unknown as Record<string, unknown>} builtin={false} {...pickLists} />
+          </div>
+        </li>
+      ))}
+    </ol>
     </div>
     </div>
   </div>
+
+  <dialog id="add-dialog" class="modal w-[min(94vw,40rem)]" aria-labelledby="add-h">
+    <div class="p-6">
+      <div class="mb-4 flex items-center justify-between gap-3"><h2 id="add-h" class="section-title">Add a section</h2><button type="button" class="btn btn-ghost btn-icon btn-sm" data-close aria-label="Close"><Icon name="x" /></button></div>
+      <div class="grid gap-3 sm:grid-cols-2">
+        {CUSTOM_HOME_SECTION_TYPES.map((type) => (
+          <button type="button" class="type-card" data-pick={type}>
+            <svg viewBox="0 0 160 80" class="type-art" aria-hidden="true">
+              {type === "product_section" && [0, 1, 2, 3, 4].map((n) => <><rect x={8 + n * 30} y="14" width="24" height="30" rx="2" /><rect x={8 + n * 30} y="48" width="18" height="4" rx="1" class="ln" /><rect x={8 + n * 30} y="56" width="12" height="4" rx="1" class="ln" /></>)}
+              {type === "banner_full" && <><rect x="8" y="10" width="144" height="60" rx="3" /><rect x="18" y="28" width="50" height="7" rx="1" class="hi" /><rect x="18" y="40" width="70" height="4" rx="1" class="ln" /><rect x="18" y="50" width="26" height="9" rx="2" class="btn-art" /></>}
+              {type === "banner_split" && <><rect x="8" y="10" width="70" height="60" rx="3" /><rect x="82" y="10" width="70" height="60" rx="3" /><rect x="16" y="50" width="34" height="6" rx="1" class="hi" /><rect x="90" y="50" width="34" height="6" rx="1" class="hi" /></>}
+              {type === "text_band" && <><rect x="8" y="18" width="144" height="44" rx="3" class="dark" /><rect x="40" y="28" width="80" height="6" rx="1" class="hi" /><rect x="50" y="39" width="60" height="4" rx="1" class="ln" /><rect x="66" y="48" width="28" height="8" rx="2" class="btn-art" /></>}
+            </svg>
+            <span class="block text-sm font-semibold">{HOME_SECTION_LABELS[type]}</span>
+            <span class="block text-xs text-muted">{TYPE_TEXT[type]}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  </dialog>
 </Base>
 
+<style is:global>
+  .home-row.drag-over { box-shadow: inset 0 2px 0 var(--accent); }
+  .home-row-new { border-style: dashed; }
+  .type-card { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); padding: 12px; text-align: left; transition: border-color 0.15s; }
+  .type-card:hover, .type-card:focus-visible { border-color: var(--text); }
+  .type-art { display: block; width: 100%; margin-bottom: 8px; border-radius: 6px; background: var(--surface-2); }
+  .type-art rect { fill: var(--border-strong); }
+  .type-art rect.ln { fill: var(--text-subtle); }
+  .type-art rect.hi { fill: var(--text-muted); }
+  .type-art rect.dark { fill: #1a1a1a; }
+  .type-art rect.btn-art { fill: var(--accent); }
+</style>
+
 <script>
-  import { bindDiscardButtons, confirmDialog, guardUnsaved, reloadWith, toast } from "../lib/ui-client.ts";
-  import { initCollapsible } from "../lib/collapsible.ts";
+  import { api, confirmDialog, guardUnsaved, reloadWith, report, toast } from "../lib/ui-client.ts";
+  import { initSectionForms, readSectionForm } from "../lib/home-sections-client.ts";
+  import { initCollapsible, openCollapsible } from "../lib/collapsible.ts";
   import { uploaderValue } from "../lib/image-uploader.ts";
   type Reply = { ok: boolean; message?: string; fields?: Record<string, string> };
   const send = async (url: string, method: string, body?: unknown): Promise<Reply> => {
@@ -341,78 +398,135 @@ const thumb = (key: string) => (key.startsWith("dev/") ? `/media/${key}` : `/med
     e.preventDefault();
     void saveSettings({ heroSide: { imageKey: uploaderValue("side-img")[0]?.key ?? "", link: field(side, "link").value, alt: field(side, "alt").value } }, "Side image saved.");
   });
-  // Sections tab: order, show/hide and settings are saved together (sticky save bar).
-  const secPanel = document.querySelector<HTMLElement>("[data-sections-panel]")!;
-  const secList = secPanel.querySelector<HTMLOListElement>("[data-section-list]")!;
-  const secDirty = secPanel.querySelector<HTMLElement>("[data-sections-dirty]")!;
-  const markDirty = () => (secDirty.hidden = false);
-  // The category row has its own form and save.
-  const outsideHomeForm = (e: Event) => !(e.target as Element).closest("[data-home-form]");
-  secPanel.addEventListener("input", (e) => outsideHomeForm(e) && markDirty());
-  secPanel.addEventListener("change", (e) => outsideHomeForm(e) && markDirty());
-  guardUnsaved(() => !secDirty.hidden);
-  bindDiscardButtons();
-  const secRows = () => [...secList.querySelectorAll<HTMLElement>("[data-section]")];
-  const paintMoves = () =>
-    secRows().forEach((r, i, all) => {
-      r.querySelector<HTMLButtonElement>("[data-section-move='-1']")!.disabled = i === 0;
-      r.querySelector<HTMLButtonElement>("[data-section-move='1']")!.disabled = i === all.length - 1;
-    });
-  secList.addEventListener("click", (e) => {
-    const btn = (e.target as Element).closest<HTMLButtonElement>("button[data-section-move]");
-    if (!btn) return;
-    const row = btn.closest<HTMLElement>("[data-section]")!;
-    const rows = secRows();
-    const at = rows.indexOf(row);
-    if (btn.dataset.sectionMove === "-1") secList.insertBefore(row, rows[at - 1] ?? row);
-    else secList.insertBefore(row, rows[at + 2] ?? null);
-    paintMoves();
-    btn.disabled ? row.querySelector<HTMLButtonElement>("button[data-section-move]:not(:disabled)")?.focus() : btn.focus();
-    row.querySelector<HTMLElement>("[data-dirty-dot]")!.hidden = false;
-    markDirty();
+  // ---- Sections tab ----
+  initSectionForms();
+  const secList = document.querySelector<HTMLOListElement>("[data-section-list]")!;
+  const secRows = () => [...secList.querySelectorAll<HTMLLIElement>(":scope > li[data-section]")];
+  let dirty = false;
+  document.querySelector("[data-sections-panel]")!.addEventListener("input", (e) => {
+    if ((e.target as Element).closest("form[data-section-form]")) dirty = true;
   });
-  const val = (root: HTMLElement, name: string) => root.querySelector<HTMLInputElement>(`[name=${name}]`)!.value;
-  const isoOf = (root: HTMLElement, name: string) => (val(root, name) ? new Date(val(root, name)).toISOString() : null);
-  secPanel.querySelector<HTMLButtonElement>("[data-sections-save]")!.addEventListener("click", async (e) => {
-    const btn = e.currentTarget as HTMLButtonElement;
-    const productOf = (id: string) => {
-      const f = secList.querySelector<HTMLElement>(`[data-id=${id}] [data-product-fields]`)!;
-      return { title: val(f, "title"), subtitle: val(f, "subtitle"), maxItems: Number(val(f, "maxItems")) };
-    };
-    const d = secList.querySelector<HTMLElement>("[data-drop-fields]")!;
-    const story = secList.querySelector<HTMLElement>("[data-story-fields]")!;
-    const body = {
-      homeLayout: {
-        avoidRepeats: secPanel.querySelector<HTMLInputElement>("[data-avoid-repeats]")!.checked,
-        sections: secRows().map((r) => ({ id: r.dataset.id!, visible: r.querySelector<HTMLInputElement>("[name=visible]")!.checked })),
-      },
-      homeProducts: { newArrivals: productOf("newArrivals"), bestSelling: productOf("bestSelling"), onSale: productOf("onSale") },
-      featuredDrop: {
-        desktopImageKey: uploaderValue("drop-desk")[0]?.key ?? "",
-        mobileImageKey: uploaderValue("drop-mob")[0]?.key ?? "",
-        eyebrow: val(d, "eyebrow"),
-        title: val(d, "title"),
-        subtitle: val(d, "subtitle"),
-        buttonText: val(d, "buttonText"),
-        link: val(d, "link"),
-        startsAt: isoOf(d, "startsAt"),
-        endsAt: isoOf(d, "endsAt"),
-        textColor: val(d, "textColor"),
-        textPosition: val(d, "textPosition"),
-      },
-      brandStory: { title: val(story, "title"), line: val(story, "line"), buttonText: val(story, "buttonText") },
-    };
-    btn.setAttribute("aria-busy", "true");
-    const r = await send("/api/hero/settings", "POST", body);
-    btn.removeAttribute("aria-busy");
-    if (r.ok) {
-      secDirty.hidden = true;
-      reloadWith("Sections saved.");
-    } else toast(explain(r), "error");
+  guardUnsaved(() => dirty);
+
+  const avoid = document.querySelector<HTMLInputElement>("[data-avoid-repeats]")!;
+  avoid.addEventListener("change", async () => {
+    const r = await api("/api/hero/settings", { homeLayout: { avoidRepeats: avoid.checked } });
+    if (!report(r, avoid.checked ? "Each product shows once." : "Products may repeat across sections.")) avoid.checked = !avoid.checked;
   });
 
-  const home = document.querySelector<HTMLFormElement>("[data-home-form]")!;
-  home.addEventListener("submit", async (e) => {
+  // Order: arrows + drag (hero stays first), saved at once.
+  const paintMoves = () =>
+    secRows().forEach((r, i, all) => {
+      r.querySelector<HTMLButtonElement>("[data-move='-1']")!.disabled = i === 0;
+      r.querySelector<HTMLButtonElement>("[data-move='1']")!.disabled = i === all.length - 1;
+    });
+  const saveOrder = async () => {
+    paintMoves();
+    const r = await api("/api/home-sections/order", { ids: secRows().map((li) => Number(li.dataset.id)) });
+    if (r.ok) toast("Order saved.");
+    else { toast(r.message, "error"); setTimeout(() => location.reload(), 1500); }
+  };
+  let dragged: HTMLLIElement | null = null;
+  secRows().forEach((li) => {
+    li.addEventListener("dragstart", (e) => {
+      // Not while editing: dragging would start from inputs inside the open form.
+      if ((e.target as Element).closest?.("[data-collapse-body]")) return e.preventDefault();
+      dragged = li; e.dataTransfer!.effectAllowed = "move"; li.classList.add("opacity-50");
+    });
+    li.addEventListener("dragend", () => { li.classList.remove("opacity-50"); secRows().forEach((x) => x.classList.remove("drag-over")); });
+    li.addEventListener("dragover", (e) => { if (dragged) { e.preventDefault(); li.classList.add("drag-over"); } });
+    li.addEventListener("dragleave", () => li.classList.remove("drag-over"));
+    li.addEventListener("drop", (e) => {
+      e.preventDefault();
+      li.classList.remove("drag-over");
+      if (!dragged || dragged === li) return;
+      const els = secRows();
+      secList.insertBefore(dragged, els.indexOf(dragged) < els.indexOf(li) ? li.nextElementSibling : li);
+      dragged = null;
+      void saveOrder();
+    });
+  });
+  secList.addEventListener("click", (e) => {
+    const btn = (e.target as Element).closest<HTMLButtonElement>("button[data-move]");
+    if (!btn) return;
+    const row = btn.closest<HTMLLIElement>("li[data-section]")!;
+    const rows = secRows();
+    const at = rows.indexOf(row);
+    if (btn.dataset.move === "-1") { if (at <= 0) return; secList.insertBefore(row, rows[at - 1]!); }
+    else { if (at >= rows.length - 1) return; secList.insertBefore(row, rows[at + 2] ?? null); }
+    void saveOrder();
+    (btn.disabled ? row.querySelector<HTMLButtonElement>("button[data-move]:not(:disabled)") : btn)?.focus();
+  });
+
+  // Show toggle: saves at once.
+  document.querySelectorAll<HTMLInputElement>("[data-section-list] input[data-visible]").forEach((cb) =>
+    cb.addEventListener("change", async () => {
+      const id = cb.closest<HTMLElement>("li")!.dataset.id;
+      const r = await api(`/api/home-sections/${id}/visible`, { visible: cb.checked });
+      if (!report(r, cb.checked ? "Section shown." : "Section hidden.")) cb.checked = !cb.checked;
+    }),
+  );
+
+  // Save / add / delete / cancel.
+  const sectionsPanel = document.querySelector<HTMLElement>("[data-sections-panel]")!;
+  sectionsPanel.addEventListener("submit", async (e) => {
+    const form = e.target as HTMLFormElement;
+    if (!form.matches("form[data-section-form]")) return;
+    e.preventDefault();
+    const li = form.closest<HTMLElement>("li")!;
+    const visible = li.querySelector<HTMLInputElement>("input[data-visible]")?.checked ?? true;
+    const id = form.dataset.id;
+    const btn = form.querySelector<HTMLButtonElement>("button[type=submit]")!;
+    btn.setAttribute("aria-busy", "true");
+    const r = await api(id ? `/api/home-sections/${id}` : "/api/home-sections", readSectionForm(form, visible), id ? "PUT" : "POST");
+    btn.removeAttribute("aria-busy");
+    // Field messages are written for people: show the first one without its path.
+    if (!r.ok) return toast(Object.values(r.fields ?? {})[0] ?? r.message, "error");
+    dirty = false;
+    reloadWith(id ? "Section saved." : "Section added.");
+  });
+  sectionsPanel.addEventListener("click", async (e) => {
+    const t = e.target as Element;
+    const del = t.closest<HTMLButtonElement>("[data-delete-section]");
+    if (del) {
+      const form = del.closest<HTMLFormElement>("form")!;
+      const name = del.closest("li")!.querySelector("[data-collapse-head] .font-medium")?.firstChild?.textContent?.trim() ?? "this section";
+      if (!(await confirmDialog(`Delete "${name}" from the home page? This can't be undone.`, "Delete section"))) return;
+      if (report(await api(`/api/home-sections/${form.dataset.id}`, undefined, "DELETE"))) { dirty = false; reloadWith("Section deleted."); }
+      return;
+    }
+    if (t.closest("[data-cancel-new]")) {
+      const li = t.closest<HTMLElement>("li")!;
+      li.querySelector<HTMLElement>("[data-collapse-body]")!.hidden = true;
+      li.hidden = true;
+      return;
+    }
+    const go = t.closest<HTMLElement>("[data-goto-tab]");
+    if (go) document.querySelector<HTMLButtonElement>(`[data-tab=${go.dataset.gotoTab}]`)!.click();
+  });
+
+  // Add section: pick a type, its blank form opens at the bottom.
+  const addDlg = document.getElementById("add-dialog") as HTMLDialogElement;
+  document.querySelector("[data-add-section]")!.addEventListener("click", () => addDlg.showModal());
+  addDlg.addEventListener("click", (e) => {
+    const t = e.target as Element;
+    if (t === addDlg || t.closest("[data-close]")) return addDlg.close();
+    const pick = t.closest<HTMLElement>("[data-pick]");
+    if (!pick) return;
+    addDlg.close();
+    const li = document.querySelector<HTMLElement>(`[data-new="${pick.dataset.pick}"]`)!;
+    li.hidden = false;
+    if (li.querySelector<HTMLElement>("[data-collapse-body]")!.hidden) openCollapsible(li);
+    li.scrollIntoView({ behavior: "smooth", block: "start" });
+    li.querySelector<HTMLInputElement>("input:not([type=hidden]), select")?.focus({ preventScroll: true });
+  });
+
+  // Open the section named in the URL (#section-12) after a reload.
+  const target = location.hash.match(/^#section-(\d+)$/);
+  if (target) openCollapsible(document.querySelector<HTMLElement>(`[data-section-list] li[data-id="${target[1]}"]`));
+
+  const home = document.querySelector<HTMLFormElement>("[data-home-form]");
+  home?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const categories = [...home.querySelectorAll<HTMLElement>("[data-home-row]")].map((row) => ({
       categoryId: Number(row.dataset.categoryId),
@@ -420,7 +534,7 @@ const thumb = (key: string) => (key.startsWith("dev/") ? `/media/${key}` : `/med
       homeSortOrder: Number(row.querySelector<HTMLInputElement>("[name=homeSortOrder]")!.value) || 0,
     }));
     const r = await send("/api/categories/home", "POST", { categories });
-    if (r.ok) toast("Category row saved.");
+    if (r.ok) toast("Categories saved.");
     else toast(explain(r), "error");
   });
 
