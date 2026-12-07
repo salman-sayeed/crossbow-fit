@@ -17,6 +17,8 @@ export const PERMISSIONS = [
   "reports.view",
   "logs.view",
   "coupons.manage",
+  "collections.manage", // /collections pages and their covers
+  "navigation.manage", // header menu (nav_items)
   // sysadmin-only
   "admins.manage",
   "data.delete",
@@ -43,6 +45,8 @@ export const ADMIN_ONLY_PERMISSIONS = [
   "reports.view",
   "logs.view",
   "coupons.manage",
+  "collections.manage",
+  "navigation.manage",
 ] as const satisfies readonly Permission[];
 
 /** What can be ticked for a mod. */

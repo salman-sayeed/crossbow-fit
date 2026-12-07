@@ -172,3 +172,30 @@ export {
 } from "./integrations.ts";
 export { getLatestPhoneCheck } from "./phoneChecks.ts";
 export { getCourierOrders, listCourierEvents, BOOKABLE_STATUSES, type CourierOrder } from "./courierOrders.ts";
+export {
+  listCollections,
+  getCollection,
+  listCollectionOptions,
+  countCollectionFilter,
+  createCollection,
+  updateCollection,
+  setCollectionProducts,
+  getCollectionDeleteImpact,
+  deleteCollection,
+  type AdminCollection,
+  type AdminCollectionSummary,
+  type CollectionDeleteImpact,
+  type CollectionProduct,
+  type CollectionWriteResult,
+} from "./collections.ts";
+export {
+  listNavItems,
+  isNavItemLive,
+  createNavItem,
+  updateNavItem,
+  setNavItemVisible,
+  deleteNavItem,
+  reorderNavItems,
+  type NavItem,
+  type NavWriteResult,
+} from "./navigation.ts";

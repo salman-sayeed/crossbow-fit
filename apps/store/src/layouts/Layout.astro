@@ -13,7 +13,7 @@ import CheckoutHeader from "../components/layout/CheckoutHeader.astro";
 import Header from "../components/layout/Header.astro";
 import SideCart from "../components/cart/SideCart.astro";
 import ContactFab from "../components/layout/ContactFab.astro";
-import { requestSettings } from "../lib/settings.ts";
+import { requestNav, requestSettings } from "../lib/settings.ts";
 
 interface Props {
   /** Page title without the brand; " · Crossbow Fit" is added. Omit on the home page. */
@@ -46,7 +46,7 @@ const {
   checkout = false,
 } = Astro.props;
 
-const settings = await requestSettings(Astro.request);
+const [settings, nav] = await Promise.all([requestSettings(Astro.request), checkout ? [] : requestNav(Astro.request)]);
 const fullTitle = exactTitle ?? (title ? `${title} · ${SITE_NAME}` : SITE_NAME);
 const base = Astro.site ?? Astro.url; // always the public domain (astro.config `site`)
 const canonical = new URL(canonicalPath ?? Astro.url.pathname, base).href;
@@ -90,7 +90,7 @@ const imageUrl = new URL(image, base).href; // Open Graph needs absolute URLs
     ) : (
       <>
         <AnnouncementBar messages={settings.announcements} />
-        <Header contact={settings.contact} />
+        <Header contact={settings.contact} nav={nav} />
       </>
     )}
     <main id="main" class="site-container flex-1 px-4 py-8 md:px-6 xl:px-10">

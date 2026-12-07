@@ -2,7 +2,7 @@
 
 export const ACTION_GROUPS = [
   ["order.", "Orders"], ["product.", "Products"], ["stock.", "Stock"], ["category.", "Categories"], ["size_chart.", "Size charts"],
-  ["section.", "Section cards"], ["hero.", "Homepage slides"], ["settings.", "Settings"], ["coupon.", "Coupons"],
+  ["section.", "Section cards"], ["hero.", "Homepage slides"], ["collection.", "Collections"], ["nav.", "Navigation"], ["settings.", "Settings"], ["coupon.", "Coupons"],
   ["customer.", "Customers"], ["message.", "Messages"], ["admin.", "Team"], ["account.", "My account"], ["media.", "Images"], ["data.", "Export / delete"],
 ] as const;
 
@@ -22,6 +22,8 @@ export function targetHref(target: string): string | null {
     case "category": case "categories": case "section": return "/categories";
     case "hero": case "home": return "/hero";
     case "settings": return "/settings";
+    case "collection": return numeric ? `/collections/${id}` : null;
+    case "nav": return "/navigation";
     case "message": return "/messages";
     default: return null;
   }

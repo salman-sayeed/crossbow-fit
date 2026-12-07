@@ -192,7 +192,7 @@ export interface ListProductsInput {
   stock?: StockFilter; // default "all"
   /** Only products with a compare-at price above the price (/shop?sale=1). */
   onSale?: boolean;
-  sort?: ProductSort; // default "newest"
+  sort?: ListingSort; // default "newest"
   page?: number; // 1-based
   perPage?: number; // default LISTING_PAGE_SIZE, max 60
   now?: Date; // for "New"; tests pass a fixed date
@@ -203,7 +203,14 @@ export interface ListProductsInput {
    * /accessories, which is a set of categories rather than an audience.
    */
   onlySection?: Section;
+  /** Only this category (by id; collections filtered by category). */
+  categoryId?: number;
+  /** Only the products picked for this manual collection (collection_products). */
+  collectionId?: number;
 }
+
+/** "featured" = a manual collection's own order (needs collectionId). */
+export type ListingSort = ProductSort | "featured";
 
 export interface ListingCategory {
   name: string;
@@ -318,6 +325,15 @@ export function listingQueries(input: ListProductsInput = {}): ListingQueries {
     base.push(`p.audience IN (${placeholders(list.length)})`);
     baseParams.push(...list);
   }
+  if (input.categoryId) {
+    base.push("p.category_id = (SELECT id FROM categories WHERE id = ? AND active = 1)");
+    baseParams.push(input.categoryId);
+  }
+  if (input.collectionId) {
+    // The collection's rows on the collection_products primary key; products by id.
+    base.push("p.id IN (SELECT product_id FROM collection_products WHERE collection_id = ?)");
+    baseParams.push(input.collectionId);
+  }
   if (input.onlySection) {
     // A handful of rows on the section_categories primary key, read once.
     base.push("p.category_id IN (SELECT category_id FROM section_categories WHERE section = ?)");
@@ -344,6 +360,11 @@ export function listingQueries(input: ListProductsInput = {}): ListingQueries {
 
   const audienceList = input.audience ? audiencesFor(input.audience) : [];
   const where = [...base, ...filters].join(" AND ");
+  // Featured: in stock first, then the admin's order (a primary-key lookup per row on this page's candidates).
+  const featured = sort === "featured" && input.collectionId !== undefined;
+  const orderBy = featured
+    ? "p.in_stock DESC, (SELECT cp.position FROM collection_products cp WHERE cp.collection_id = ? AND cp.product_id = p.id), p.id DESC"
+    : LISTING_ORDER[sort === "featured" ? "newest" : sort];
   const matches = filters.length ? `SUM(CASE WHEN ${filters.join(" AND ")} THEN 1 ELSE 0 END)` : "COUNT(*)";
   return {
     page,
@@ -352,9 +373,9 @@ export function listingQueries(input: ListProductsInput = {}): ListingQueries {
       sql: `SELECT ${LISTING_COLUMNS}
          FROM products p
          WHERE ${where}
-         ORDER BY ${LISTING_ORDER[sort]}
+         ORDER BY ${orderBy}
          LIMIT ? OFFSET ?`,
-      params: [...baseParams, ...filterParams, perPage, (page - 1) * perPage],
+      params: [...baseParams, ...filterParams, ...(featured ? [input.collectionId!] : []), perPage, (page - 1) * perPage],
     },
     totals: {
       sql: `SELECT ${matches} AS total, MIN(p.price) AS min_price, MAX(p.price) AS max_price

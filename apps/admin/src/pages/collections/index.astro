@@ -1,0 +1,50 @@
+---
+import Icon from "../../components/Icon.astro";
+import { env } from "cloudflare:workers";
+import { listCollections } from "@crossbow/core/db/admin";
+import { SECTION_LABELS } from "@crossbow/core/navigation";
+import Base from "../../layouts/Base.astro";
+import EmptyState from "../../components/ui/EmptyState.astro";
+import PageHeader from "../../components/ui/PageHeader.astro";
+import { requirePagePermission } from "../../lib/auth.ts";
+import { COLLECTION_STATUS_CLASS, dateRange } from "../../lib/collections-ui.ts";
+import { fmtDay } from "../../lib/orders-ui.ts";
+const admin = await requirePagePermission(Astro, "collections.manage");
+if (admin instanceof Response) return admin;
+const collections = await listCollections(env.DB);
+---
+<Base title="Collections">
+  <PageHeader title="Collections" subtitle="Campaign pages like Eid or a new drop, at /collections/<name>. Link one from the menu under Navigation.">
+    <a slot="actions" href="/collections/new" class="btn btn-primary"><Icon name="plus" /> New collection</a>
+  </PageHeader>
+  <section class="card overflow-hidden">
+    {collections.length === 0 ? (
+      <EmptyState title="No collections yet." text="Group products for a campaign, with its own cover and dates.">
+        <a href="/collections/new" class="btn btn-primary"><Icon name="plus" /> New collection</a>
+      </EmptyState>
+    ) : (
+      <table class="tbl tbl-rows tbl-stack">
+        <thead><tr><th>Name</th><th class="text-right">Products</th><th>Dates</th><th>Status</th><th class="w-8"><span class="sr-only">Open</span></th></tr></thead>
+        <tbody>{collections.map((c) => (
+          <tr>
+            <td data-stack="full">
+              <div class="flex items-center gap-3">
+                <span class="icon-tile tone-neutral"><Icon name="layers" class="size-[1.125rem]" /></span>
+                <div class="min-w-0">
+                  <a href={`/collections/${c.id}`} class="row-target font-semibold">{c.name}</a>
+                  <p class="truncate text-[0.8125rem] text-muted">/collections/{c.slug}</p>
+                </div>
+              </div>
+            </td>
+            <td data-label="Products" class="text-right tabular-nums">
+              <span>{c.productCount}{c.source === "filter" && <span class="block text-[0.8125rem] text-muted">{[c.filterSection && SECTION_LABELS[c.filterSection], c.filterCategoryId && "category"].filter(Boolean).join(" + ")} filter</span>}</span>
+            </td>
+            <td data-label="Dates" class="whitespace-nowrap text-muted tabular-nums">{dateRange(c.startsAt, c.endsAt, fmtDay)}</td>
+            <td data-label="Status"><span class:list={["pill capitalize", COLLECTION_STATUS_CLASS[c.status]]}>{c.status}</span></td>
+            <td class="pl-0 text-subtle max-md:!hidden"><Icon name="chevron-right" class="row-chev size-4" /></td>
+          </tr>
+        ))}</tbody>
+      </table>
+    )}
+  </section>
+</Base>

@@ -11,6 +11,7 @@ const SCOPE_PERMISSION: Record<MediaScope, Permission> = {
   categories: "products.edit",
   "size-charts": "products.edit",
   hero: "settings.edit",
+  collections: "collections.manage",
 };
 
 /** WebP files start with "RIFF....WEBP". The browser does the resizing; we only check what arrives. */

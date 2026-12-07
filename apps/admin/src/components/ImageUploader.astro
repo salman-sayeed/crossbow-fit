@@ -11,8 +11,8 @@ interface Props {
   scope: MediaScope;
   /** Owner id for the R2 path (product/category/size chart id). Null = save the item first. */
   owner: number | null;
-  /** Crop: "4:5" (products, phone hero), "9:5" (desktop hero), "free" (keep the shape). */
-  aspect?: "4:5" | "9:5" | "free";
+  /** Crop: "4:5" (products, phone hero, mobile covers), "9:5" (desktop hero), "3:1" (desktop collection cover), "free" (keep the shape). */
+  aspect?: "4:5" | "9:5" | "3:1" | "free";
   multiple?: boolean;
   altText?: boolean;
   value?: { key: string; alt?: string }[];
@@ -20,8 +20,9 @@ interface Props {
 }
 const { id, scope, owner, aspect = "4:5", multiple = false, altText = true, value = [], label = "Images" } = Astro.props;
 const canDelete = can(Astro.locals.admin, "data.delete");
-const ratio = aspect === "free" ? 0 : aspect === "9:5" ? 9 / 5 : 4 / 5;
-const thumbClass = aspect === "9:5" ? "aspect-[9/5]" : aspect === "free" ? "aspect-square" : "aspect-[4/5]";
+const ratio = aspect === "free" ? 0 : aspect === "9:5" ? 9 / 5 : aspect === "3:1" ? 3 : 4 / 5;
+const wide = aspect === "9:5" || aspect === "3:1";
+const thumbClass = aspect === "9:5" ? "aspect-[9/5]" : aspect === "3:1" ? "aspect-[3/1]" : aspect === "free" ? "aspect-square" : "aspect-[4/5]";
 ---
 <div data-uploader id={id} data-scope={scope} data-owner={owner ?? ""} data-ratio={ratio} data-multiple={multiple ? "1" : ""}
   data-alt={altText ? "1" : ""} data-can-delete={canDelete ? "1" : ""} data-thumb={thumbClass}>
@@ -31,7 +32,7 @@ const thumbClass = aspect === "9:5" ? "aspect-[9/5]" : aspect === "free" ? "aspe
     <p class="flex items-center gap-3 rounded-lg border-2 border-dashed border-line px-4 py-5 text-sm text-muted"><Icon name="image" class="size-5 shrink-0" />Save first, then add images.</p>
   ) : (
     <>
-      <ul data-tiles class:list={["grid gap-3", aspect === "9:5" ? "grid-cols-1 sm:grid-cols-2" : "grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 2xl:grid-cols-6"]}></ul>
+      <ul data-tiles class:list={["grid gap-3", wide ? "grid-cols-1 sm:grid-cols-2" : "grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 2xl:grid-cols-6"]}></ul>
       <label data-drop class="uploader-drop">
         <span class="mb-1 grid size-10 place-items-center rounded-full bg-surface text-muted shadow-soft"><Icon name="upload" class="size-5" /></span>
         <span><strong class="font-medium text-ink">Choose {multiple ? "images" : "an image"}</strong> or drop {multiple ? "them" : "it"} here</span>

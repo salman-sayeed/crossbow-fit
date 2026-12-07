@@ -1,11 +1,12 @@
 ---
-// Listing page view (/men/all, /men/t-shirts, …): breadcrumb, title, count +
+// Listing page view (/men/all, /men/t-shirts, /collections/eid-27, …): breadcrumb, title (or a collection's cover), count +
 // sort, filters (sidebar from lg, bottom sheet below: price, availability,
 // category links), product grid, pagination.
 // Server-rendered from the URL (lib/listing.ts); works without JS. The script
 // only enhances: auto-submit sort, price slider, filter sheet, tidy URLs.
-import { PRODUCT_SORTS } from "@crossbow/core/constants";
 import { formatMoney } from "@crossbow/core/utils/money";
+import { plainText } from "@crossbow/core/utils/richText";
+import { productImageSrcset, productImageUrl } from "../lib/images.ts";
 import Layout from "../layouts/Layout.astro";
 import { type ListingView, SORT_LABELS, STOCK_LABELS, pageList } from "../lib/listing.ts";
 import Breadcrumbs from "./Breadcrumbs.astro";
@@ -18,27 +19,56 @@ interface Props {
   view: ListingView;
 }
 const { view } = Astro.props;
-const { section, query: q, listing, category, categoryLinks, filtersActive } = view;
+const { section, query: q, listing, category, categoryLinks, filtersActive, collection } = view;
 const { items, total, priceRange, page, pageCount } = listing;
 
-const heading = category ? category.name : section.allLabel;
-const title = category ? `${category.name} · ${section.label}` : section.allLabel;
-// /shop is its own full listing: "Home / Shop", "Home / Shop / Caps".
+const heading = collection ? collection.name : category ? category.name : section.allLabel;
+const title = collection ? collection.name : category ? `${category.name} · ${section.label}` : section.allLabel;
+// /shop is its own full listing: "Home / Shop", "Home / Shop / Caps". Collections: "Home / EID 27".
 const crumbs =
-  section.id === "shop" && !category
+  collection || (section.id === "shop" && !category)
     ? [{ label: section.label }]
     : [{ label: section.label, href: section.basePath }, { label: category ? category.name : "All" }];
+const cover = collection?.coverDesktopKey ?? collection?.coverMobileKey ?? null;
+const coverMobile = collection?.coverMobileKey ?? null;
 const countText = `${total} product${total === 1 ? "" : "s"}`;
 const clearHref = view.href({ min: undefined, max: undefined, stock: "all", sale: false, page: 1 });
 // Filtered and re-sorted versions are the same products: keep them out of search engines.
-const noindex = filtersActive || q.sort !== "newest";
+const noindex = filtersActive || q.sort !== view.defaultSort;
 const canonical = page > 1 ? `${view.path}?page=${page}` : view.path;
 const pages = pageList(page, pageCount);
-const description = `Shop ${heading.toLowerCase()} at Crossbow Fit. Cash on delivery all over Bangladesh.`;
+const collectionText = collection ? plainText(collection.description).slice(0, 160) : "";
+const description = collectionText || `Shop ${heading.toLowerCase()} at Crossbow Fit. Cash on delivery all over Bangladesh.`;
 ---
-<Layout title={title} description={description} noindex={noindex} canonical={canonical}>
+<Layout title={title} description={description} noindex={noindex} canonical={canonical} image={cover ? productImageUrl(cover, 1200) : undefined} imageAlt={cover ? heading : undefined}>
   <Breadcrumbs items={crumbs} />
-  <h1 class="caps text-2xl font-bold">{heading}</h1>
+  {collection && cover ? (
+    <header class="collection-cover relative overflow-hidden rounded-card bg-ink">
+      <picture>
+        {coverMobile && collection.coverDesktopKey && <source media="(max-width: 767px)" srcset={productImageSrcset(coverMobile)} sizes="100vw" />}
+        <img
+          src={productImageUrl(cover, 1200)}
+          srcset={productImageSrcset(cover)}
+          sizes="(min-width: 1536px) 1456px, 100vw"
+          alt=""
+          class="cover-img block w-full object-cover"
+          fetchpriority="high"
+          decoding="async"
+        />
+      </picture>
+      <div class="cover-text absolute inset-x-0 bottom-0 p-5 text-bg md:p-8 xl:p-10">
+        <h1 class="caps text-2xl font-bold md:text-4xl">{heading}</h1>
+        {collection.description && <div class="rich-text cover-rich mt-2 max-w-2xl text-sm md:text-base" set:html={collection.description} />}
+      </div>
+    </header>
+  ) : collection ? (
+    <header>
+      <h1 class="caps text-2xl font-bold">{heading}</h1>
+      {collection.description && <div class="rich-text mt-2 max-w-2xl text-sm text-muted" set:html={collection.description} />}
+    </header>
+  ) : (
+    <h1 class="caps text-2xl font-bold">{heading}</h1>
+  )}
 
   <div class="mt-6 lg:grid lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-8">
     <aside aria-label="Filters" class="lg:block">
@@ -47,7 +77,7 @@ const description = `Shop ${heading.toLowerCase()} at Crossbow Fit. Cash on deli
           <h2 class="caps text-xs font-semibold">Filters</h2>
           <a href="#" class="icon-btn" data-filter-close aria-label="Close filters"><Icon name="close" /></a>
         </div>
-        <form id="listing-filters" method="get" action={view.path} class="space-y-6 p-4 lg:p-0" data-filter-form>
+        <form id="listing-filters" method="get" action={view.path} class="space-y-6 p-4 lg:p-0" data-filter-form data-default-sort={view.defaultSort}>
           {priceRange && (
             <fieldset>
               <legend class="caps mb-3 text-[11px]">Price</legend>
@@ -155,7 +185,7 @@ const description = `Shop ${heading.toLowerCase()} at Crossbow Fit. Cash on deli
             class="field h-10 w-auto pr-8 pl-2 text-sm"
             data-sort
           >
-            {PRODUCT_SORTS.map((s) => <option value={s} selected={s === q.sort}>{SORT_LABELS[s]}</option>)}
+            {view.sortOptions.map((s) => <option value={s} selected={s === q.sort}>{SORT_LABELS[s]}</option>)}
           </select>
           <noscript>
             <button type="submit" form="listing-filters" class="btn btn-secondary h-10 px-3">Sort</button>
@@ -171,7 +201,10 @@ const description = `Shop ${heading.toLowerCase()} at Crossbow Fit. Cash on deli
               <a href={clearHref} class="btn btn-secondary mt-4">Clear filters</a>
             </>
           ) : (
-            <p class="text-sm">No products here yet.</p>
+            <>
+              <p class="text-sm">No products here yet.</p>
+              {collection && <a href="/shop" class="btn btn-secondary mt-4">Shop all products</a>}
+            </>
           )}
         </div>
       ) : (
@@ -238,6 +271,25 @@ const description = `Shop ${heading.toLowerCase()} at Crossbow Fit. Cash on deli
       max-height: inherit;
       overflow-y: auto;
     }
+  }
+
+  /* Collection cover: 3:1 on desktop, the 4:5 mobile cover on phones (capped so the products stay near). */
+  .cover-img {
+    aspect-ratio: 4 / 5;
+    max-height: 70svh;
+  }
+  @media (min-width: 768px) {
+    .cover-img {
+      aspect-ratio: 3 / 1;
+      max-height: none;
+    }
+  }
+  .cover-text {
+    background: linear-gradient(to top, color-mix(in srgb, var(--color-ink) 72%, transparent), transparent);
+    padding-top: 4rem;
+  }
+  .cover-rich :global(a) {
+    color: inherit;
   }
 
   /* Current category in the sidebar: a short accent-free ink bar. */
@@ -321,7 +373,7 @@ const description = `Shop ${heading.toLowerCase()} at Crossbow Fit. Cash on deli
       const v = data.get(name);
       if (!input || v === "" || v === null || v === input.dataset.bound) data.delete(name);
     }
-    if (data.get("sort") === "newest") data.delete("sort");
+    if (data.get("sort") === (form.dataset.defaultSort ?? "newest")) data.delete("sort");
     if (data.getAll("stock").length === 2) data.delete("stock"); // both = all
   });
 

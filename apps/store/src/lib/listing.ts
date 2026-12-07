@@ -5,8 +5,15 @@
 // Called from the page frontmatter so it can answer 404 or redirect before
 // anything is rendered. All filters live in the URL, so every state is a link.
 
-import { type Audience, type ProductSort, SECTION_ALL_SLUG, type Section, type StockFilter } from "@crossbow/core/constants";
-import { type ListingCategory, type ProductListing, listProducts } from "@crossbow/core/db/store";
+import { type Audience, PRODUCT_SORTS, type ProductSort, SECTION_ALL_SLUG, type Section, type StockFilter } from "@crossbow/core/constants";
+import {
+  type Collection,
+  type ListingCategory,
+  type ListingSort,
+  type ProductListing,
+  collectionListingInput,
+  listProducts,
+} from "@crossbow/core/db/store";
 import { type ListingQuery, parseListingQuery } from "@crossbow/core/schema";
 
 export interface ListingSection {
@@ -39,9 +46,18 @@ export const allPath = (section: ListingSection) => (section.id === "shop" ? sec
 const LISTING_KEYS = ["min", "max", "stock", "sale", "sort", "page"];
 export const hasListingQuery = (url: URL) => LISTING_KEYS.some((k) => url.searchParams.has(k));
 
+/** The URL query as a listing page uses it: sort may be "featured" on a manual collection. */
+export type ViewQuery = Omit<ListingQuery, "sort"> & { sort: ListingSort };
+
 export interface ListingView {
   section: ListingSection;
-  query: ListingQuery;
+  query: ViewQuery;
+  /** Sort menu, in order. */
+  sortOptions: ListingSort[];
+  /** Sort with no ?sort= (left out of links). */
+  defaultSort: ListingSort;
+  /** /collections/<slug>: cover, name and description instead of the section heading. */
+  collection?: Collection;
   listing: ProductListing;
   /** The category this page is about (from the route); null on /<section>/all. */
   category: ListingCategory | null;
@@ -51,18 +67,18 @@ export interface ListingView {
   path: string;
   filtersActive: boolean;
   /** Build a link to this page with some query values changed (defaults are left out of the URL). */
-  href(changes: Partial<ListingQuery>): string;
+  href(changes: Partial<ViewQuery>): string;
 }
 
 export type ListingResult = { kind: "not_found" } | { kind: "redirect"; to: string } | { kind: "ok"; view: ListingView };
 
-function buildHref(path: string, q: ListingQuery): string {
+function buildHref(path: string, q: ViewQuery, defaultSort: ListingSort = "newest"): string {
   const p = new URLSearchParams();
   if (q.min !== undefined) p.set("min", String(q.min));
   if (q.max !== undefined) p.set("max", String(q.max));
   if (q.stock !== "all") p.set("stock", q.stock);
   if (q.sale) p.set("sale", "1");
-  if (q.sort !== "newest") p.set("sort", q.sort);
+  if (q.sort !== defaultSort) p.set("sort", q.sort);
   if (q.page > 1) p.set("page", String(q.page));
   const s = p.toString();
   return s ? `${path}?${s}` : path;
@@ -91,7 +107,7 @@ export async function loadListing(db: D1Database, url: URL, section: ListingSect
   if (!wantsAll && !category) return { kind: "not_found" };
 
   const path = category ? `${section.basePath}/${category.slug}` : allPath(section);
-  const href = (changes: Partial<ListingQuery>) => buildHref(path, { ...query, ...changes });
+  const href = (changes: Partial<ViewQuery>) => buildHref(path, { ...query, ...changes });
 
   // Past the last page (old link, filters changed): go to the last one.
   if (query.page > 1 && listing.items.length === 0 && listing.total > 0) {
@@ -114,6 +130,8 @@ export async function loadListing(db: D1Database, url: URL, section: ListingSect
     view: {
       section,
       query,
+      sortOptions: [...PRODUCT_SORTS],
+      defaultSort: "newest",
       listing,
       category,
       categoryLinks,
@@ -124,7 +142,49 @@ export async function loadListing(db: D1Database, url: URL, section: ListingSect
   };
 }
 
-export const SORT_LABELS: Record<ProductSort, string> = {
+/**
+ * /collections/<slug>: the listing of one live collection (the page answers 404
+ * otherwise). Its own order ("featured") or sort mode is the default sort.
+ */
+export async function loadCollectionListing(db: D1Database, url: URL, collection: Collection): Promise<ListingResult> {
+  const parsed = parseListingQuery(url.searchParams);
+  const manual = collection.source === "manual";
+  const defaultSort: ListingSort = collection.sortMode === "manual" ? (manual ? "featured" : "newest") : collection.sortMode;
+  const raw = url.searchParams.get("sort");
+  const sort: ListingSort = raw === "featured" && manual ? "featured" : (PRODUCT_SORTS as readonly string[]).includes(raw ?? "") ? (raw as ProductSort) : defaultSort;
+  const query: ViewQuery = { ...parsed, sort };
+  const listing = await listProducts(db, {
+    ...collectionListingInput(collection),
+    minPrice: query.min,
+    maxPrice: query.max,
+    stock: query.stock,
+    onSale: query.sale,
+    sort,
+    page: query.page,
+  });
+  const path = `/collections/${collection.slug}`;
+  const href = (changes: Partial<ViewQuery>) => buildHref(path, { ...query, ...changes }, defaultSort);
+  if (query.page > 1 && listing.items.length === 0 && listing.total > 0) return { kind: "redirect", to: href({ page: listing.pageCount }) };
+  return {
+    kind: "ok",
+    view: {
+      section: { id: "shop", basePath: path, label: collection.name, allLabel: collection.name },
+      query,
+      sortOptions: manual ? ["featured", ...PRODUCT_SORTS] : [...PRODUCT_SORTS],
+      defaultSort,
+      collection,
+      listing,
+      category: null,
+      categoryLinks: [],
+      path,
+      filtersActive: query.min !== undefined || query.max !== undefined || query.stock !== "all" || query.sale,
+      href,
+    },
+  };
+}
+
+export const SORT_LABELS: Record<ListingSort, string> = {
+  featured: "Featured",
   newest: "Newest",
   popular: "Popular",
   price_asc: "Price: low to high",
