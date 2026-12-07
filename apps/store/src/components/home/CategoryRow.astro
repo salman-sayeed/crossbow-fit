@@ -1,36 +1,46 @@
 ---
 // Home page "Shop by category": a smaller version of the landing page category
-// card in one horizontal scroll-snap row (~2.5 cards on phones, 3.5 on tablets,
-// 5 from lg). Arrows only from lg and only with more than 5 cards. No autoplay.
-// Admin: Categories page → "Home page" (show_on_home, home_sort_order).
+// card. Carousel on = one horizontal scroll-snap row (~2.5 cards on phones, 3.5
+// on tablets, 5 from lg); off = a wrapping grid (2 / 3 / 5 per row). Either way,
+// when every card fits they sit centred. Carousel arrows (carousel-arrows.ts)
+// from lg, only when the row overflows. No autoplay. Admin: Homepage → Shop by category (which
+// categories = show_on_home / home_sort_order).
 import type { HomeCategory } from "@crossbow/core/db/store";
 import { productImageSrcset, productImageUrl } from "../../lib/images";
 
 interface Props {
+  id: number;
+  title: string;
+  subtitle: string | null;
+  carousel: boolean;
   categories: HomeCategory[];
 }
-const { categories } = Astro.props;
-const arrows = categories.length > 5;
+const { id, title, subtitle, carousel, categories } = Astro.props;
+const hid = `home-s${id}`;
 const sizes = "(min-width: 1536px) 280px, (min-width: 1024px) 18vw, (min-width: 768px) 27vw, 38vw";
 ---
 {categories.length > 0 && (
-  <section aria-labelledby="home-categories" class="mt-16 md:mt-24" data-cat-row>
-    <div class="relative">
-      <h2 id="home-categories" class="caps text-center text-xl font-bold md:text-2xl">Shop by category</h2>
-      {arrows && (
-        <div class="absolute right-0 bottom-0 hidden gap-2 lg:flex">
-          <button type="button" class="cat-arrow" data-cat-step="-1" aria-label="Previous categories" disabled>
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6" /></svg>
-          </button>
-          <button type="button" class="cat-arrow" data-cat-step="1" aria-label="More categories">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
-          </button>
-        </div>
-      )}
-    </div>
-    <ul class="cat-track mt-4 -mx-1 -my-3 flex snap-x snap-mandatory scroll-px-1 gap-3 overflow-x-auto px-1 py-3 md:mt-6 md:gap-4 lg:gap-5" role="list" data-cat-track>
+  <section aria-labelledby={hid} class="mt-16 md:mt-24" data-cat-row>
+    <h2 id={hid} class="caps text-center text-xl font-bold md:text-2xl">{title}</h2>
+    {subtitle && <p class="mt-1.5 text-center text-sm text-muted">{subtitle}</p>}
+    <div class="relative" data-carousel={carousel ? "" : undefined}>
+    <ul
+      class:list={[
+        "mt-4 -mx-1 -my-3 flex gap-3 px-1 py-3 md:mt-6 md:gap-4 lg:gap-5",
+        carousel ? "cat-track snap-x snap-mandatory scroll-px-1 overflow-x-auto" : "flex-wrap justify-center",
+      ]}
+      role="list"
+      data-carousel-track
+    >
       {categories.map((c) => (
-        <li class="min-w-0 shrink-0 basis-[calc((100%-1.5rem)/2.5)] snap-start md:basis-[calc((100%-3rem)/3.5)] lg:basis-[calc((100%-5rem)/5)]">
+        <li
+          class:list={[
+            "min-w-0 shrink-0",
+            carousel
+              ? "basis-[calc((100%-1.5rem)/2.5)] snap-start md:basis-[calc((100%-3rem)/3.5)] lg:basis-[calc((100%-5rem)/5)]"
+              : "basis-[calc((100%-0.75rem)/2)] md:basis-[calc((100%-2rem)/3)] lg:basis-[calc((100%-5rem)/5)]",
+          ]}
+        >
           <a href={`/shop/${c.slug}`} class="landing-card group">
             <span class="relative block aspect-[4/5] overflow-hidden rounded-button bg-line">
               {c.image && (
@@ -55,6 +65,17 @@ const sizes = "(min-width: 1536px) 280px, (min-width: 1024px) 18vw, (min-width: 
         </li>
       ))}
     </ul>
+    {carousel && (
+      <div class="cat-arrows" data-carousel-arrows hidden>
+        <button type="button" class="carousel-arrow absolute left-2 xl:-left-[22px]" data-carousel-step="-1" aria-label="Previous">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6" /></svg>
+        </button>
+        <button type="button" class="carousel-arrow absolute right-2 xl:-right-[22px]" data-carousel-step="1" aria-label="Next">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+        </button>
+      </div>
+    )}
+    </div>
   </section>
 )}
 
@@ -63,46 +84,28 @@ const sizes = "(min-width: 1536px) 280px, (min-width: 1024px) 18vw, (min-width: 
   .cat-track {
     scrollbar-width: none;
   }
+  /* Centred when every card fits, start-aligned (scrollable) when not. Older browsers: start. */
+  @supports (justify-content: safe center) {
+    .cat-track {
+      justify-content: safe center;
+    }
+  }
   .cat-track::-webkit-scrollbar {
     display: none;
   }
-  .cat-arrow {
-    display: flex;
-    width: 2.5rem;
-    height: 2.5rem;
-    align-items: center;
-    justify-content: center;
-    border: 1px solid var(--color-ink);
-    border-radius: 9999px;
-    transition:
-      background-color 0.2s ease,
-      color 0.2s ease;
+  /* Over the photos (their middle), desktop only: phones and tablets swipe. */
+  .cat-arrows > button {
+    top: calc(50% - 22px - 1rem);
+    z-index: 1;
   }
-  .cat-arrow:hover:not(:disabled) {
-    background: var(--color-ink);
-    color: var(--color-bg);
-  }
-  .cat-arrow:disabled {
-    border-color: var(--color-line);
-    color: var(--color-line);
+  @media (max-width: 1023px) {
+    .cat-arrows {
+      display: none;
+    }
   }
 </style>
 
 <script>
-  // Arrows (lg, more than 5 cards): scroll by most of a row; disabled at the ends.
-  const row = document.querySelector<HTMLElement>("[data-cat-row]");
-  const buttons = row ? [...row.querySelectorAll<HTMLButtonElement>("[data-cat-step]")] : [];
-  if (row && buttons.length) {
-    const track = row.querySelector<HTMLElement>("[data-cat-track]")!;
-    const sync = () => {
-      buttons[0]!.disabled = track.scrollLeft <= 1;
-      buttons[1]!.disabled = track.scrollLeft + track.clientWidth >= track.scrollWidth - 1;
-    };
-    for (const b of buttons) {
-      b.addEventListener("click", () => track.scrollBy({ left: Number(b.dataset.catStep) * track.clientWidth * 0.8, behavior: "smooth" }));
-    }
-    track.addEventListener("scroll", () => requestAnimationFrame(sync), { passive: true });
-    addEventListener("resize", sync);
-    sync();
-  }
+  import { initCarouselArrows } from "../carousel-arrows";
+  initCarouselArrows();
 </script>

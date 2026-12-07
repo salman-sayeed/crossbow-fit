@@ -3,7 +3,6 @@
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { HOME_SECTION_IDS } from "../constants.ts";
 import { heroSettingsInput, settingsPatch, settingsSchema } from "../schema/settings.ts";
 import type { Database } from "./client.ts";
 import { getSettings, updateSettings } from "./settings.ts";
@@ -26,59 +25,61 @@ afterAll(async () => {
 });
 
 describe("updateSettings with a partial patch", () => {
-  it("saving the interval keeps the side image and the sections", async () => {
+  it("saving the interval keeps the side image and avoid-repeats", async () => {
     const patch = heroSettingsInput.parse({ heroInterval: 8 });
     expect(patch).toEqual({ heroInterval: 8 });
     await updateSettings(db, patch, me, "settings.homepage");
     const s = await getSettings(db);
     expect(s.heroInterval).toBe(8);
     expect(s.heroSide).toEqual(SIDE);
-    expect(s.homeLayout.avoidRepeats).toBe(false);
-    expect(s.homeLayout.sections.map((x) => x.id)).toEqual(HOME_SECTION_IDS);
+    expect(s.homeLayout).toEqual({ avoidRepeats: false });
   });
 
-  it("saving the sections keeps the interval and the side image", async () => {
-    await updateSettings(db, heroSettingsInput.parse({ homeLayout: { sections: [{ id: "onSale", visible: false }] } }), me);
+  it("saving avoid-repeats keeps the interval and the side image", async () => {
+    await updateSettings(db, heroSettingsInput.parse({ homeLayout: { avoidRepeats: true } }), me);
     const s = await getSettings(db);
     expect(s.heroInterval).toBe(8);
     expect(s.heroSide).toEqual(SIDE);
-    expect(s.homeLayout.avoidRepeats).toBe(false);
+    expect(s.homeLayout.avoidRepeats).toBe(true);
   });
 
-  it("home section list: saved order kept, unknown ids dropped, missing ones added at the end (shown)", async () => {
-    const s = await getSettings(db);
-    expect(s.homeLayout.sections[0]).toEqual({ id: "onSale", visible: false });
-    expect(s.homeLayout.sections.map((x) => x.id)).toEqual(["onSale", ...HOME_SECTION_IDS.filter((id) => id !== "onSale")]);
-    const parsed = settingsSchema.parse({ homeLayout: { sections: [{ id: "bogus", visible: true }, { id: "hero", visible: false }, { id: "hero", visible: true }] } });
-    expect(parsed.homeLayout.sections).toHaveLength(HOME_SECTION_IDS.length);
-    expect(parsed.homeLayout.sections[0]).toEqual({ id: "hero", visible: false });
-    expect(parsed.homeLayout.avoidRepeats).toBe(true);
-  });
-
-  it("product sections: 4–10 items; featured drop needs title + link once it has an image, end after start", () => {
-    expect(heroSettingsInput.safeParse({ homeProducts: { onSale: { maxItems: 3 } } }).success).toBe(false);
-    expect(heroSettingsInput.safeParse({ homeProducts: { onSale: { maxItems: 11 } } }).success).toBe(false);
-    expect(settingsSchema.safeParse({ featuredDrop: { desktopImageKey: "hero/home/d.webp" } }).success).toBe(false);
-    expect(settingsSchema.safeParse({ featuredDrop: { desktopImageKey: "hero/home/d.webp", title: "Drop", link: "/shop" } }).success).toBe(true);
-    expect(
-      settingsSchema.safeParse({ featuredDrop: { startsAt: "2026-02-01T00:00:00Z", endsAt: "2026-01-01T00:00:00Z" } }).success,
-    ).toBe(false);
-  });
-
-  it("migration 0025 carries the old homeSections show/hide over to homeLayout", async () => {
-    const sql = readFileSync(decodeURIComponent(new URL("../../migrations/0025_home_sections.sql", import.meta.url).pathname), "utf8");
-    const update = sql.slice(sql.indexOf("UPDATE settings"), sql.indexOf(";", sql.indexOf("UPDATE settings")) + 1);
+  it("migration 0028 turns the saved homepage settings into home_sections rows", async () => {
+    const sql = readFileSync(decodeURIComponent(new URL("../../migrations/0028_home_sections.sql", import.meta.url).pathname), "utf8");
+    const inserts = sql.slice(sql.indexOf("WITH\n")).split(/;\s*\n/).map((x) => x.replace(/^\s*--.*$/gm, "").trim()).filter(Boolean);
     const saved = await db.prepare("SELECT data FROM settings WHERE id = 1").first<{ data: string }>();
-    const old = { ...JSON.parse(saved!.data), homeSections: { newArrivals: false, bestSelling: true } };
-    delete old.homeLayout;
+    const old = {
+      ...JSON.parse(saved!.data),
+      homeLayout: {
+        avoidRepeats: true,
+        sections: [
+          { id: "featuredDrop", visible: true }, { id: "hero", visible: true }, { id: "onSale", visible: false },
+          { id: "newArrivals", visible: true }, { id: "bestSelling", visible: true }, { id: "brandStory", visible: true },
+        ],
+      },
+      homeProducts: { newArrivals: { title: "Just in", subtitle: "", maxItems: 4 }, onSale: { title: "Deals", subtitle: "x", maxItems: 10 } },
+      featuredDrop: { desktopImageKey: "hero/home/d.webp", title: "EID", link: "/collections/eid", subtitle: "Line", endsAt: "2026-07-01T00:00:00.000Z" },
+      brandStory: { title: "Story", line: "L", buttonText: "About" },
+    };
     await db.prepare("UPDATE settings SET data = ? WHERE id = 1").bind(JSON.stringify(old)).run();
-    await db.prepare(update).run();
-    const s = await getSettings(db);
-    expect(s.homeLayout.sections.find((x) => x.id === "newArrivals")).toEqual({ id: "newArrivals", visible: false });
-    expect(s.homeLayout.sections.find((x) => x.id === "bestSelling")).toEqual({ id: "bestSelling", visible: true });
-    expect(s.heroSide.link).toBe(SIDE.link); // the rest of the document is untouched
-    const raw = await db.prepare("SELECT json_type(data, '$.homeSections') AS t FROM settings WHERE id = 1").first<{ t: string | null }>();
-    expect(raw!.t).toBeNull();
+    // Run the inserts on an empty scratch copy of the table; the real one (with its triggers) is put back after.
+    await db.prepare("ALTER TABLE home_sections RENAME TO home_sections_kept").run();
+    await db.prepare("CREATE TABLE home_sections AS SELECT * FROM home_sections_kept WHERE 0").run();
+    for (const q of inserts) await db.prepare(q).run();
+    const { results } = await db.prepare("SELECT type, title, subtitle, config, visible, position, ends_at FROM home_sections ORDER BY position").all<Record<string, unknown>>();
+    await db.prepare("DROP TABLE home_sections").run();
+    await db.prepare("ALTER TABLE home_sections_kept RENAME TO home_sections").run();
+    expect(results.map((r) => [r.type, r.position, r.visible])).toEqual([
+      ["hero", 0, 1], ["banner_full", 1, 1], ["product_section", 3, 0], ["new_arrivals", 4, 1], ["best_selling", 5, 1], ["text_band", 6, 1], ["category_row", 8, 1],
+    ]);
+    const by = (t: string) => results.find((r) => r.type === t)!;
+    expect(by("new_arrivals")).toMatchObject({ title: "Just in", subtitle: "" });
+    expect(JSON.parse(by("new_arrivals").config as string)).toEqual({ desktopRows: 1, phoneRows: 2, viewAll: true });
+    expect(JSON.parse(by("product_section").config as string)).toMatchObject({ source: "on_sale", sort: "discount", desktopRows: 2, phoneRows: 3 });
+    expect(by("banner_full")).toMatchObject({ title: "EID", ends_at: "2026-07-01T00:00:00.000Z" });
+    expect(JSON.parse(by("banner_full").config as string)).toMatchObject({ line: "Line", link: { type: "custom", target: "/collections/eid" } });
+    expect(by("text_band")).toMatchObject({ title: "Story" });
+    expect(JSON.parse(by("text_band").config as string)).toMatchObject({ line: "L", buttonText: "About", tone: "dark" });
+    await db.prepare("UPDATE settings SET data = ? WHERE id = 1").bind(saved!.data).run();
   });
 
   it("a nested field left out keeps its value; an explicit empty image removes it", async () => {

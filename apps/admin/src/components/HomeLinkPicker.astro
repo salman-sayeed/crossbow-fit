@@ -1,0 +1,55 @@
+---
+// Link picker for home sections (same choices as the header menu). The serializer
+// (lib/home-sections-client.ts) reads it as { type, target } (or null with "No button").
+import { SECTIONS } from "@crossbow/core/constants";
+import { NAV_PAGES, NAV_PAGE_KEYS, SECTION_LABELS } from "@crossbow/core/navigation";
+import type { HomeLink } from "@crossbow/core/schema";
+interface Props {
+  id: string;
+  path: string;
+  value: HomeLink | null;
+  categories: { id: number; name: string; active: boolean }[];
+  collections: { id: number; name: string; status: string }[];
+  allowNone?: boolean;
+  label?: string;
+}
+const { id, path, value, categories, collections, allowNone = false, label = "Links to" } = Astro.props;
+const type = value?.type ?? (allowNone ? "" : "collection");
+const t = (k: string) => (value?.type === k ? value.target : "");
+const TYPES = { section: "Section", category: "Category", collection: "Collection", page: "Page", custom: "Custom link" } as const;
+---
+<div class="grid gap-3 sm:col-span-2 sm:grid-cols-2" data-k="link" data-f={path} data-link>
+  <div>
+    <label class="label" for={`${id}-type`}>{label}</label>
+    <select id={`${id}-type`} class="input" data-link-type>
+      {allowNone && <option value="" selected={type === ""}>No button</option>}
+      {Object.entries(TYPES).map(([v, l]) => <option value={v} selected={type === v}>{l}</option>)}
+    </select>
+  </div>
+  <div data-link-target="section" hidden={type !== "section"}>
+    <label class="label" for={`${id}-section`}>Section</label>
+    <select id={`${id}-section`} class="input">{SECTIONS.map((s) => <option value={s} selected={t("section") === s}>{SECTION_LABELS[s]}</option>)}</select>
+  </div>
+  <div data-link-target="category" hidden={type !== "category"}>
+    <label class="label" for={`${id}-category`}>Category</label>
+    <select id={`${id}-category`} class="input">
+      {categories.length === 0 && <option value="">No categories yet</option>}
+      {categories.map((c) => <option value={c.id} selected={t("category") === String(c.id)}>{c.name}{c.active ? "" : " (inactive)"}</option>)}
+    </select>
+  </div>
+  <div data-link-target="collection" hidden={type !== "collection"}>
+    <label class="label" for={`${id}-collection`}>Collection</label>
+    <select id={`${id}-collection`} class="input">
+      {collections.length === 0 && <option value="">No collections yet</option>}
+      {collections.map((c) => <option value={c.id} selected={t("collection") === String(c.id)}>{c.name}{c.status === "live" ? "" : ` (${c.status})`}</option>)}
+    </select>
+  </div>
+  <div data-link-target="page" hidden={type !== "page"}>
+    <label class="label" for={`${id}-page`}>Page</label>
+    <select id={`${id}-page`} class="input">{NAV_PAGE_KEYS.map((k) => <option value={k} selected={t("page") === k}>{NAV_PAGES[k].label} ({NAV_PAGES[k].href})</option>)}</select>
+  </div>
+  <div data-link-target="custom" hidden={type !== "custom"}>
+    <label class="label" for={`${id}-custom`}>Link</label>
+    <input id={`${id}-custom`} class="input font-mono" value={t("custom")} placeholder="/shop?sort=popular or https://…" maxlength="300" autocomplete="off" />
+  </div>
+</div>

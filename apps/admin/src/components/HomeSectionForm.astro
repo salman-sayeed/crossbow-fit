@@ -1,0 +1,150 @@
+---
+// One home section's edit form (Homepage → Sections). Fields carry data-f = the JSON
+// path they fill and data-k = how to read them (lib/home-sections-client.ts → readSectionForm).
+import { SECTIONS } from "@crossbow/core/constants";
+import { HOME_BANNER_SIZES, HOME_ROWS, homeRowsSummary, type HomeSectionType } from "@crossbow/core/homeSections";
+import { SECTION_LABELS } from "@crossbow/core/navigation";
+import type { HomeSectionConfig } from "@crossbow/core/schema";
+import { isoToDhakaInput } from "../lib/coupons.ts";
+import HomeLinkPicker from "./HomeLinkPicker.astro";
+import ImageUploader from "./ImageUploader.astro";
+import Icon from "./Icon.astro";
+interface Props {
+  /** Unique per form on the page (ids). */
+  uid: string;
+  type: HomeSectionType;
+  id?: number;
+  title: string | null;
+  subtitle: string | null;
+  startsAt: string | null;
+  endsAt: string | null;
+  config: Record<string, unknown>;
+  builtin: boolean;
+  categories: { id: number; name: string; active: boolean }[];
+  collections: { id: number; name: string; status: string }[];
+}
+const p = Astro.props;
+const { uid: key, type } = p;
+const c = p.config as any;
+const lists = { categories: p.categories, collections: p.collections };
+const hasRows = type === "new_arrivals" || type === "best_selling" || type === "product_section";
+const titleRequired = type !== "banner_split";
+const hasSubtitle = hasRows || type === "category_row";
+const img = (k: string | undefined) => (k ? [{ key: k }] : []);
+const SORTS = { featured: "Collection order", newest: "Newest", popular: "Best selling", price_asc: "Price: low to high", price_desc: "Price: high to low", discount: "Biggest discount" } as const;
+const SORT_FOR = { featured: "collection", discount: "on_sale" } as Record<string, string>;
+const panels = (c.panels ?? [{}, {}]) as HomeSectionConfig["banner_split"]["panels"];
+---
+<form class="grid gap-3 p-4 sm:grid-cols-2" data-section-form data-type={type} data-id={p.id ?? ""} novalidate>
+  <div><label class="label" for={`${key}-title`}>{type === "banner_split" ? "Heading above (optional)" : type === "text_band" ? "Heading" : "Title"}</label>
+    <input id={`${key}-title`} data-f="title" value={p.title ?? ""} required={titleRequired} maxlength="80" class="input" /></div>
+  {hasSubtitle && <div><label class="label" for={`${key}-subtitle`}>Subtitle <span class="font-normal text-muted">(optional)</span></label>
+    <input id={`${key}-subtitle`} data-f="subtitle" value={p.subtitle ?? ""} maxlength="160" class="input" /></div>}
+
+  {type === "category_row" && (
+    <label class="flex items-center justify-between gap-3 sm:col-span-2"><span class="text-sm"><span class="font-medium">Carousel</span><span class="block text-xs text-muted">On = one sliding row. Off = a wrapping grid. Centred when every card fits.</span></span>
+      <input type="checkbox" class="toggle" data-f="config.carousel" data-k="bool" checked={c.carousel !== false} /></label>
+  )}
+
+  {type === "product_section" && (
+    <>
+      <div><label class="label" for={`${key}-source`}>Products from</label>
+        <select id={`${key}-source`} data-f="config.source" class="input" data-source>
+          <option value="collection" selected={c.source === "collection"}>A collection</option>
+          <option value="filter" selected={c.source === "filter"}>Section and/or category</option>
+          <option value="on_sale" selected={c.source === "on_sale"}>On sale</option>
+        </select></div>
+      <div data-for-source="collection" hidden={c.source !== "collection"}><label class="label" for={`${key}-coll`}>Collection</label>
+        <select id={`${key}-coll`} data-f="config.collectionId" data-k="num" class="input">
+          <option value="">Pick a collection</option>
+          {p.collections.map((o) => <option value={o.id} selected={c.collectionId === o.id}>{o.name}{o.status === "live" ? "" : ` (${o.status})`}</option>)}
+        </select></div>
+      <div data-for-source="filter" hidden={c.source !== "filter"}><label class="label" for={`${key}-fsec`}>Section</label>
+        <select id={`${key}-fsec`} data-f="config.filterSection" class="input">
+          <option value="">Any section</option>
+          {SECTIONS.map((s) => <option value={s} selected={c.filterSection === s}>{SECTION_LABELS[s]}</option>)}
+        </select></div>
+      <div data-for-source="filter" hidden={c.source !== "filter"}><label class="label" for={`${key}-fcat`}>Category</label>
+        <select id={`${key}-fcat`} data-f="config.filterCategoryId" data-k="num" class="input">
+          <option value="">Any category</option>
+          {p.categories.map((o) => <option value={o.id} selected={c.filterCategoryId === o.id}>{o.name}{o.active ? "" : " (inactive)"}</option>)}
+        </select></div>
+      <div><label class="label" for={`${key}-sort`}>Sort</label>
+        <select id={`${key}-sort`} data-f="config.sort" class="input" data-sort>
+          {Object.entries(SORTS).map(([v, l]) => <option value={v} data-only={SORT_FOR[v]} selected={c.sort === v}>{l}</option>)}
+        </select></div>
+    </>
+  )}
+
+  {hasRows && (
+    <fieldset class="grid gap-3 rounded-lg border border-line p-3 sm:col-span-2 sm:grid-cols-3" data-rows>
+      <legend class="label px-1">Rows</legend>
+      <div><label class="label" for={`${key}-drows`}>Desktop rows</label>
+        <select id={`${key}-drows`} data-f="config.desktopRows" data-k="num" class="input">
+          {Array.from({ length: HOME_ROWS.desktop.max }, (_, i) => i + 1).map((n) => <option value={n} selected={c.desktopRows === n}>{n}</option>)}
+        </select></div>
+      <div><label class="label" for={`${key}-prows`}>Phone rows</label>
+        <select id={`${key}-prows`} data-f="config.phoneRows" data-k="num" class="input">
+          {Array.from({ length: HOME_ROWS.phone.max }, (_, i) => i + 1).map((n) => <option value={n} selected={c.phoneRows === n}>{n}</option>)}
+        </select></div>
+      <label class="flex items-center justify-between gap-3 self-end pb-2"><span class="text-sm font-medium">“View all” link</span>
+        <input type="checkbox" class="toggle" data-f="config.viewAll" data-k="bool" checked={c.viewAll !== false} /></label>
+      <p class="text-sm font-medium tabular-nums sm:col-span-3" data-rows-summary aria-live="polite">{homeRowsSummary({ desktopRows: c.desktopRows ?? 2, phoneRows: c.phoneRows ?? 3 })}</p>
+      <p class="help -mt-2 sm:col-span-3">Desktop shows 5 per row from 1280 px, 4 from 1024 px, 3 from 768 px. Phones show 2 per row.</p>
+    </fieldset>
+  )}
+
+  {type === "banner_full" && (
+    <>
+      <ImageUploader id={`${key}-desk`} scope="hero" owner={null} aspect="3:1" altText={false} label={`Desktop image (${HOME_BANNER_SIZES.fullDesktop})`} value={img(c.desktopImageKey)} />
+      <ImageUploader id={`${key}-mob`} scope="hero" owner={null} aspect="4:5" altText={false} label={`Phone image (${HOME_BANNER_SIZES.fullMobile}, optional)`} value={img(c.mobileImageKey)} />
+      <span hidden data-f="config.desktopImageKey" data-k="img" data-uploader-id={`${key}-desk`}></span>
+      <span hidden data-f="config.mobileImageKey" data-k="img" data-uploader-id={`${key}-mob`}></span>
+      <div><label class="label" for={`${key}-alt`}>Alt text</label><input id={`${key}-alt`} data-f="config.alt" value={c.alt ?? ""} maxlength="200" placeholder="What the image shows" class="input" /></div>
+      <div><label class="label" for={`${key}-eyebrow`}>Eyebrow</label><input id={`${key}-eyebrow`} data-f="config.eyebrow" value={c.eyebrow ?? ""} maxlength="40" placeholder="NEW DROP" class="input" /></div>
+      <div class="sm:col-span-2"><label class="label" for={`${key}-line`}>Line</label><input id={`${key}-line`} data-f="config.line" value={c.line ?? ""} maxlength="160" class="input" /></div>
+      <div><label class="label" for={`${key}-btn`}>Button text</label><input id={`${key}-btn`} data-f="config.buttonText" value={c.buttonText ?? "Shop now"} maxlength="30" class="input" /></div>
+      <div class="grid grid-cols-2 gap-3">
+        <div><label class="label" for={`${key}-pos`}>Text position</label><select id={`${key}-pos`} data-f="config.textPosition" class="input">
+          <option value="left" selected={c.textPosition !== "center"}>Left</option><option value="center" selected={c.textPosition === "center"}>Centre</option></select></div>
+        <div><label class="label" for={`${key}-color`}>Text colour</label><select id={`${key}-color`} data-f="config.textColor" class="input">
+          <option value="light" selected={c.textColor !== "dark"}>Light</option><option value="dark" selected={c.textColor === "dark"}>Dark</option></select></div>
+      </div>
+      <HomeLinkPicker id={`${key}-link`} path="config.link" value={c.link ?? null} {...lists} />
+    </>
+  )}
+
+  {type === "banner_split" && panels.map((panel, i) => (
+    <fieldset class="grid gap-3 rounded-lg border border-line p-3 sm:col-span-2 sm:grid-cols-2">
+      <legend class="label px-1">{i === 0 ? "Left panel" : "Right panel"} <span class="font-normal text-muted">(stacked on phones)</span></legend>
+      <ImageUploader id={`${key}-p${i}-desk`} scope="hero" owner={null} aspect="3:2" altText={false} label={`Desktop image (${HOME_BANNER_SIZES.splitDesktop})`} value={img(panel.desktopImageKey)} />
+      <ImageUploader id={`${key}-p${i}-mob`} scope="hero" owner={null} aspect="4:5" altText={false} label={`Phone image (${HOME_BANNER_SIZES.splitMobile}, optional)`} value={img(panel.mobileImageKey)} />
+      <span hidden data-f={`config.panels.${i}.desktopImageKey`} data-k="img" data-uploader-id={`${key}-p${i}-desk`}></span>
+      <span hidden data-f={`config.panels.${i}.mobileImageKey`} data-k="img" data-uploader-id={`${key}-p${i}-mob`}></span>
+      <div><label class="label" for={`${key}-p${i}-title`}>Title</label><input id={`${key}-p${i}-title`} data-f={`config.panels.${i}.title`} value={panel.title ?? ""} required maxlength="80" class="input" /></div>
+      <div><label class="label" for={`${key}-p${i}-eyebrow`}>Eyebrow</label><input id={`${key}-p${i}-eyebrow`} data-f={`config.panels.${i}.eyebrow`} value={panel.eyebrow ?? ""} maxlength="40" class="input" /></div>
+      <div><label class="label" for={`${key}-p${i}-btn`}>Button text</label><input id={`${key}-p${i}-btn`} data-f={`config.panels.${i}.buttonText`} value={panel.buttonText ?? "Shop now"} maxlength="30" class="input" /></div>
+      <div><label class="label" for={`${key}-p${i}-alt`}>Alt text</label><input id={`${key}-p${i}-alt`} data-f={`config.panels.${i}.alt`} value={panel.alt ?? ""} maxlength="200" class="input" /></div>
+      <HomeLinkPicker id={`${key}-p${i}-link`} path={`config.panels.${i}.link`} value={panel.link ?? null} {...lists} />
+    </fieldset>
+  ))}
+
+  {type === "text_band" && (
+    <>
+      <div class="sm:col-span-2"><label class="label" for={`${key}-line`}>Line</label><input id={`${key}-line`} data-f="config.line" value={c.line ?? ""} maxlength="200" class="input" /></div>
+      <div><label class="label" for={`${key}-btn`}>Button text</label><input id={`${key}-btn`} data-f="config.buttonText" value={c.buttonText ?? ""} maxlength="30" class="input" /></div>
+      <div><label class="label" for={`${key}-tone`}>Style</label><select id={`${key}-tone`} data-f="config.tone" class="input">
+        <option value="dark" selected={c.tone !== "light"}>Dark band</option><option value="light" selected={c.tone === "light"}>Light band</option></select></div>
+      <HomeLinkPicker id={`${key}-link`} path="config.link" value={c.link ?? null} allowNone label="Button links to" {...lists} />
+    </>
+  )}
+
+  <div><label class="label" for={`${key}-start`}>Starts <span class="font-normal text-muted">(Dhaka, optional)</span></label><input id={`${key}-start`} type="datetime-local" data-f="startsAt" data-k="date" value={isoToDhakaInput(p.startsAt)} class="input" /></div>
+  <div><label class="label" for={`${key}-end`}>Ends <span class="font-normal text-muted">(optional)</span></label><input id={`${key}-end`} type="datetime-local" data-f="endsAt" data-k="date" value={isoToDhakaInput(p.endsAt)} class="input" /></div>
+
+  <div class="savebar savebar-inset">
+    <button type="submit" class="btn btn-primary order-last ml-auto">{p.id ? "Save section" : "Add section"}</button>
+    {p.id && !p.builtin && <button type="button" class="btn btn-danger" data-delete-section><Icon name="trash" /> Delete section</button>}
+    {!p.id && <button type="button" class="btn btn-ghost" data-cancel-new>Cancel</button>}
+  </div>
+</form>

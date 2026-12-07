@@ -292,8 +292,8 @@ export interface CollectionDeleteImpact {
   navItems: { id: number; label: string }[];
   /** Home hero slides linking to it: switched off. */
   heroSlides: { id: number; alt: string }[];
-  /** Featured drop / side image linking to it: their link becomes /shop. */
-  banners: ("featuredDrop" | "heroSide")[];
+  /** Hero side image linking to it: its link becomes /shop. (Home sections linking to it go to /shop by themselves.) */
+  banners: "heroSide"[];
 }
 
 const linkMatch = "(link = ?1 OR link LIKE ?1 || '?%' OR link LIKE ?1 || '#%')";
@@ -307,16 +307,16 @@ export async function getCollectionDeleteImpact(db: Database, id: number): Promi
     db.prepare(`SELECT id, alt FROM hero_slides WHERE active = 1 AND ${linkMatch}`).bind(path),
     db
       .prepare(
-        `SELECT json_extract(data, '$.featuredDrop.link') AS drop_link, json_extract(data, '$.heroSide.link') AS side_link FROM settings WHERE id = 1`,
+        `SELECT json_extract(data, '$.heroSide.link') AS side_link FROM settings WHERE id = 1`,
       ),
   ]);
-  const s = settings!.results[0] as { drop_link: string | null; side_link: string | null } | undefined;
+  const s = settings!.results[0] as { side_link: string | null } | undefined;
   const hits = (l: string | null | undefined) => !!l && (l === path || l.startsWith(`${path}?`) || l.startsWith(`${path}#`));
   return {
     name: c.name,
     navItems: nav!.results as { id: number; label: string }[],
     heroSlides: slides!.results as { id: number; alt: string }[],
-    banners: [...(hits(s?.drop_link) ? (["featuredDrop"] as const) : []), ...(hits(s?.side_link) ? (["heroSide"] as const) : [])],
+    banners: hits(s?.side_link) ? ["heroSide"] : [],
   };
 }
 
@@ -331,7 +331,7 @@ export async function deleteCollection(db: Database, id: number, actor: Actor): 
   const before = await db.prepare(`SELECT ${COLUMNS} FROM collections WHERE id = ?`).bind(id).first<CollectionRow>();
   const path = `/collections/${before!.slug}`;
   const at = nowIso();
-  const bannerFix = (key: "featuredDrop" | "heroSide") =>
+  const bannerFix = (key: "heroSide") =>
     db
       .prepare(`UPDATE settings SET data = json_set(data, '$.${key}.link', '/shop'), updated_at = ? WHERE id = 1`)
       .bind(at);

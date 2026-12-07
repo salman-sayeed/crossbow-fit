@@ -1,0 +1,19 @@
+---
+// Home page text band (Admin → Homepage, text_band; the old brand story band is
+// one): dark ink or light surface panel, faint badge on the right, heading, one
+// line and an optional button.
+import type { HomeSection } from "@crossbow/core/db/store";
+
+type Props = Extract<HomeSection, { type: "text_band" }>;
+const { id, title, line, buttonText, href, tone } = Astro.props;
+const dark = tone === "dark";
+const hid = `home-s${id}`;
+---
+<section class:list={["relative mt-20 overflow-hidden rounded-card px-6 py-14 md:mt-28 md:px-14 md:py-20", dark ? "bg-ink text-white" : "border border-line bg-surface text-ink"]} aria-labelledby={hid}>
+  <img src={dark ? "/brand/badge-light-240.webp" : "/brand/badge-square-240.webp"} alt="" width="240" height="240" loading="lazy" decoding="async" class:list={["pointer-events-none absolute top-1/2 -right-10 size-72 -translate-y-1/2 object-contain md:right-6 md:size-96", dark ? "opacity-[0.08]" : "opacity-[0.06]"]} />
+  <div class="relative max-w-[600px]">
+    <h2 id={hid} class="caps text-2xl font-bold md:text-3xl">{title}</h2>
+    {line && <p class:list={["mt-4 text-base", dark ? "text-footer-text" : "text-muted"]}>{line}</p>}
+    {href && buttonText && <a href={href} class:list={["btn mt-8", dark ? "btn-on-dark" : "btn-primary"]}>{buttonText}</a>}
+  </div>
+</section>

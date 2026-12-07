@@ -1,7 +1,7 @@
 // Home page data (getHomePage), hero slides and the category row against a real local D1.
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { SETTINGS_TABS, heroSlideInput, homeCategoriesInput, productInput, sectionCardsInput } from "../schema/index.ts";
+import { SETTINGS_TABS, collectionInput, heroSlideInput, homeCategoriesInput, homeSectionInput, productInput, sectionCardsInput } from "../schema/index.ts";
 import { upsertCategory } from "./categories.ts";
 import type { Database } from "./client.ts";
 import {
@@ -10,23 +10,35 @@ import {
   type HomeCategory,
   type HomePage,
   getHomePage,
+  homeProductQueries,
   homeQueries,
   listHeroSlides,
   reorderHeroSlides,
   setHomeCategories,
   updateHeroSlide,
 } from "./home.ts";
-import type { HomeProductSectionId } from "../constants.ts";
-import { type ListedProduct, createProduct } from "./products.ts";
+import { type ListedProduct, createProduct, listingQueries } from "./products.ts";
+import { createCollection, setCollectionProducts } from "./collections.ts";
+import { createHomeSection, deleteHomeSection, listHomeSections, reorderHomeSections, updateHomeSection } from "./homeSections.ts";
 import { getSectionCards, setSectionCards } from "./sections.ts";
 import { getLastChanges, updateSettings } from "./settings.ts";
 import { type TestDb, createTestDb, insertTestAdmin } from "./test-db.ts";
 
-const slugs = (home: HomePage, id: HomeProductSectionId) =>
-  (home.sections.find((x) => x.id === id) as { products: ListedProduct[] } | undefined)?.products.map((p) => p.slug) ?? [];
-/** Section ids without hero/categories (earlier tests add slides and a category row). */
-const ids = (home: HomePage) => home.sections.map((x) => x.id).filter((id) => id !== "hero" && id !== "categories");
-const categoriesOf = (home: HomePage) => (home.sections.find((x) => x.id === "categories") as { categories: HomeCategory[] } | undefined)?.categories ?? [];
+type Products = Extract<HomePage["sections"][number], { type: "products" }>;
+const named = (home: HomePage, title: string) => home.sections.find((x) => "title" in x && x.title === title);
+const slugs = (home: HomePage, title: string) => (named(home, title) as Products | undefined)?.products.map((p) => p.slug) ?? [];
+/** Shown sections by title (hero and the category row left out: earlier tests add slides and a category row). */
+const ids = (home: HomePage) => home.sections.filter((x) => x.type !== "hero" && x.type !== "category_row").map((x) => ("title" in x && x.title ? x.title : x.type));
+const categoriesOf = (home: HomePage) => (home.sections.find((x) => x.type === "category_row") as { categories: HomeCategory[] } | undefined)?.categories ?? [];
+/** The section row of a type (first one). */
+const rowOf = async (type: string) => (await listHomeSections(db)).find((x) => x.type === type)!;
+/** Save a section's config/title changes (the rest kept). */
+async function edit(type: string, change: { title?: string; visible?: boolean; config?: Record<string, unknown>; startsAt?: string | null; endsAt?: string | null }) {
+  const r = await rowOf(type);
+  const input = homeSectionInput.parse({ type, title: r.title, subtitle: r.subtitle, visible: r.visible, startsAt: r.startsAt, endsAt: r.endsAt, ...change, config: { ...r.config, ...change.config } });
+  const res = await updateHomeSection(db, r.id, input, me);
+  if (!res.ok) throw new Error(res.error);
+}
 
 let t: TestDb;
 let db: Database;
@@ -78,12 +90,14 @@ describe("getHomePage", () => {
   it("new arrivals: 10, newest first, sold out last; best selling: sold, then hot, then newest", async () => {
     await updateSettings(db, { homeLayout: { avoidRepeats: false } }, me);
     const home = await getHomePage(db, { now: NOW });
-    expect(slugs(home, "newArrivals")).toEqual(["p12", "p11", "p10", "p9", "p8", "p7", "p6", "p5", "p4", "p3"]);
+    expect(slugs(home, "New arrivals")).toEqual(["p12", "p11", "p10", "p9", "p8", "p7", "p6", "p5", "p4", "p3"]);
     // p13 sold the most but is sold out: left out. Cap is in an inactive category.
-    expect(slugs(home, "bestSelling")).toEqual(["p5", "p7", "p3", "p2", "p12", "p11", "p10", "p9", "p8", "p6"]);
+    expect(slugs(home, "Best selling")).toEqual(["p5", "p7", "p3", "p2", "p12", "p11", "p10", "p9", "p8", "p6"]);
+    expect(named(home, "New arrivals")).toMatchObject({ rows: { desktopRows: 2, phoneRows: 3 }, viewAllHref: "/shop?sort=newest" });
     expect(home.slides).toEqual([]);
-    // No slides: no hero. Nothing on sale, no drop banner: left out. The brand band is always there.
-    expect(home.sections.map((x) => x.id)).toEqual(["newArrivals", "bestSelling", "brandStory"]);
+    // No slides: no hero. Nothing on sale: left out. The brand band always shows.
+    expect(ids(home)).toEqual(["New arrivals", "Best selling", "Made for the street. Sharp enough for the room."]);
+    expect(home.sections.at(-1)).toMatchObject({ type: "text_band", href: "/about", buttonText: "Our story", tone: "dark" });
     await updateSettings(db, { homeLayout: { avoidRepeats: true } }, me);
     expect(home.heroSide).toBeNull();
     expect(home.heroInterval).toBe(5);
@@ -188,61 +202,85 @@ describe("getHomePage", () => {
     for (const [slug, compare] of [["p4", 1000], ["p3", 600], ["p13", 1000], ["p0", 555]] as const)
       await db.prepare("UPDATE products SET compare_at_price = ? WHERE slug = ?").bind(compare, slug).run();
     let home = await getHomePage(db, { now: NOW });
-    const all = home.sections.flatMap((x) => ("products" in x ? x.products.map((p) => p.slug) : []));
+    const all = home.sections.flatMap((x) => (x.type === "products" ? x.products.map((p) => p.slug) : []));
     expect(all.length).toBeGreaterThan(0);
     expect(new Set(all).size).toBe(all.length);
-    expect(slugs(home, "newArrivals")).toHaveLength(10);
+    expect(slugs(home, "New arrivals")).toHaveLength(10);
     // p4 and p3 are in New arrivals, p0 fills up Best selling: On sale is left empty and hides itself.
-    expect(slugs(home, "bestSelling")).toContain("p0");
-    expect(home.sections.some((x) => x.id === "onSale")).toBe(false);
+    expect(slugs(home, "Best selling")).toContain("p0");
+    expect(named(home, "On sale")).toBeUndefined();
 
     // Repeats allowed: biggest % off first, sold out left out.
     await updateSettings(db, { homeLayout: { avoidRepeats: false } }, me);
     home = await getHomePage(db, { now: NOW });
-    expect(slugs(home, "onSale")).toEqual(["p4", "p3", "p0"]);
+    expect(slugs(home, "On sale")).toEqual(["p4", "p3", "p0"]);
+    expect(named(home, "On sale")).toMatchObject({ viewAllHref: "/shop?sale=1" });
 
-    // On sale first and New arrivals capped at 4: they take nothing from each other.
-    await updateSettings(
-      db,
-      {
-        homeLayout: { avoidRepeats: true, sections: [{ id: "onSale", visible: true }, { id: "newArrivals", visible: true }, { id: "bestSelling", visible: false }] },
-        homeProducts: { newArrivals: { title: "Just in", maxItems: 4 } },
-      },
-      me,
-    );
+    // On sale first, Best selling hidden, New arrivals 1 desktop row / 2 phone rows = 5: they take nothing from each other.
+    await updateSettings(db, { homeLayout: { avoidRepeats: true } }, me);
+    const sale = await rowOf("product_section");
+    const others = (await listHomeSections(db)).filter((x) => x.type !== "hero" && x.id !== sale.id).map((x) => x.id);
+    await reorderHomeSections(db, [sale.id, ...others], me);
+    await edit("best_selling", { visible: false });
+    await edit("new_arrivals", { title: "Just in", config: { desktopRows: 1, phoneRows: 2, viewAll: false } });
     home = await getHomePage(db, { now: NOW });
-    expect(ids(home)).toEqual(["onSale", "newArrivals", "brandStory"]);
-    expect(slugs(home, "onSale")).toEqual(["p4", "p3", "p0"]);
-    expect(slugs(home, "newArrivals")).toEqual(["p12", "p11", "p10", "p9"]);
-    expect(home.sections.find((x) => x.id === "newArrivals")).toMatchObject({ title: "Just in", subtitle: "Fresh from the latest drop." });
+    expect(ids(home)).toEqual(["On sale", "Just in", "Made for the street. Sharp enough for the room."]);
+    expect(slugs(home, "On sale")).toEqual(["p4", "p3", "p0"]);
+    expect(slugs(home, "Just in")).toEqual(["p12", "p11", "p10", "p9", "p8"]);
+    expect(named(home, "Just in")).toMatchObject({ subtitle: "Fresh from the latest drop.", viewAllHref: null });
 
     await db.prepare("UPDATE products SET compare_at_price = NULL").run();
-    await updateSettings(db, { homeLayout: { avoidRepeats: true, sections: [] }, homeProducts: { newArrivals: { title: "New arrivals" } } }, me);
+    await edit("best_selling", { visible: true });
+    await edit("new_arrivals", { title: "New arrivals", config: { desktopRows: 2, phoneRows: 3, viewAll: true } });
+    await reorderHomeSections(db, [...others.slice(0, 3), sale.id, ...others.slice(3)], me);
   });
 
-  it("featured drop: shown with image, title and link inside its dates; brand band text from settings", async () => {
-    const drop = { desktopImageKey: "hero/home/drop.webp", title: "Winter drop", link: "/shop", eyebrow: "NEW DROP" };
-    const dropOf = async () => (await getHomePage(db, { now: NOW })).sections.find((x) => x.id === "featuredDrop");
-    expect(await dropOf()).toBeUndefined();
-    await updateSettings(db, { featuredDrop: { ...drop, startsAt: "2026-05-01T00:00:00.000Z", endsAt: "2026-07-01T00:00:00.000Z" } }, me);
-    expect(await dropOf()).toMatchObject({ drop: { ...drop, mobileImageKey: "", buttonText: "Shop now", textColor: "light", textPosition: "left" } });
-    expect(Object.keys((await dropOf()) as object)).not.toContain("startsAt");
-    await updateSettings(db, { featuredDrop: { startsAt: "2026-06-02T00:00:00.000Z" } }, me);
-    expect(await dropOf()).toBeUndefined();
-    await updateSettings(db, { featuredDrop: { startsAt: null, endsAt: "2026-06-01T00:00:00.000Z" } }, me);
-    expect(await dropOf()).toBeUndefined(); // ends exactly now
-    await updateSettings(db, { featuredDrop: { endsAt: null }, brandStory: { buttonText: "About us" } }, me);
-    const home = await getHomePage(db, { now: NOW });
-    // Default order: the banner sits between New arrivals and Best selling.
-    expect(ids(home)).toEqual(["newArrivals", "featuredDrop", "bestSelling", "brandStory"]);
-    expect(home.sections.at(-1)).toMatchObject({ title: "Made for the street. Sharp enough for the room.", buttonText: "About us" });
+  it("product sections from a collection or a filter; banners, split banners and bands with their links and dates", async () => {
+    const coll = await createCollection(db, collectionInput.parse({ name: "EID 27", slug: "eid-27", source: "manual" }), me);
+    if (!coll.ok) throw new Error(coll.error);
+    const ids3 = (await db.prepare("SELECT id FROM products WHERE slug IN ('p1', 'p0', 'p2') ORDER BY slug").all<{ id: number }>()).results.map((r) => r.id);
+    await setCollectionProducts(db, coll.id, { productIds: [ids3[1]!, ids3[0]!, ids3[2]!] }, me); // p1, p0, p2
+    const add = async (input: unknown) => {
+      const r = await createHomeSection(db, homeSectionInput.parse(input), me);
+      if (!r.ok) throw new Error(r.error);
+      return r.section.id;
+    };
+    const eid = await add({ type: "product_section", title: "EID 27", config: { source: "collection", collectionId: coll.id, sort: "featured", desktopRows: 2, phoneRows: 3 } });
+    const tees = await add({ type: "product_section", title: "Tees", config: { source: "filter", filterSection: "men", filterCategoryId: cat.tees, sort: "price_asc", desktopRows: 1, phoneRows: 1 } });
+    const banner = await add({
+      type: "banner_full", title: "Eid sale", startsAt: "2026-05-01T00:00:00Z", endsAt: "2026-07-01T00:00:00Z",
+      config: { desktopImageKey: "hero/home/b.webp", line: "Up to 30% off", link: { type: "collection", target: String(coll.id) } },
+    });
+    const panel = (title: string, link: unknown) => ({ desktopImageKey: "hero/home/s.webp", title, link });
+    const split = await add({ type: "banner_split", config: { panels: [panel("Men", { type: "section", target: "men" }), panel("Gone", { type: "category", target: "999" })] } });
+    const band = await add({ type: "text_band", title: "Hello", config: { line: "x", tone: "light" } });
 
-    await updateSettings(db, { homeLayout: { sections: [{ id: "featuredDrop", visible: false }, { id: "brandStory", visible: false }] } }, me);
-    expect(ids(await getHomePage(db, { now: NOW }))).toEqual(["newArrivals", "bestSelling"]);
-    await updateSettings(db, { homeLayout: { sections: [] }, featuredDrop: { desktopImageKey: "", title: "", link: "" } }, me);
+    await updateSettings(db, { homeLayout: { avoidRepeats: false } }, me);
+    let home = await getHomePage(db, { now: NOW });
+    // The collection's own order.
+    expect(slugs(home, "EID 27")).toEqual(["p1", "p0", "p2"]);
+    expect(named(home, "EID 27")).toMatchObject({ viewAllHref: "/collections/eid-27" });
+    expect(named(home, "Tees")).toMatchObject({ viewAllHref: "/men/tees?sort=price_asc" });
+    expect(home.sections.find((x) => x.id === banner)).toMatchObject({ type: "banner_full", title: "Eid sale", line: "Up to 30% off", href: "/collections/eid-27", textColor: "light" });
+    // A link to a category that doesn't exist goes to /shop.
+    expect(home.sections.find((x) => x.id === split)).toMatchObject({ panels: [{ title: "Men", href: "/men" }, { title: "Gone", href: "/shop" }] });
+    expect(home.sections.find((x) => x.id === band)).toMatchObject({ type: "text_band", tone: "light", href: null });
+    expect(home.sections.map((x) => x.id).indexOf(band)).toBe(home.sections.length - 1); // added at the end
+
+    // Outside its dates: hidden. Collection ended: its section hides, links to it go to /shop.
+    home = await getHomePage(db, { now: new Date("2026-07-02T00:00:00Z") });
+    expect(home.sections.some((x) => x.id === banner)).toBe(false);
+    await db.prepare("UPDATE collections SET ends_at = '2026-05-01T00:00:00.000Z' WHERE id = ?").bind(coll.id).run();
+    home = await getHomePage(db, { now: NOW });
+    expect(named(home, "EID 27")).toBeUndefined();
+    expect(home.sections.find((x) => x.id === banner)).toMatchObject({ href: "/shop" });
+
+    expect(slugs(home, "Tees")).toEqual(["p0", "p1", "p2", "p3", "p4"]);
+    for (const id of [eid, tees, banner, split, band]) await deleteHomeSection(db, id, me);
+    await updateSettings(db, { homeLayout: { avoidRepeats: true } }, me);
   });
 
-  it("one round trip: everything in a single db.batch", async () => {
+  it("two round trips: sections and links, then every product list in one batch", async () => {
     let batches = 0;
     let single = 0;
     const counting = new Proxy(db, {
@@ -262,7 +300,7 @@ describe("getHomePage", () => {
       },
     });
     await getHomePage(counting, { now: NOW });
-    expect({ batches, single }).toEqual({ batches: 1, single: 0 });
+    expect({ batches, single }).toEqual({ batches: 2, single: 0 });
   });
 
   it("settings tabs: logs only the changed fields; last change per tab", async () => {
@@ -296,9 +334,10 @@ describe("getHomePage", () => {
 describe("home query plans", () => {
   it("no full scan of products or categories", async () => {
     const q = homeQueries(NOW);
-    for (const { sql, params } of [q.slides, q.categories, q.newest, q.sold, q.hot, q.sale]) {
+    const products = [homeProductQueries("sold", 25), homeProductQueries("hot", 25), homeProductQueries("sale", 25), listingQueries({ sort: "newest", perPage: 25 }).items];
+    for (const { sql, params } of [q.slides, q.categories, q.collections, q.linkCategories, ...products]) {
       const details = (await db.prepare(`EXPLAIN QUERY PLAN ${sql}`).bind(...params).all<{ detail: string }>()).results.map((r) => r.detail);
-      const scans = details.filter((d) => /^SCAN (p|c|hero_slides)\b/.test(d) && !/USING (COVERING )?INDEX/.test(d));
+      const scans = details.filter((d) => /^SCAN (p|c|hero_slides|collections)\b/.test(d) && !/USING (COVERING )?INDEX/.test(d));
       expect(scans, details.join("\n")).toEqual([]);
     }
   });
