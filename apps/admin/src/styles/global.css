@@ -120,6 +120,35 @@
   }
   .input[aria-invalid="true"] { @apply border-danger ring-[3px] ring-danger-soft; }
   textarea.input { @apply h-auto min-h-24 py-2.5 leading-relaxed; }
+  /* Rich text editor (components/RichTextEditor.astro): looks like .input with a toolbar on top. */
+  .rte-box { @apply overflow-hidden rounded-md border border-line-strong bg-surface; }
+  .rte:has(.rte-source:not([hidden])) .rte-box { @apply overflow-visible rounded-none border-0 bg-transparent; }
+  .rte-focus .rte-box { @apply border-ink ring-[3px] ring-[var(--focus)]; }
+  .rte-over .rte-box { @apply border-danger ring-[3px] ring-danger-soft; }
+  .rte-toolbar { @apply flex flex-wrap items-center gap-0.5 border-b border-line bg-surface-2 p-1; }
+  .rte-sep { @apply mx-1 h-5 w-px bg-line; }
+  .rte-btn { @apply inline-flex size-8 items-center justify-center rounded-[8px] text-muted transition-colors; }
+  .rte-btn:hover:not(:disabled) { @apply bg-surface-3 text-ink; }
+  .rte-btn:focus-visible { @apply outline-2 outline-offset-1 outline-accent; }
+  .rte-btn[aria-pressed="true"] { @apply bg-primary text-primary-fg; }
+  .rte-btn:disabled { @apply cursor-not-allowed opacity-40; }
+  .rte-content {
+    @apply max-h-[28rem] overflow-y-auto px-3 py-2.5 text-[0.9375rem] leading-relaxed text-ink outline-none;
+    min-height: var(--rte-min, 8rem);
+  }
+  .rte-content > * + * { @apply mt-2.5; }
+  .rte-content h3 { @apply mt-4 text-[0.9375rem] font-semibold; }
+  .rte-content > h3:first-child { @apply mt-0; }
+  .rte-content strong { @apply font-semibold; }
+  .rte-content ul { @apply list-disc pl-5; }
+  .rte-content ol { @apply list-decimal pl-5; }
+  .rte-content li > p + p { @apply mt-1; }
+  .rte-content a { @apply underline underline-offset-2; }
+  .rte-content:has(> p:only-child:empty)::before, .rte-content:has(> p:only-child > br.ProseMirror-trailingBreak:only-child)::before {
+    content: attr(data-placeholder); @apply pointer-events-none float-left h-0 text-subtle;
+  }
+  .rte-count { @apply mt-1.5 text-right text-xs text-muted tabular-nums; }
+  .rte-over .rte-count { @apply font-medium text-danger; }
   select.input {
     @apply appearance-none pr-9;
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%238f8f8a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");

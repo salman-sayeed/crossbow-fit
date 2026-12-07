@@ -36,7 +36,7 @@ export const SHOP_SECTION: ListingSection = { id: "shop", basePath: "/shop", lab
 export const allPath = (section: ListingSection) => (section.id === "shop" ? section.basePath : `${section.basePath}/${SECTION_ALL_SLUG}`);
 
 /** Query keys of the listing. A landing page that gets them is an old /men?… link: send it to /men/all. */
-const LISTING_KEYS = ["min", "max", "stock", "sort", "page"];
+const LISTING_KEYS = ["min", "max", "stock", "sale", "sort", "page"];
 export const hasListingQuery = (url: URL) => LISTING_KEYS.some((k) => url.searchParams.has(k));
 
 export interface ListingView {
@@ -61,6 +61,7 @@ function buildHref(path: string, q: ListingQuery): string {
   if (q.min !== undefined) p.set("min", String(q.min));
   if (q.max !== undefined) p.set("max", String(q.max));
   if (q.stock !== "all") p.set("stock", q.stock);
+  if (q.sale) p.set("sale", "1");
   if (q.sort !== "newest") p.set("sort", q.sort);
   if (q.page > 1) p.set("page", String(q.page));
   const s = p.toString();
@@ -78,6 +79,7 @@ export async function loadListing(db: D1Database, url: URL, section: ListingSect
     minPrice: query.min,
     maxPrice: query.max,
     stock: query.stock,
+    onSale: query.sale,
     sort: query.sort,
     page: query.page,
     includeCategories: true,
@@ -97,7 +99,7 @@ export async function loadListing(db: D1Database, url: URL, section: ListingSect
   }
 
   // Category links keep sort and availability; price and page start over (other range).
-  const linkTo = (p: string) => buildHref(p, { min: undefined, max: undefined, stock: query.stock, sort: query.sort, page: 1 });
+  const linkTo = (p: string) => buildHref(p, { min: undefined, max: undefined, stock: query.stock, sale: query.sale, sort: query.sort, page: 1 });
   const categoryLinks = [
     { label: section.allLabel, href: linkTo(allPath(section)), current: !category },
     ...categories.map((c) => ({
@@ -116,7 +118,7 @@ export async function loadListing(db: D1Database, url: URL, section: ListingSect
       category,
       categoryLinks,
       path,
-      filtersActive: query.min !== undefined || query.max !== undefined || query.stock !== "all",
+      filtersActive: query.min !== undefined || query.max !== undefined || query.stock !== "all" || query.sale,
       href,
     },
   };

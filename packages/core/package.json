@@ -13,6 +13,7 @@
     "./utils/money": "./src/utils/money.ts",
     "./utils/orderNo": "./src/utils/orderNo.ts",
     "./utils/password": "./src/utils/password.ts",
+    "./utils/richText": "./src/utils/richText.ts",
     "./db/store": "./src/db/store.ts",
     "./db/admin": "./src/db/admin.ts",
     "./couriers": "./src/couriers/index.ts",

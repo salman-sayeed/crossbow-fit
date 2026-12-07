@@ -1,9 +1,9 @@
 ---
-// Home page product section ("New arrivals", "Best selling"): heading, subtitle,
-// ProductCard grid and a "View all" link. Columns 2 / 3 (md) / 4 (lg) / 5 (xl);
-// it gets up to 10 products and CSS shows full rows: 6 on phones, 9 at md,
-// 8 at lg, 10 from xl. Hidden when there are no products. Needs <QuickBuy />
-// and <SizeChartModal /> once on the page.
+// Home page product section ("New arrivals", "Best selling", "On sale"): heading,
+// subtitle, ProductCard grid and a "View all" link. Columns 2 / 3 (md) / 4 (lg) /
+// 5 (xl); it gets 4–10 products and CSS shows whole rows at each width (at most
+// 6 on phones; fewer than one row shows them all). Hidden when there are no
+// products. Needs <QuickBuy /> and <SizeChartModal /> once on the page.
 import type { ListedProduct } from "@crossbow/core/db/store";
 import ProductCard from "../ProductCard.astro";
 
@@ -17,7 +17,11 @@ interface Props {
 const { id, title, subtitle, products, viewAllHref } = Astro.props;
 const sizes = "(min-width: 1536px) 280px, (min-width: 1280px) 18vw, (min-width: 1024px) 23vw, (min-width: 768px) 31vw, 46vw";
 // Which cards each width hides, so every width shows whole rows.
-const hide = (i: number) => (i >= 9 ? "max-xl:hidden" : i === 8 ? "max-md:hidden lg:max-xl:hidden" : i >= 6 ? "max-md:hidden" : undefined);
+const n = products.length;
+const rows = (cols: number, cap = n) => Math.min(n < cols ? n : Math.floor(n / cols) * cols, cap);
+const [phone, md, lg, xl] = [rows(2, 6), rows(3), rows(4), rows(5)];
+const hide = (i: number) =>
+  [i >= phone && "max-md:hidden", i >= md && "md:max-lg:hidden", i >= lg && "lg:max-xl:hidden", i >= xl && "xl:hidden"].filter(Boolean).join(" ") || undefined;
 ---
 {products.length > 0 && (
   <section aria-labelledby={id} class="mt-20 md:mt-28">

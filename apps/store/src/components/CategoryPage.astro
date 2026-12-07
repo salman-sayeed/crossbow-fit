@@ -29,7 +29,7 @@ const crumbs =
     ? [{ label: section.label }]
     : [{ label: section.label, href: section.basePath }, { label: category ? category.name : "All" }];
 const countText = `${total} product${total === 1 ? "" : "s"}`;
-const clearHref = view.href({ min: undefined, max: undefined, stock: "all", page: 1 });
+const clearHref = view.href({ min: undefined, max: undefined, stock: "all", sale: false, page: 1 });
 // Filtered and re-sorted versions are the same products: keep them out of search engines.
 const noindex = filtersActive || q.sort !== "newest";
 const canonical = page > 1 ? `${view.path}?page=${page}` : view.path;
@@ -92,6 +92,10 @@ const description = `Shop ${heading.toLowerCase()} at Crossbow Fit. Cash on deli
                 {STOCK_LABELS[s]}
               </label>
             ))}
+            <label class="flex min-h-10 items-center gap-3 text-sm">
+              <input type="checkbox" name="sale" value="1" checked={q.sale} class="size-4 accent-ink" data-stock />
+              On sale
+            </label>
             <noscript>
               <button type="submit" class="btn btn-secondary mt-2 w-full max-lg:hidden">Apply</button>
             </noscript>

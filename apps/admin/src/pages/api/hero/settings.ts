@@ -5,7 +5,7 @@ import { error, fieldErrors, json, readJson } from "@crossbow/core/http";
 import { heroSettingsInput } from "@crossbow/core/schema";
 import { requirePermission } from "../../../lib/auth.ts";
 
-/** POST /api/hero/settings  { heroInterval, heroSide: { imageKey, link, alt } }  (settings.edit). Logged as settings.homepage. */
+/** POST /api/hero/settings  any of { heroInterval, heroSide, homeLayout, homeProducts, featuredDrop, brandStory }  (settings.edit). Logged as settings.homepage. */
 export const POST: APIRoute = async (ctx) => {
   const admin = requirePermission(ctx, "settings.edit");
   if (admin instanceof Response) return admin;

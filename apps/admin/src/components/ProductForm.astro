@@ -3,6 +3,7 @@
 // user sees just "Variants & stock" (sizes read-only) and saves through /stock.
 // Stock of existing variants is always saved through /api/products/:id/stock (guarded by the value seen).
 import Icon from "./Icon.astro";
+import RichTextEditor from "./RichTextEditor.astro";
 import { AUDIENCES, PRODUCT_STATUSES } from "@crossbow/core/constants";
 import type { AdminProduct, Category, SizeChartSummary } from "@crossbow/core/db/admin";
 import { can } from "@crossbow/core/permissions";
@@ -116,8 +117,8 @@ const H = {
       <section role="tabpanel" id="panel-details" aria-labelledby="tab-details" hidden={active !== "details"} class="card overflow-hidden">
         <header class="card-h"><div class="flex min-w-0 items-center gap-3"><span class="icon-tile tone-neutral"><Icon name={H.details.icon} class="size-[1.125rem]" /></span><div class="min-w-0"><h2 class="section-title">{H.details.title}</h2><p class="mt-0.5 text-sm text-muted">{H.details.hint}</p></div></div></header>
         <div class="card-body grid gap-4 md:grid-cols-2">
-        <div class="md:col-span-2"><label class="label" for="f-desc">Description</label><textarea id="f-desc" name="description" rows="6" maxlength="5000" class="input">{p?.description ?? ""}</textarea></div>
-        <div class="md:col-span-2"><label class="label" for="f-care">Fabric & care</label><textarea id="f-care" name="fabricCare" rows="3" maxlength="2000" class="input">{p?.fabricCare ?? ""}</textarea></div>
+        <div class="md:col-span-2"><RichTextEditor id="f-desc" name="description" label="Description" value={p?.description} max={5000} minHeight={10} /></div>
+        <div class="md:col-span-2"><RichTextEditor id="f-care" name="fabricCare" label="Fabric & care" value={p?.fabricCare} max={2000} minHeight={5} placeholder="100% cotton, 220 GSM. Machine wash cold." /></div>
         <div><label class="label" for="f-color">Colour name</label><input id="f-color" name="colorName" maxlength="30" value={p?.colorName ?? ""} class="input" placeholder="Black" /></div>
         <div><label class="label" for="f-hex">Colour swatch</label>
           <div class="flex gap-2"><input type="color" id="f-hex-pick" value={p?.colorHex ?? "#000000"} class="h-10 w-12 shrink-0 cursor-pointer rounded-md border border-line-strong bg-surface p-1" aria-label="Pick colour" />

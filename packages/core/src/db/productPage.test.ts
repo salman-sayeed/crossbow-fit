@@ -74,7 +74,7 @@ describe("getProductPage", () => {
     const p = await getProductPage(db, "polo-black");
     expect(p).not.toBeNull();
     expect(p!.category).toEqual({ id: cats.tees, name: "TEES", slug: "tees" });
-    expect(p!.fabricCare).toBe("Cotton. Wash cold.");
+    expect(p!.fabricCare).toBe("<p>Cotton. Wash cold.</p>"); // plain text is saved as a paragraph
     expect(p!.colorName).toBe("Black");
     expect(p!.colorHex).toBe("#1A1A1A");
     expect(p!.inStock).toBe(true);

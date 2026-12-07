@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { richText } from "./common.ts";
 
 const cell = z.string().trim().max(30);
 
@@ -29,7 +30,7 @@ export const sizeChartInput = z
   .object({
     name: z.string().trim().min(1).max(80),
     imageKey: optional(300), // R2 key (R2 comes later)
-    note: optional(500),
+    note: richText(500).nullish().transform((v) => v || null),
     rows: sizeChartRows.nullish().transform((v) => v ?? null),
   })
   .refine((c) => c.imageKey || c.note || c.rows, { message: "Add a table, an image or a note", path: ["rows"] });

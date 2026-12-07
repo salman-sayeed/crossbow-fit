@@ -11,13 +11,14 @@
 // toggles it too. Any input inside a row shows its dot until the page reloads.
 
 export function initCollapsible(group: HTMLElement): void {
-  const items = () => [...group.querySelectorAll<HTMLElement>("[data-collapse-item]")];
-  const body = (item: HTMLElement) => item.querySelector<HTMLElement>("[data-collapse-body]")!;
+  // A row without a body (nothing to edit, e.g. Homepage → Sections → Hero) never opens.
+  const items = () => [...group.querySelectorAll<HTMLElement>("[data-collapse-item]")].filter((i) => body(i));
+  const body = (item: HTMLElement) => item.querySelector<HTMLElement>("[data-collapse-body]");
   const allBtn = group.querySelector<HTMLButtonElement>("[data-collapse-all]");
   let expandedAll = false;
 
   const set = (item: HTMLElement, open: boolean) => {
-    body(item).hidden = !open;
+    body(item)!.hidden = !open;
     item.toggleAttribute("data-open", open);
     item.querySelector("[data-collapse-toggle]")?.setAttribute("aria-expanded", String(open));
   };
@@ -35,7 +36,8 @@ export function initCollapsible(group: HTMLElement): void {
     // Controls in the row (move, active, links) do their own thing.
     if (!t.closest("[data-collapse-toggle]") && t.closest("button, input, select, a, label, textarea")) return;
     const item = head.closest<HTMLElement>("[data-collapse-item]")!;
-    const open = body(item).hidden !== false;
+    if (!body(item)) return;
+    const open = body(item)!.hidden !== false;
     if (open && !expandedAll) items().forEach((i) => i !== item && set(i, false));
     set(item, open);
   });
