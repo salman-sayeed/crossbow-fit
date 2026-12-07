@@ -5,6 +5,7 @@
 import { env } from "cloudflare:workers";
 import { getProductPage, getRelatedProducts } from "@crossbow/core/db/store";
 import { discountPercent, formatMoney } from "@crossbow/core/utils/money";
+import { plainText, richTextHtml } from "@crossbow/core/utils/richText";
 import Breadcrumbs from "../../components/Breadcrumbs.astro";
 import Icon from "../../components/layout/Icon.astro";
 import BuyBox from "../../components/product/BuyBox.astro";
@@ -55,6 +56,12 @@ const wa = whatsappHref(settings.contact.whatsapp);
 const waHref = product && wa ? `${wa}?text=${encodeURIComponent(`Hi, I'm asking about ${product.name} (${pageUrl})`)}` : "";
 const siblings = product && product.siblings.length > 1 ? product.siblings : [];
 
+// Description and fabric & care are rich text: sanitized again here (and plain
+// text from before the editor turned into paragraphs). SEO uses the text only.
+const descriptionHtml = product ? richTextHtml(product.description) : "";
+const careHtml = product ? richTextHtml(product.fabricCare) : "";
+const descriptionText = plainText(descriptionHtml);
+
 // ---- SEO ----
 /** First ~155 characters of the description, cut at a word, one line. */
 function metaDescription(text: string, max = 155): string | undefined {
@@ -71,7 +78,7 @@ const jsonLd = product
       "@context": "https://schema.org",
       "@type": "Product",
       name: product.name,
-      ...(product.description ? { description: product.description } : {}),
+      ...(descriptionText ? { description: descriptionText } : {}),
       ...(product.images.length
         ? { image: product.images.map((img) => new URL(productImageUrl(img.key, 1200), Astro.site ?? Astro.url).href) }
         : {}),
@@ -91,16 +98,16 @@ const jsonLd = product
 
 const sections = product
   ? [
-      { title: "Description", text: product.description },
-      { title: "Fabric & care", text: product.fabricCare },
+      { title: "Description", html: descriptionHtml },
+      { title: "Fabric & care", html: careHtml },
       { title: "Delivery & returns", text: settings.deliveryNote, link: { href: "/policies#shipping", label: "Shipping & delivery details" } },
-    ].filter((s) => s.text.trim())
+    ].filter((s) => (s.html ?? s.text ?? "").trim())
   : [];
 ---
 {product ? (
   <Layout
     fullTitle={product.metaTitle ?? `${product.name} | Crossbow Fit`}
-    description={product.metaDescription ?? metaDescription(product.description)}
+    description={product.metaDescription ?? metaDescription(descriptionText)}
     canonical={canonicalPath}
     image={firstImage ? productImageUrl(firstImage.key, 1200) : undefined}
     imageAlt={firstImage ? firstImage.alt || product.name : undefined}
@@ -199,6 +206,9 @@ const sections = product
                   {s.title}
                   <Icon name="chevron" size={18} class="transition-transform group-open:rotate-180" />
                 </summary>
+                {s.html ? (
+                  <div class="rich-text pb-4 text-sm leading-6 text-ink" set:html={s.html} />
+                ) : (
                 <div class="pb-4 text-sm leading-6 whitespace-pre-line text-ink">
                   {s.text}
                   {s.link && (
@@ -207,6 +217,7 @@ const sections = product
                     </>
                   )}
                 </div>
+                )}
               </details>
             ))}
           </div>

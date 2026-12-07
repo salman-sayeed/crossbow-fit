@@ -6,6 +6,7 @@ import ImageUploader from "./ImageUploader.astro";
 import Card from "./ui/Card.astro";
 import EmptyState from "./ui/EmptyState.astro";
 import Icon from "./Icon.astro";
+import RichTextEditor from "./RichTextEditor.astro";
 import { PRODUCT_STATUS_CLASS } from "../lib/products.ts";
 interface Props { chart: SizeChart | null; products: { id: number; name: string; status: ProductStatus }[] }
 const { chart, products } = Astro.props;
@@ -16,7 +17,7 @@ const table = chart?.rows ?? { columns: ["Size", "Chest (in)", "Length (in)"], r
     <Card title="Basics" subtitle="Shown above the table on the product page." icon="tag">
       <div class="grid gap-4">
       <div><label class="label" for="c-name">Name</label><input id="c-name" name="name" required maxlength="80" value={chart?.name ?? ""} placeholder="Men's tees" class="input" /></div>
-      <div><label class="label" for="c-note">Note (optional)</label><textarea id="c-note" name="note" rows="2" maxlength="500" class="input" placeholder="Measured flat, in inches.">{chart?.note ?? ""}</textarea></div>
+      <div><RichTextEditor id="c-note" name="note" label="Note (optional)" value={chart?.note} max={500} minHeight={4} placeholder="Measured flat, in inches." /></div>
       </div>
     </Card>
     <Card title="Table" subtitle="Up to 8 columns and 20 rows. Empty is fine if you use an image or note." icon="ruler" flush>

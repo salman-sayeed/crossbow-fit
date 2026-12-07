@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { CURRENCIES } from "../constants.ts";
 import { normalizeBdPhone } from "../utils/phone.ts";
+import { plainText, richTextHtml } from "../utils/richText.ts";
 
 /** Whole taka, >= 0. */
 export const amount = z.number().int().min(0).max(10_000_000);
@@ -51,3 +52,21 @@ export const siteLink = z
   .min(1)
   .max(300)
   .refine((v) => /^\/(?![\/\\])\S*$/.test(v) || /^https:\/\/[^\s/]+\.\S*$/.test(v), "Use a path like /men/all or a full https:// link");
+
+/** ISO timestamp (admin pages convert their local date-time to UTC), or empty = none. Stored as ISO or null. */
+export const optionalDate = z
+  .union([z.iso.datetime({ offset: true }), z.literal(""), z.null()])
+  .optional()
+  .transform((v) => (v ? new Date(v).toISOString() : null));
+
+/**
+ * Rich text (HTML from the admin editor). Sanitized here on every save
+ * (allowlist in utils/richText.ts; plain text becomes paragraphs). The limit
+ * counts the visible characters, not the tags.
+ */
+export const richText = (maxChars: number) =>
+  z
+    .string()
+    .max(maxChars * 10 + 2_000, "Too long")
+    .transform(richTextHtml)
+    .refine((v) => plainText(v).length <= maxChars, `Up to ${maxChars.toLocaleString("en-US")} characters`);

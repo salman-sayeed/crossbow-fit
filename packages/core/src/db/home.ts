@@ -1,9 +1,11 @@
-// Home page (/): hero slides, side image, "Shop by category", "New arrivals"
-// and "Best selling". getHomePage reads everything in ONE batch (one round trip).
-// Admin writes for slides and the category row are here too (hero_slides,
-// categories.show_on_home / home_sort_order; migration 0012).
+// Home page (/): sections in the order admins save (settings.homeLayout): hero
+// slides + side image, "Shop by category", New arrivals, the featured drop
+// banner, Best selling, On sale and the brand story band. getHomePage reads
+// everything in ONE batch (one round trip). Admin writes for slides and the
+// category row are here too (hero_slides, categories.show_on_home /
+// home_sort_order; migration 0012).
 
-import { AUDIENCES, HOME_SECTION_PRODUCTS, MAX_ACTIVE_HERO_SLIDES } from "../constants.ts";
+import { AUDIENCES, HOME_SECTION_ITEMS, type HomeProductSectionId, MAX_ACTIVE_HERO_SLIDES } from "../constants.ts";
 import type { HeroSlideInput, HomeCategoriesInput } from "../schema/home.ts";
 import type { Settings } from "../schema/settings.ts";
 import { logStatement } from "./activityLogs.ts";
@@ -27,19 +29,26 @@ export interface HomeCategory {
   image: ProductImage | null;
 }
 
+export type FeaturedDrop = Omit<Settings["featuredDrop"], "startsAt" | "endsAt">;
+
+/** One home page section, as the store renders it. */
+export type HomeSection =
+  | { id: "hero" }
+  | { id: "categories"; categories: HomeCategory[] }
+  | { id: HomeProductSectionId; title: string; subtitle: string; products: ListedProduct[] }
+  | { id: "featuredDrop"; drop: FeaturedDrop }
+  | { id: "brandStory"; title: string; line: string; buttonText: string };
+
 export interface HomePage {
   slides: HeroSlide[];
   /** null = no side image set. */
   heroSide: Settings["heroSide"] | null;
   heroInterval: number;
-  /** Which product sections show (settings.homeSections). A hidden one comes back empty. */
-  homeSections: Settings["homeSections"];
-  /** Categories with show_on_home and at least one active product, in home order. */
-  categories: HomeCategory[];
-  /** Newest first, in stock first. */
-  newArrivals: ListedProduct[];
-  /** By sold_count (in stock); filled up with hot products, then the newest. */
-  bestSelling: ListedProduct[];
+  /**
+   * Shown sections in the saved order. Hidden ones and empty ones (no slides,
+   * no products, banner without image or outside its dates) are left out.
+   */
+  sections: HomeSection[];
 }
 
 interface SlideRow {
@@ -51,13 +60,17 @@ interface SlideRow {
 }
 
 const ACTIVE_CATEGORY = "p.category_id IN (SELECT id FROM categories WHERE active = 1)";
+/**
+ * Candidates read per product list: more than one section shows, so later
+ * sections still fill up when "avoid repeating products" skips the ones shown earlier.
+ */
+export const HOME_POOL = 24;
 
 /** The home page statements (exported for the EXPLAIN QUERY PLAN test). */
 export function homeQueries(now: Date) {
   const at = nowIso(now);
-  const N = HOME_SECTION_PRODUCTS;
-  // Twice as many as shown: "Best selling" fills up from these without a second round trip.
-  const newest = listingQueries({ sort: "newest", perPage: N * 2 });
+  const N = HOME_POOL;
+  const newest = listingQueries({ sort: "newest", perPage: N });
   return {
     // Index hero_slides_active (active, sort_order).
     slides: {
@@ -87,60 +100,110 @@ export function homeQueries(now: Date) {
       params: [],
     },
     // Partial index products_hot: reads only hot products. (Left alone, SQLite walks
-    // products_status_created through every in-stock product until it finds 10 hot ones.)
+    // products_status_created through every in-stock product until it finds enough hot ones.)
     hot: {
       sql: `SELECT ${LISTING_COLUMNS} FROM products p INDEXED BY products_hot
             WHERE p.status = 'active' AND p.is_hot = 1 AND p.in_stock = 1 AND ${ACTIVE_CATEGORY}
             ORDER BY p.created_at DESC LIMIT ${N}`,
       params: [],
     },
+    // Partial index products_on_sale (migration 0025): reads only discounted products,
+    // then sorts that handful by the biggest % off.
+    sale: {
+      sql: `SELECT ${LISTING_COLUMNS} FROM products p INDEXED BY products_on_sale
+            WHERE p.status = 'active' AND p.in_stock = 1 AND p.compare_at_price > p.price AND ${ACTIVE_CATEGORY}
+            ORDER BY (p.compare_at_price - p.price) * 1.0 / p.compare_at_price DESC, p.id DESC LIMIT ${N}`,
+      params: [],
+    },
   };
 }
 
-/** Everything the home page shows, in one batch of 6 small statements. */
+/** The featured drop banner if it is set up and inside its dates, else null. */
+export function activeFeaturedDrop(d: Settings["featuredDrop"], now: Date): FeaturedDrop | null {
+  const at = nowIso(now);
+  if (!d.desktopImageKey || !d.link || !d.title) return null;
+  if ((d.startsAt && d.startsAt > at) || (d.endsAt && d.endsAt <= at)) return null;
+  const { startsAt: _s, endsAt: _e, ...drop } = d;
+  return drop;
+}
+
+/** Everything the home page shows, in one batch of 7 small statements. */
 export async function getHomePage(db: Database, opts: { now?: Date } = {}): Promise<HomePage> {
   const now = opts.now ?? new Date();
   const q = homeQueries(now);
-  const [slidesRes, catRes, newestRes, soldRes, hotRes, settingsRes] = await db.batch([
+  const [slidesRes, catRes, newestRes, soldRes, hotRes, saleRes, settingsRes] = await db.batch([
     db.prepare(q.slides.sql).bind(...q.slides.params),
     db.prepare(q.categories.sql).bind(...q.categories.params),
     db.prepare(q.newest.sql).bind(...q.newest.params),
     db.prepare(q.sold.sql),
     db.prepare(q.hot.sql),
+    db.prepare(q.sale.sql),
     db.prepare(SETTINGS_SQL),
   ]);
 
-  const rows = (r: D1Result | undefined) => (r?.results ?? []) as unknown as ListingRow[];
-  const newest = rows(newestRes).map((r) => toListedProduct(r, now));
-  const seen = new Set<number>();
-  const bestSelling: ListedProduct[] = [];
-  for (const p of [...rows(soldRes).map((r) => toListedProduct(r, now)), ...rows(hotRes).map((r) => toListedProduct(r, now)), ...newest]) {
-    if (bestSelling.length === HOME_SECTION_PRODUCTS) break;
-    if (seen.has(p.id)) continue;
-    seen.add(p.id);
-    bestSelling.push(p);
-  }
+  const products = (r: D1Result | undefined) => ((r?.results ?? []) as unknown as ListingRow[]).map((row) => toListedProduct(row, now));
+  const newest = products(newestRes);
+  const candidates: Record<HomeProductSectionId, ListedProduct[]> = {
+    newArrivals: newest,
+    // By sales (in stock), filled up with hot products, then the newest.
+    bestSelling: [...products(soldRes), ...products(hotRes), ...newest],
+    onSale: products(saleRes),
+  };
 
   const settings = settingsFromRow((settingsRes?.results[0] as { data: string } | undefined) ?? null);
   type CatRow = { name: string; slug: string; home_image_key: string | null; card_image_key: string | null; sample_images: string | null };
   const categories = ((catRes?.results ?? []) as unknown as CatRow[])
     .filter((c) => c.sample_images !== null)
     .map((c) => ({ name: c.name, slug: c.slug, image: resolveCategoryImage(c.name, [c.home_image_key, c.card_image_key], c.sample_images) }));
+  const slides = ((slidesRes?.results ?? []) as unknown as SlideRow[]).map((r) => ({
+    id: r.id,
+    desktopImageKey: r.desktop_image_key,
+    mobileImageKey: r.mobile_image_key,
+    link: r.link,
+    alt: r.alt,
+  }));
+
+  // Sections in the saved order. With avoidRepeats a product shown in an
+  // earlier section is skipped in later ones; a section left empty is dropped.
+  const { avoidRepeats } = settings.homeLayout;
+  const shown = new Set<number>();
+  const pick = (list: ListedProduct[], max: number) => {
+    const out: ListedProduct[] = [];
+    const own = new Set<number>();
+    for (const p of list) {
+      if (out.length >= max) break;
+      if (own.has(p.id) || (avoidRepeats && shown.has(p.id))) continue;
+      own.add(p.id);
+      out.push(p);
+    }
+    for (const p of out) shown.add(p.id);
+    return out;
+  };
+
+  const sections: HomeSection[] = [];
+  for (const { id, visible } of settings.homeLayout.sections) {
+    if (!visible) continue;
+    if (id === "hero") {
+      if (slides.length) sections.push({ id });
+    } else if (id === "categories") {
+      if (categories.length) sections.push({ id, categories });
+    } else if (id === "featuredDrop") {
+      const drop = activeFeaturedDrop(settings.featuredDrop, now);
+      if (drop) sections.push({ id, drop });
+    } else if (id === "brandStory") {
+      sections.push({ id, ...settings.brandStory });
+    } else {
+      const cfg = settings.homeProducts[id];
+      const list = pick(candidates[id], Math.min(cfg.maxItems, HOME_SECTION_ITEMS.max));
+      if (list.length) sections.push({ id, title: cfg.title, subtitle: cfg.subtitle, products: list });
+    }
+  }
 
   return {
-    slides: ((slidesRes?.results ?? []) as unknown as SlideRow[]).map((r) => ({
-      id: r.id,
-      desktopImageKey: r.desktop_image_key,
-      mobileImageKey: r.mobile_image_key,
-      link: r.link,
-      alt: r.alt,
-    })),
+    slides,
     heroSide: settings.heroSide.imageKey ? settings.heroSide : null,
     heroInterval: settings.heroInterval,
-    homeSections: settings.homeSections,
-    categories,
-    newArrivals: settings.homeSections.newArrivals ? newest.slice(0, HOME_SECTION_PRODUCTS) : [],
-    bestSelling: settings.homeSections.bestSelling ? bestSelling : [],
+    sections,
   };
 }
 

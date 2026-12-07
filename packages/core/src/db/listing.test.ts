@@ -136,10 +136,23 @@ describe("listProducts", () => {
 
   it("parses the URL query, never failing", () => {
     const q = (s: string) => parseListingQuery(new URLSearchParams(s));
-    expect(q("")).toEqual({ min: undefined, max: undefined, stock: "all", sort: "newest", page: 1 });
-    expect(q("min=500&max=&stock=in&sort=price_asc&page=2")).toEqual({ min: 500, max: undefined, stock: "in", sort: "price_asc", page: 2 });
+    expect(q("")).toEqual({ min: undefined, max: undefined, stock: "all", sort: "newest", page: 1, sale: false });
+    expect(q("sale=1").sale).toBe(true);
+    expect(q("sale=yes").sale).toBe(false);
+    expect(q("min=500&max=&stock=in&sort=price_asc&page=2")).toEqual({ min: 500, max: undefined, stock: "in", sort: "price_asc", page: 2, sale: false });
     expect(q("stock=in&stock=out").stock).toBe("all");
-    expect(q("min=abc&sort=bogus&page=-3&stock=x")).toEqual({ min: undefined, max: undefined, stock: "all", sort: "newest", page: 1 });
+    expect(q("min=abc&sort=bogus&page=-3&stock=x")).toEqual({ min: undefined, max: undefined, stock: "all", sort: "newest", page: 1, sale: false });
+  });
+
+  it("sale filter: only compare-at price above the price", async () => {
+    const all = await list();
+    const [a, b] = all.items;
+    await db.prepare("UPDATE products SET compare_at_price = price + 100 WHERE id = ?").bind(a!.id).run();
+    await db.prepare("UPDATE products SET compare_at_price = price WHERE id = ?").bind(b!.id).run(); // not a discount
+    const r = await list({ onSale: true });
+    expect(r.items.map((p) => p.id)).toEqual([a!.id]);
+    expect(r.total).toBe(1);
+    await db.prepare("UPDATE products SET compare_at_price = NULL WHERE id IN (?, ?)").bind(a!.id, b!.id).run();
   });
 
   it("empty listing", async () => {
@@ -187,6 +200,8 @@ describe("listing query plans", () => {
     { audience: "women", minPrice: 500, maxPrice: 1000, stock: "in", sort: "price_asc" },
     { audience: "men", sort: "popular" },
     { categorySlug: "tees", sort: "name_asc", stock: "out" },
+    { onSale: true, sort: "popular" },
+    { audience: "men", onSale: true, stock: "in" },
   ];
 
   it.each(cases)("no full scan of products: %j", async (input) => {

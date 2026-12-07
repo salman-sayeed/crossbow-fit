@@ -1,11 +1,15 @@
 ---
-// Home page: hero (carousel + side image), "Shop by category", "New arrivals",
-// "Best selling". Everything comes from one getHomePage batch.
+// Home page: sections in the order admins save (Homepage → Sections): hero
+// (carousel + side image), "Shop by category", New arrivals, featured drop
+// banner, Best selling, On sale, brand story band. Hidden or empty sections are
+// left out by getHomePage. Everything comes from one getHomePage batch.
 import { env } from "cloudflare:workers";
 import { getHomePage } from "@crossbow/core/db/store";
 import QuickBuy from "../components/QuickBuy.astro";
 import SizeChartModal from "../components/SizeChartModal.astro";
+import BrandStory from "../components/home/BrandStory.astro";
 import CategoryRow from "../components/home/CategoryRow.astro";
+import FeaturedDrop from "../components/home/FeaturedDrop.astro";
 import Hero from "../components/home/Hero.astro";
 import HomeProducts from "../components/home/HomeProducts.astro";
 import Layout from "../layouts/Layout.astro";
@@ -29,6 +33,7 @@ const organization = {
     : {}),
   sameAs: [socials.facebook, socials.instagram, socials.tiktok].filter(Boolean),
 };
+const VIEW_ALL = { newArrivals: "/shop?sort=newest", bestSelling: "/shop?sort=popular", onSale: "/shop?sale=1" } as const;
 const ld = JSON.stringify(organization).replace(/</g, "\\u003c");
 ---
 <Layout
@@ -36,22 +41,13 @@ const ld = JSON.stringify(organization).replace(/</g, "\\u003c");
   description="Retro-inspired T-shirts, shirts, hoodies and more, made in Bangladesh. Shop men, women and unisex. Cash on delivery all over Bangladesh."
 >
   <h1 class="sr-only">Crossbow Fit: retro-inspired clothing, made in Bangladesh</h1>
-  <Hero slides={home.slides} side={home.heroSide} interval={home.heroInterval} />
-  <CategoryRow categories={home.categories} />
-  {home.homeSections.newArrivals && <HomeProducts
-    id="home-new"
-    title="New arrivals"
-    subtitle="Fresh from the latest drop."
-    products={home.newArrivals}
-    viewAllHref="/shop?sort=newest"
-  />}
-  {home.homeSections.bestSelling && <HomeProducts
-    id="home-best"
-    title="Best selling"
-    subtitle="What everyone's wearing right now."
-    products={home.bestSelling}
-    viewAllHref="/shop?sort=popular"
-  />}
+  {home.sections.map((sec, i) =>
+    sec.id === "hero" ? <Hero slides={home.slides} side={home.heroSide} interval={home.heroInterval} first={i === 0} />
+    : sec.id === "categories" ? <CategoryRow categories={sec.categories} />
+    : sec.id === "featuredDrop" ? <FeaturedDrop drop={sec.drop} />
+    : sec.id === "brandStory" ? <BrandStory title={sec.title} line={sec.line} buttonText={sec.buttonText} />
+    : <HomeProducts id={`home-${sec.id}`} title={sec.title} subtitle={sec.subtitle} products={sec.products} viewAllHref={VIEW_ALL[sec.id]} />
+  )}
   <QuickBuy />
   <SizeChartModal />
   <script type="application/ld+json" set:html={ld} />

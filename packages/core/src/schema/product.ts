@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { AUDIENCES, DEFAULT_CURRENCY, PRODUCT_SORTS, PRODUCT_STATUSES, STOCK_FILTERS } from "../constants.ts";
-import { amount, currency, id, slug } from "./common.ts";
+import { amount, currency, id, richText, slug } from "./common.ts";
 
 export const productImage = z.object({
   key: z.string().trim().min(1).max(300), // R2 object key (R2 comes later)
@@ -24,8 +24,8 @@ export const productInput = z
   .object({
     slug,
     name: z.string().trim().min(1).max(120),
-    description: z.string().trim().max(5_000).default(""),
-    fabricCare: z.string().trim().max(2_000).default(""),
+    description: richText(5_000).default(""),
+    fabricCare: richText(2_000).default(""),
     /** Products with the same groupKey are colour siblings (each colour is its own product). */
     groupKey: slug.max(60).nullable().default(null),
     colorName: z.string().trim().min(1).max(30).nullable().default(null),
@@ -66,7 +66,7 @@ export type ProductInput = z.infer<typeof productInput>;
 export type VariantInput = z.infer<typeof variantInput>;
 
 /**
- * Listing filters from the URL query (?min=&max=&stock=&sort=&page=).
+ * Listing filters from the URL query (?min=&max=&stock=&sale=&sort=&page=).
  * Never fails: a bad or missing value falls back to its default, so a mangled
  * link still shows a page.
  */
@@ -82,6 +82,8 @@ export const listingQuery = z.object({
   stock: z.enum(STOCK_FILTERS).catch("all"),
   sort: z.enum(PRODUCT_SORTS).catch("newest"),
   page: z.coerce.number().int().min(1).max(1_000).catch(1),
+  /** ?sale=1: only discounted products. */
+  sale: z.preprocess((v) => v === "1", z.boolean()).catch(false),
 });
 export type ListingQuery = z.infer<typeof listingQuery>;
 
@@ -98,6 +100,7 @@ export function parseListingQuery(params: URLSearchParams): ListingQuery {
     stock: stock.length === 1 ? stock[0] : "all",
     sort: get("sort"),
     page: get("page"),
+    sale: get("sale"),
   });
 }
 

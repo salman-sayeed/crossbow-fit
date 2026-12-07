@@ -104,7 +104,12 @@ import Icon from "./layout/Icon.astro";
       wrap.appendChild(table);
       body.appendChild(wrap);
     }
-    if (chart.note) body.appendChild(el("p", "mt-4 text-sm text-muted", chart.note));
+    if (chart.note) {
+      // Sanitized on the server (allowlist HTML): see core utils/richText.ts.
+      const note = el("div", "rich-text mt-4 text-sm text-muted");
+      note.innerHTML = chart.note;
+      body.appendChild(note);
+    }
   }
 
   async function open(id: number) {

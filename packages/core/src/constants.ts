@@ -92,8 +92,16 @@ export const MAX_SECTION_CARDS = 24;
 
 /** Home page hero: most active slides (also a trigger in migration 0012). */
 export const MAX_ACTIVE_HERO_SLIDES = 5;
-/** Home page: products in "New arrivals" and "Best selling" (phones show fewer, CSS). */
-export const HOME_SECTION_PRODUCTS = 10;
+/**
+ * Home page sections, in their default order (settings.homeLayout keeps the saved order).
+ * The product sections are the ones with title, subtitle and max items (settings.homeProducts).
+ */
+export const HOME_SECTION_IDS = ["hero", "categories", "newArrivals", "featuredDrop", "bestSelling", "onSale", "brandStory"] as const;
+export type HomeSectionId = (typeof HOME_SECTION_IDS)[number];
+export const HOME_PRODUCT_SECTION_IDS = ["newArrivals", "bestSelling", "onSale"] as const;
+export type HomeProductSectionId = (typeof HOME_PRODUCT_SECTION_IDS)[number];
+/** Products in one home product section (phones show fewer: whole rows, CSS). */
+export const HOME_SECTION_ITEMS = { min: 4, max: 10, default: 10 } as const;
 /** Seconds between hero slides. */
 export const HERO_INTERVAL = { min: 3, max: 10, default: 5 } as const;
 

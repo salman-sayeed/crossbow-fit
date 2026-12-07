@@ -1,11 +1,5 @@
 import { z } from "zod";
-import { id, imageKey, siteLink } from "./common.ts";
-
-/** ISO timestamp (the admin page converts its local date-time to UTC), or empty = none. */
-const optionalDate = z
-  .union([z.iso.datetime({ offset: true }), z.literal(""), z.null()])
-  .optional()
-  .transform((v) => (v ? new Date(v).toISOString() : null));
+import { id, imageKey, optionalDate, siteLink } from "./common.ts";
 
 /** One hero slide (create or update). */
 export const heroSlideInput = z

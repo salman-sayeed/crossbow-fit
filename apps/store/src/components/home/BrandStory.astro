@@ -1,0 +1,18 @@
+---
+// Home page brand band: dark ink panel, faint badge on the right, heading, one
+// line and "Our story" → /about. Text from settings.brandStory (admin → Homepage → Sections).
+interface Props {
+  title: string;
+  line: string;
+  buttonText: string;
+}
+const { title, line, buttonText } = Astro.props;
+---
+<section class="relative mt-20 overflow-hidden rounded-card bg-ink px-6 py-14 text-white md:mt-28 md:px-14 md:py-20" aria-labelledby="home-story">
+  <img src="/brand/badge-light-240.webp" alt="" width="240" height="240" loading="lazy" decoding="async" class="pointer-events-none absolute top-1/2 -right-10 size-72 -translate-y-1/2 object-contain opacity-[0.08] md:right-6 md:size-96" />
+  <div class="relative max-w-[600px]">
+    <h2 id="home-story" class="caps text-2xl font-bold md:text-3xl">{title}</h2>
+    {line && <p class="mt-4 text-base text-footer-text">{line}</p>}
+    <a href="/about" class="btn btn-on-dark mt-8">{buttonText}</a>
+  </div>
+</section>

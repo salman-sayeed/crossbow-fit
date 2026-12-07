@@ -7,6 +7,7 @@ import {
   PanelLeftClose, PanelLeftOpen, Phone, Plug, Plus, Printer, Ruler, ScrollText, Search, Settings, ShoppingBag, Sun,
   Tag, Ticket, Truck, Users, X, CircleX, ArrowUp, ArrowDown, Check, CircleCheck, House as HouseIcon, PhoneOff, Undo2,
   ClipboardCheck, Wallet, UserRound, MapPin, Store, ShieldAlert, Upload, ChevronUp, SlidersHorizontal, Weight, Banknote, Hash, Info, Palette, Layers, Flame, Mail, LockKeyhole,
+  Bold, Italic, Underline, List as ListIcon, ListOrdered, Link as LinkIcon, Heading3, RemoveFormatting, Redo2,
 } from "lucide";
 
 type Node = [string, Record<string, string | number>][];
@@ -22,6 +23,8 @@ const I: Record<string, Node> = {
   wallet: Wallet, "user-round": UserRound, pin: MapPin, store: Store, "shield-alert": ShieldAlert, upload: Upload, "chevron-up": ChevronUp,
   filter: SlidersHorizontal, weight: Weight, cash: Banknote, hash: Hash,
   info: Info, palette: Palette, layers: Layers, flame: Flame, mail: Mail, lock: LockKeyhole,
+  bold: Bold, italic: Italic, underline: Underline, "list-bullet": ListIcon, "list-ordered": ListOrdered, link: LinkIcon,
+  heading: Heading3, "clear-format": RemoveFormatting, redo: Redo2,
 } as Record<string, Node>;
 
 interface Props { name: string; class?: string; stroke?: number }

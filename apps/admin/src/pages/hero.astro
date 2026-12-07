@@ -1,12 +1,13 @@
 ---
 // Homepage, in tabs: Hero slides (+ seconds between slides), Side image, Sections
-// (show/hide product sections, "Shop by category" row). Images go to R2 with ImageUploader. Every save is logged.
+// (order, show/hide and settings of every home section, "avoid repeating
+// products", the "Shop by category" row, featured drop banner, brand story). Images go to R2 with ImageUploader. Every save is logged.
 import PageHeader from "../components/ui/PageHeader.astro";
 import Card from "../components/ui/Card.astro";
 import EmptyState from "../components/ui/EmptyState.astro";
 import Icon from "../components/Icon.astro";
 import { env } from "cloudflare:workers";
-import { HERO_INTERVAL, MAX_ACTIVE_HERO_SLIDES } from "@crossbow/core/constants";
+import { HERO_INTERVAL, HOME_SECTION_ITEMS, type HomeSectionId, MAX_ACTIVE_HERO_SLIDES } from "@crossbow/core/constants";
 import { type AdminHeroSlide, getSettings, listCategories, listHeroSlides } from "@crossbow/core/db/admin";
 import Base from "../layouts/Base.astro";
 import ImageUploader from "../components/ImageUploader.astro";
@@ -21,7 +22,18 @@ const storeUrl = env.STORE_URL ?? "https://crossbowfit.studio";
 const [slides, settings, categories] = await Promise.all([listHeroSlides(env.DB), getSettings(env.DB), listCategories(env.DB, { activeOnly: false })]);
 const homeOrder = [...categories].sort((a, b) => Number(b.showOnHome) - Number(a.showOnHome) || a.homeSortOrder - b.homeSortOrder || a.name.localeCompare(b.name));
 const activeCount = slides.filter((s) => s.active).length;
-const homeCount = categories.filter((c) => c.showOnHome).length;
+const layout = settings.homeLayout;
+const drop = settings.featuredDrop;
+const shownCount = layout.sections.filter((s) => s.visible).length;
+const SECTION_INFO: Record<HomeSectionId, { name: string; text: string; icon: "image" | "grid" | "tag" | "flame" | "chart" | "ticket" | "store" }> = {
+  hero: { name: "Hero", text: "The slides and side image (Hero slides and Side image tabs).", icon: "image" },
+  categories: { name: "Shop by category", text: "The round category row.", icon: "grid" },
+  newArrivals: { name: "New arrivals", text: "The newest products.", icon: "tag" },
+  featuredDrop: { name: "Featured drop banner", text: drop.desktopImageKey ? drop.title || "No title yet" : "No image yet: hidden", icon: "flame" },
+  bestSelling: { name: "Best selling", text: "Best sellers in stock, then hot, then newest.", icon: "chart" },
+  onSale: { name: "On sale", text: "Discounted products in stock, biggest % off first. Hidden when nothing is on sale.", icon: "ticket" },
+  brandStory: { name: "Brand story band", text: "Dark band with the \u201cOur story\u201d button.", icon: "store" },
+};
 const TAB_ICON = { slides: "image", side: "layers", sections: "grid" } as const;
 const blank: Omit<AdminHeroSlide, "id" | "sortOrder" | "createdAt"> = {
   desktopImageKey: "", mobileImageKey: "", link: "", alt: "", active: true, startsAt: null, endsAt: null,
@@ -31,13 +43,13 @@ const rows: (typeof blank & { id?: number })[] = [...slides, blank];
 const thumb = (key: string) => (key.startsWith("dev/") ? `/media/${key}` : `/media/${key.replace(/\.webp$/, "-400.webp")}`);
 ---
 <Base title="Homepage">
-  <PageHeader title="Homepage" subtitle="The big banner slides, the side image and which sections show on the store's home page.">
+  <PageHeader title="Homepage" subtitle="The big banner slides, the side image, and the order and settings of the store's home page sections.">
     <a slot="actions" href={storeUrl} target="_blank" rel="noopener" class="btn"><Icon name="external" /> Preview store</a>
   </PageHeader>
   <div class="tabs" role="tablist">
     {TABS.map(([t, label]) => (
       <button type="button" role="tab" id={`tab-${t}`} aria-controls={`panel-${t}`} aria-selected={t === tab ? "true" : "false"} data-tab={t}
-        class="tab inline-flex items-center gap-2"><Icon name={TAB_ICON[t]} class="size-4 shrink-0" />{label}{t === "slides" && <span class="tab-count">{slides.length}</span>}{t === "sections" && <span class="tab-count">{homeCount}</span>}</button>
+        class="tab inline-flex items-center gap-2"><Icon name={TAB_ICON[t]} class="size-4 shrink-0" />{label}{t === "slides" && <span class="tab-count">{slides.length}</span>}{t === "sections" && <span class="tab-count">{shownCount}</span>}</button>
     ))}
   </div>
 
@@ -128,44 +140,111 @@ const thumb = (key: string) => (key.startsWith("dev/") ? `/media/${key}` : `/med
   </div>
 
   <div role="tabpanel" id="panel-sections" aria-labelledby="tab-sections" hidden={tab !== "sections"}>
-    <div class="grid max-w-5xl gap-6 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
-    <Card title="Shop by category" subtitle="The round category row. Lower order shows first; a category with no active products stays hidden." icon="grid" tone="violet" flush class="lg:order-first">
-      <form data-home-form>
-        {homeOrder.length === 0 ? <EmptyState title="No categories yet." text="Make categories first, then pick the ones for the home page." compact><a href="/categories" class="btn">Go to Categories</a></EmptyState> : (
-        <table class="tbl tbl-stack">
-          <thead><tr><th>Category</th><th class="w-28">On home</th><th class="w-32">Home order</th></tr></thead>
-          <tbody>
-            {homeOrder.map((c) => (
-              <tr data-home-row data-category-id={c.id}>
-                <td data-stack="full"><span class="font-medium">{c.name}</span> {!c.active && <span class="pill pill-outline ml-1">inactive</span>}</td>
-                <td data-label="On home"><input type="checkbox" name="showOnHome" class="toggle" checked={c.showOnHome} aria-label={`Show ${c.name} on the home page`} /></td>
-                <td data-label="Home order"><input type="number" name="homeSortOrder" value={c.homeSortOrder} min="0" max="10000" step="1" class="input w-24 tabular-nums" aria-label={`Home order of ${c.name}`} /></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        )}
-        <div class="flex flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-3 md:px-6">
-          <p class="text-[0.8125rem] text-muted">Names and landing cards are on <a href="/categories" class="link">Categories</a>.</p>
-          <button type="submit" class="btn btn-primary" disabled={homeOrder.length === 0}>Save category row</button>
-        </div>
-      </form>
+    <div class="max-w-5xl" data-sections-panel>
+    <Card title="Avoid repeating products" subtitle="A product shown in an earlier section is skipped in later ones. A section left with nothing hides itself." icon="layers" tone="amber" class="mb-6">
+      <label class="flex items-center justify-between gap-3"><span class="text-sm font-medium">Show each product once on the home page</span>
+        <input type="checkbox" class="toggle" data-avoid-repeats checked={layout.avoidRepeats} /></label>
     </Card>
-    <Card title="Product sections" subtitle="Rows of products under the banner." icon="layers" tone="amber" flush>
-      <form data-sections-form>
-        <ul class="divide-y divide-line">
-          <li><label class="flex items-center justify-between gap-3 px-5 py-3.5 md:px-6"><span><span class="block text-sm font-medium">New arrivals</span><span class="block text-[0.8125rem] text-muted">Up to 10 of the newest products.</span></span><input type="checkbox" name="newArrivals" class="toggle" checked={settings.homeSections.newArrivals} /></label></li>
-          <li><label class="flex items-center justify-between gap-3 px-5 py-3.5 md:px-6"><span><span class="block text-sm font-medium">Best selling</span><span class="block text-[0.8125rem] text-muted">Up to 10 best sellers in stock.</span></span><input type="checkbox" name="bestSelling" class="toggle" checked={settings.homeSections.bestSelling} /></label></li>
-        </ul>
-        <div class="border-t border-line px-5 py-3 md:px-6"><button type="submit" class="btn btn-primary">Save sections</button></div>
-      </form>
-    </Card>
+
+    <div data-collapse-group>
+    <div class="mb-3 flex items-center justify-between gap-3"><h2 class="section-title">Sections, top to bottom</h2><button type="button" class="btn btn-ghost btn-sm" data-collapse-all>Expand all</button></div>
+    <ol class="space-y-2" data-section-list>
+      {layout.sections.map(({ id, visible }, i) => {
+        const info = SECTION_INFO[id];
+        const product = id === "newArrivals" || id === "bestSelling" || id === "onSale" ? settings.homeProducts[id] : null;
+        const editable = id !== "hero";
+        return (
+        <li data-section data-id={id} data-collapse-item>
+          <div class="flex cursor-pointer items-center gap-3 px-4 py-2.5" data-collapse-head>
+            <span class="flex flex-col">
+              <button type="button" class="btn btn-ghost btn-sm btn-icon h-6" data-section-move="-1" aria-label={`Move ${info.name} up`} disabled={i === 0}><Icon name="chevron-up" /></button>
+              <button type="button" class="btn btn-ghost btn-sm btn-icon h-6" data-section-move="1" aria-label={`Move ${info.name} down`} disabled={i === layout.sections.length - 1}><Icon name="chevron-down" /></button>
+            </span>
+            <span class="icon-tile tone-neutral max-sm:hidden" aria-hidden="true"><Icon name={info.icon} class="size-[1.125rem]" /></span>
+            <span class="min-w-0 flex-1">
+              <span class="block truncate text-sm font-medium">{product ? `${info.name}: “${product.title}”` : info.name}</span>
+              <span class="block truncate text-xs text-muted">{info.text}</span>
+            </span>
+            <span data-dirty-dot hidden class="size-2 shrink-0 rounded-full bg-accent" title="Unsaved changes"><span class="sr-only">Unsaved changes</span></span>
+            <label class="flex items-center gap-2 text-xs font-medium text-muted"><span class="max-sm:sr-only">Show</span><input type="checkbox" class="toggle" name="visible" checked={visible} aria-label={`Show ${info.name}`} /></label>
+            {editable ? <button type="button" class="btn btn-sm" data-collapse-toggle aria-expanded="false" aria-controls={`sec-body-${id}`}>Edit <Icon name="chevron-down" class="chev size-4" /></button>
+              : <a href="?tab=slides" class="btn btn-sm">Slides</a>}
+          </div>
+          {editable && (
+          <div id={`sec-body-${id}`} data-collapse-body hidden class="border-t border-line">
+            {product && (
+              <div class="grid gap-3 p-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_8rem]" data-product-fields>
+                <div><label class="label" for={`${id}-title`}>Title</label><input id={`${id}-title`} name="title" value={product.title} required maxlength="60" class="input" /></div>
+                <div><label class="label" for={`${id}-subtitle`}>Subtitle</label><input id={`${id}-subtitle`} name="subtitle" value={product.subtitle} maxlength="120" class="input" /></div>
+                <div><label class="label" for={`${id}-max`}>Max items ({HOME_SECTION_ITEMS.min}–{HOME_SECTION_ITEMS.max})</label><input id={`${id}-max`} type="number" name="maxItems" value={product.maxItems} min={HOME_SECTION_ITEMS.min} max={HOME_SECTION_ITEMS.max} step="1" required class="input w-24 tabular-nums" /></div>
+              </div>
+            )}
+            {id === "featuredDrop" && (
+              <div class="grid gap-3 p-4 sm:grid-cols-2" data-drop-fields>
+                <ImageUploader id="drop-desk" scope="hero" owner={null} aspect="free" altText={false} label="Desktop image (wide, about 3:1; none = banner hidden)" value={drop.desktopImageKey ? [{ key: drop.desktopImageKey }] : []} />
+                <ImageUploader id="drop-mob" scope="hero" owner={null} aspect="free" altText={false} label="Phone image (optional, about 5:4)" value={drop.mobileImageKey ? [{ key: drop.mobileImageKey }] : []} />
+                <div><label class="label" for="drop-eyebrow">Eyebrow</label><input id="drop-eyebrow" name="eyebrow" value={drop.eyebrow} maxlength="40" placeholder="NEW DROP" class="input" /></div>
+                <div><label class="label" for="drop-title">Title</label><input id="drop-title" name="title" value={drop.title} maxlength="80" class="input" /></div>
+                <div class="sm:col-span-2"><label class="label" for="drop-subtitle">Subtitle</label><input id="drop-subtitle" name="subtitle" value={drop.subtitle} maxlength="160" class="input" /></div>
+                <div><label class="label" for="drop-button">Button text</label><input id="drop-button" name="buttonText" value={drop.buttonText} maxlength="30" class="input" /></div>
+                <div><label class="label" for="drop-link">Link</label><input id="drop-link" name="link" value={drop.link} maxlength="300" placeholder="/shop/hoodies" class="input" /></div>
+                <div><label class="label" for="drop-start">Starts (optional)</label><input id="drop-start" type="datetime-local" name="startsAt" data-iso={drop.startsAt ?? ""} class="input" /></div>
+                <div><label class="label" for="drop-end">Ends (optional)</label><input id="drop-end" type="datetime-local" name="endsAt" data-iso={drop.endsAt ?? ""} class="input" /></div>
+                <div><label class="label" for="drop-color">Text colour</label><select id="drop-color" name="textColor" class="input">
+                  <option value="light" selected={drop.textColor === "light"}>Light (on dark photos)</option>
+                  <option value="dark" selected={drop.textColor === "dark"}>Dark (on light photos)</option></select></div>
+                <div><label class="label" for="drop-pos">Text position</label><select id="drop-pos" name="textPosition" class="input">
+                  <option value="left" selected={drop.textPosition === "left"}>Left</option>
+                  <option value="center" selected={drop.textPosition === "center"}>Centre</option></select></div>
+                <p class="help sm:col-span-2">Shows only with a desktop image, title and link, inside its dates. The whole banner links to the link.</p>
+              </div>
+            )}
+            {id === "brandStory" && (
+              <div class="grid gap-3 p-4 sm:grid-cols-2" data-story-fields>
+                <div class="sm:col-span-2"><label class="label" for="story-title">Heading</label><input id="story-title" name="title" value={settings.brandStory.title} required maxlength="100" class="input" /></div>
+                <div><label class="label" for="story-line">Line</label><input id="story-line" name="line" value={settings.brandStory.line} maxlength="200" class="input" /></div>
+                <div><label class="label" for="story-button">Button text (links to /about)</label><input id="story-button" name="buttonText" value={settings.brandStory.buttonText} required maxlength="30" class="input" /></div>
+              </div>
+            )}
+            {id === "categories" && (
+              <form data-home-form>
+                {homeOrder.length === 0 ? <EmptyState title="No categories yet." text="Make categories first, then pick the ones for the home page." compact><a href="/categories" class="btn">Go to Categories</a></EmptyState> : (
+                <table class="tbl tbl-stack">
+                  <thead><tr><th>Category</th><th class="w-28">On home</th><th class="w-32">Home order</th></tr></thead>
+                  <tbody>
+                    {homeOrder.map((c) => (
+                      <tr data-home-row data-category-id={c.id}>
+                        <td data-stack="full"><span class="font-medium">{c.name}</span> {!c.active && <span class="pill pill-outline ml-1">inactive</span>}</td>
+                        <td data-label="On home"><input type="checkbox" name="showOnHome" class="toggle" checked={c.showOnHome} aria-label={`Show ${c.name} on the home page`} /></td>
+                        <td data-label="Home order"><input type="number" name="homeSortOrder" value={c.homeSortOrder} min="0" max="10000" step="1" class="input w-24 tabular-nums" aria-label={`Home order of ${c.name}`} /></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                )}
+                <div class="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3">
+                  <p class="text-[0.8125rem] text-muted">Lower order shows first; a category with no active products stays hidden. Saved on its own.</p>
+                  <button type="submit" class="btn btn-primary" disabled={homeOrder.length === 0}>Save category row</button>
+                </div>
+              </form>
+            )}
+          </div>
+          )}
+        </li>
+        );
+      })}
+    </ol>
+    </div>
+    <div class="savebar">
+      <span class="savebar-dirty" data-sections-dirty hidden>Unsaved changes</span>
+      <span class="savebar-actions"><button type="button" class="btn btn-ghost" data-discard>Discard</button><button type="button" class="btn btn-primary" data-sections-save>Save sections</button></span>
+    </div>
     </div>
   </div>
 </Base>
 
 <script>
-  import { confirmDialog, reloadWith, toast } from "../lib/ui-client.ts";
+  import { bindDiscardButtons, confirmDialog, guardUnsaved, reloadWith, toast } from "../lib/ui-client.ts";
   import { initCollapsible } from "../lib/collapsible.ts";
   import { uploaderValue } from "../lib/image-uploader.ts";
   type Reply = { ok: boolean; message?: string; fields?: Record<string, string> };
@@ -262,10 +341,74 @@ const thumb = (key: string) => (key.startsWith("dev/") ? `/media/${key}` : `/med
     e.preventDefault();
     void saveSettings({ heroSide: { imageKey: uploaderValue("side-img")[0]?.key ?? "", link: field(side, "link").value, alt: field(side, "alt").value } }, "Side image saved.");
   });
-  const sections = document.querySelector<HTMLFormElement>("[data-sections-form]")!;
-  sections.addEventListener("submit", (e) => {
-    e.preventDefault();
-    void saveSettings({ homeSections: { newArrivals: field(sections, "newArrivals").checked, bestSelling: field(sections, "bestSelling").checked } }, "Sections saved.");
+  // Sections tab: order, show/hide and settings are saved together (sticky save bar).
+  const secPanel = document.querySelector<HTMLElement>("[data-sections-panel]")!;
+  const secList = secPanel.querySelector<HTMLOListElement>("[data-section-list]")!;
+  const secDirty = secPanel.querySelector<HTMLElement>("[data-sections-dirty]")!;
+  const markDirty = () => (secDirty.hidden = false);
+  // The category row has its own form and save.
+  const outsideHomeForm = (e: Event) => !(e.target as Element).closest("[data-home-form]");
+  secPanel.addEventListener("input", (e) => outsideHomeForm(e) && markDirty());
+  secPanel.addEventListener("change", (e) => outsideHomeForm(e) && markDirty());
+  guardUnsaved(() => !secDirty.hidden);
+  bindDiscardButtons();
+  const secRows = () => [...secList.querySelectorAll<HTMLElement>("[data-section]")];
+  const paintMoves = () =>
+    secRows().forEach((r, i, all) => {
+      r.querySelector<HTMLButtonElement>("[data-section-move='-1']")!.disabled = i === 0;
+      r.querySelector<HTMLButtonElement>("[data-section-move='1']")!.disabled = i === all.length - 1;
+    });
+  secList.addEventListener("click", (e) => {
+    const btn = (e.target as Element).closest<HTMLButtonElement>("button[data-section-move]");
+    if (!btn) return;
+    const row = btn.closest<HTMLElement>("[data-section]")!;
+    const rows = secRows();
+    const at = rows.indexOf(row);
+    if (btn.dataset.sectionMove === "-1") secList.insertBefore(row, rows[at - 1] ?? row);
+    else secList.insertBefore(row, rows[at + 2] ?? null);
+    paintMoves();
+    btn.disabled ? row.querySelector<HTMLButtonElement>("button[data-section-move]:not(:disabled)")?.focus() : btn.focus();
+    row.querySelector<HTMLElement>("[data-dirty-dot]")!.hidden = false;
+    markDirty();
+  });
+  const val = (root: HTMLElement, name: string) => root.querySelector<HTMLInputElement>(`[name=${name}]`)!.value;
+  const isoOf = (root: HTMLElement, name: string) => (val(root, name) ? new Date(val(root, name)).toISOString() : null);
+  secPanel.querySelector<HTMLButtonElement>("[data-sections-save]")!.addEventListener("click", async (e) => {
+    const btn = e.currentTarget as HTMLButtonElement;
+    const productOf = (id: string) => {
+      const f = secList.querySelector<HTMLElement>(`[data-id=${id}] [data-product-fields]`)!;
+      return { title: val(f, "title"), subtitle: val(f, "subtitle"), maxItems: Number(val(f, "maxItems")) };
+    };
+    const d = secList.querySelector<HTMLElement>("[data-drop-fields]")!;
+    const story = secList.querySelector<HTMLElement>("[data-story-fields]")!;
+    const body = {
+      homeLayout: {
+        avoidRepeats: secPanel.querySelector<HTMLInputElement>("[data-avoid-repeats]")!.checked,
+        sections: secRows().map((r) => ({ id: r.dataset.id!, visible: r.querySelector<HTMLInputElement>("[name=visible]")!.checked })),
+      },
+      homeProducts: { newArrivals: productOf("newArrivals"), bestSelling: productOf("bestSelling"), onSale: productOf("onSale") },
+      featuredDrop: {
+        desktopImageKey: uploaderValue("drop-desk")[0]?.key ?? "",
+        mobileImageKey: uploaderValue("drop-mob")[0]?.key ?? "",
+        eyebrow: val(d, "eyebrow"),
+        title: val(d, "title"),
+        subtitle: val(d, "subtitle"),
+        buttonText: val(d, "buttonText"),
+        link: val(d, "link"),
+        startsAt: isoOf(d, "startsAt"),
+        endsAt: isoOf(d, "endsAt"),
+        textColor: val(d, "textColor"),
+        textPosition: val(d, "textPosition"),
+      },
+      brandStory: { title: val(story, "title"), line: val(story, "line"), buttonText: val(story, "buttonText") },
+    };
+    btn.setAttribute("aria-busy", "true");
+    const r = await send("/api/hero/settings", "POST", body);
+    btn.removeAttribute("aria-busy");
+    if (r.ok) {
+      secDirty.hidden = true;
+      reloadWith("Sections saved.");
+    } else toast(explain(r), "error");
   });
 
   const home = document.querySelector<HTMLFormElement>("[data-home-form]")!;

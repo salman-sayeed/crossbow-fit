@@ -1,0 +1,67 @@
+---
+// Rich text field (product description, fabric & care, size chart note).
+// A <textarea name={name}> holds the HTML, so forms read it like any field and
+// the save bar's "Unsaved changes" sees its input events. TipTap is loaded
+// with a dynamic import (lib/rich-text-editor.ts) only on pages that use this,
+// then replaces the textarea. The server sanitizes whatever is sent.
+import { plainText, richTextHtml } from "@crossbow/core/utils/richText";
+import Icon from "./Icon.astro";
+
+interface Props {
+  id: string;
+  name: string;
+  label: string;
+  value?: string | null;
+  /** Visible characters allowed (the server checks the same limit). */
+  max: number;
+  /** Editor height before it grows, in rem. */
+  minHeight?: number;
+  placeholder?: string;
+}
+const { id, name, label, value, max, minHeight = 8, placeholder = "" } = Astro.props;
+const html = richTextHtml(value);
+
+const tools = [
+  { cmd: "bold", icon: "bold", label: "Bold", keys: "Ctrl+B" },
+  { cmd: "italic", icon: "italic", label: "Italic", keys: "Ctrl+I" },
+  { cmd: "underline", icon: "underline", label: "Underline", keys: "Ctrl+U" },
+  { sep: true },
+  { cmd: "heading", icon: "heading", label: "Heading" },
+  { cmd: "bulletList", icon: "list-bullet", label: "Bullet list" },
+  { cmd: "orderedList", icon: "list-ordered", label: "Numbered list" },
+  { cmd: "link", icon: "link", label: "Link", keys: "Ctrl+K" },
+  { cmd: "clear", icon: "clear-format", label: "Clear formatting" },
+  { sep: true },
+  { cmd: "undo", icon: "undo", label: "Undo", keys: "Ctrl+Z" },
+  { cmd: "redo", icon: "redo", label: "Redo", keys: "Ctrl+Shift+Z" },
+] as const;
+---
+<div class="rte" data-rte data-max={max} data-placeholder={placeholder} style={`--rte-min: ${minHeight}rem`}>
+  <label class="label" id={`${id}-label`} for={id}>{label}</label>
+  <div class="rte-box">
+    <div class="rte-toolbar" role="toolbar" aria-label={`${label} formatting`} aria-controls={id} hidden data-rte-toolbar>
+      {tools.map((t) =>
+        "sep" in t ? (
+          <span class="rte-sep" aria-hidden="true" />
+        ) : (
+          <button type="button" class="rte-btn" data-cmd={t.cmd} aria-label={t.label} title={"keys" in t ? `${t.label} (${t.keys})` : t.label} tabindex="-1">
+            <Icon name={t.icon} class="size-4" stroke={2} />
+          </button>
+        ),
+      )}
+    </div>
+    <textarea id={id} name={name} class="input rte-source" rows="6" data-rte-source>{html}</textarea>
+    <div class="rte-mount" data-rte-mount hidden></div>
+  </div>
+  <p class="rte-count"><span data-rte-count>{plainText(html).length.toLocaleString("en-US")}</span> / {max.toLocaleString("en-US")}</p>
+</div>
+
+<script>
+  // Load TipTap only when an editor is on the page.
+  const boxes = document.querySelectorAll<HTMLElement>("[data-rte]");
+  if (boxes.length) {
+    import("../lib/rich-text-editor.ts")
+      .then((m) => boxes.forEach((b) => m.mountRichText(b)))
+      .catch(() => {}); // the plain textarea keeps working
+  }
+</script>

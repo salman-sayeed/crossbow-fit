@@ -28,7 +28,7 @@ export {
 export { getSizeChart, type SizeChart } from "./sizeCharts.ts";
 export { listCategories, isDeletedCategorySlug, type Category } from "./categories.ts";
 export { getSectionCards, type SectionCard } from "./sections.ts";
-export { getHomePage, type HomePage, type HeroSlide, type HomeCategory } from "./home.ts";
+export { getHomePage, type FeaturedDrop, type HomePage, type HomeSection, type HeroSlide, type HomeCategory } from "./home.ts";
 export {
   createOrder,
   findOrderByIdempotencyKey,

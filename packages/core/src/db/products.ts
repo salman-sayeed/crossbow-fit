@@ -190,6 +190,8 @@ export interface ListProductsInput {
   minPrice?: number;
   maxPrice?: number;
   stock?: StockFilter; // default "all"
+  /** Only products with a compare-at price above the price (/shop?sale=1). */
+  onSale?: boolean;
   sort?: ProductSort; // default "newest"
   page?: number; // 1-based
   perPage?: number; // default LISTING_PAGE_SIZE, max 60
@@ -337,6 +339,8 @@ export function listingQueries(input: ListProductsInput = {}): ListingQueries {
     filterParams.push(hi);
   }
   if (stock !== "all") filters.push(`p.in_stock = ${stock === "in" ? 1 : 0}`);
+  // Same term as the partial index products_on_sale (migration 0025).
+  if (input.onSale) filters.push("p.compare_at_price > p.price");
 
   const audienceList = input.audience ? audiencesFor(input.audience) : [];
   const where = [...base, ...filters].join(" AND ");

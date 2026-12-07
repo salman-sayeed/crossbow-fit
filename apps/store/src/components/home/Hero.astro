@@ -12,15 +12,17 @@ interface Props {
   side: HomePage["heroSide"];
   /** Seconds between slides. */
   interval: number;
+  /** First thing on the page (admins can move it down): tucks under the header and loads eagerly. */
+  first?: boolean;
 }
-const { slides, side, interval } = Astro.props;
+const { slides, side, interval, first = true } = Astro.props;
 const many = slides.length > 1;
 // 1×1 transparent GIF: the side image's <img> on phones, where it's hidden (no download).
 const BLANK = "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==";
 const height = "md:h-[clamp(320px,38vw,560px)]";
 ---
 {slides.length > 0 && (
-  <div class:list={["-mt-4 md:mt-0 md:grid md:gap-4", side ? "md:grid-cols-[minmax(0,7fr)_minmax(0,3fr)]" : "md:grid-cols-1"]}>
+  <div class:list={[first ? "-mt-4 md:mt-0" : "mt-16 md:mt-24", "md:grid md:gap-4", side ? "md:grid-cols-[minmax(0,7fr)_minmax(0,3fr)]" : "md:grid-cols-1"]}>
     <section
       class:list={["hero group relative aspect-[4/5] overflow-hidden rounded-card bg-line md:aspect-auto", height]}
       aria-roledescription="carousel"
@@ -44,8 +46,8 @@ const height = "md:h-[clamp(320px,38vw,560px)]";
                   width="800"
                   height="1000"
                   alt={s.alt}
-                  loading={i === 0 ? "eager" : "lazy"}
-                  fetchpriority={i === 0 ? "high" : undefined}
+                  loading={i === 0 && first ? "eager" : "lazy"}
+                  fetchpriority={i === 0 && first ? "high" : undefined}
                   decoding={i === 0 ? "sync" : "async"}
                   class="h-full w-full object-cover"
                   draggable="false"
