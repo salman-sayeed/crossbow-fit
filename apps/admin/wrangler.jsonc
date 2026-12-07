@@ -29,7 +29,7 @@
       },
     },
   ],
-  // Daily cleanup (src/worker.ts): 21:00 UTC = 03:00 Dhaka.
+  // Daily cleanup (src/worker.ts): 21:00 UTC = 03:00 Dhaka. Daily summary push: 15:00 UTC = 21:00 Dhaka.
   // Public store address for the "View store" link and invoices.
   // ADMIN_ORIGIN: the only origin allowed to send writes in production (CSRF check in middleware.ts).
   "vars": {
@@ -39,7 +39,7 @@
   // Custom domain (Cloudflare creates the DNS record and certificate on deploy).
   "routes": [{ "pattern": "sysadmin.crossbowfit.studio", "custom_domain": true }],
   "triggers": {
-    "crons": ["0 21 * * *", "*/5 * * * *"],
+    "crons": ["0 21 * * *", "0 15 * * *", "*/5 * * * *"],
   },
   "assets": {
     "binding": "ASSETS",

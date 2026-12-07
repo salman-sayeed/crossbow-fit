@@ -54,6 +54,9 @@
   // Turnstile (bot check on checkout) is OFF until its keys are set.
   // To turn it on: create the widget, `wrangler secret put TURNSTILE_SITE_KEY` and
   // `TURNSTILE_SECRET_KEY`, then delete this "vars" block and deploy.
+  // Push notifications: the store calls the admin Worker's Notifier entrypoint (RPC, never public).
+  // Deploy the admin Worker first: a binding to a Worker/entrypoint that doesn't exist fails the deploy.
+  "services": [{ "binding": "ADMIN_NOTIFY", "service": "crossbow-fit-admin", "entrypoint": "Notifier" }],
   "vars": {
     "TURNSTILE_DISABLED": "true",
   },

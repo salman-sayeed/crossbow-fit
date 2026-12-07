@@ -19,6 +19,8 @@
     "./db/store": "./src/db/store.ts",
     "./db/admin": "./src/db/admin.ts",
     "./couriers": "./src/couriers/index.ts",
+    "./push": "./src/push/index.ts",
+    "./notifications": "./src/notifications.ts",
     "./http": "./src/http.ts"
   },
   "scripts": {

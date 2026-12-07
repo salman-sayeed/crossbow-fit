@@ -9,6 +9,7 @@ import {
   ClipboardCheck, Wallet, UserRound, MapPin, Store, ShieldAlert, Upload, ChevronUp, SlidersHorizontal, Weight, Banknote, Hash, Info, Palette, Layers, Flame, Mail, LockKeyhole,
   Bold, Italic, Underline, List as ListIcon, ListOrdered, Link as LinkIcon, Heading3, RemoveFormatting, Redo2,
   Monitor, Smartphone, GripVertical, Pencil, Trash2, Eye, EyeOff, TriangleAlert,
+  Bell, Share, SquarePlus, Compass, MonitorDown,
 } from "lucide";
 
 type Node = [string, Record<string, string | number>][];
@@ -27,6 +28,7 @@ const I: Record<string, Node> = {
   bold: Bold, italic: Italic, underline: Underline, "list-bullet": ListIcon, "list-ordered": ListOrdered, link: LinkIcon,
   heading: Heading3, "clear-format": RemoveFormatting, redo: Redo2,
   monitor: Monitor, phone2: Smartphone, grip: GripVertical, pencil: Pencil, trash: Trash2, eye: Eye, "eye-off": EyeOff, warn: TriangleAlert,
+  bell: Bell, share: Share, "square-plus": SquarePlus, compass: Compass, install: MonitorDown,
 } as Record<string, Node>;
 
 interface Props { name: string; class?: string; stroke?: number }

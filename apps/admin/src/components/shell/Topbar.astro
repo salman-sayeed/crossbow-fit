@@ -61,8 +61,10 @@ const ROLE: Record<string, string> = { sysadmin: "Sysadmin", admin: "Admin", mod
             <p class="text-xs text-muted">{ROLE[admin.role] ?? admin.role}</p>
           </div>
           <a role="menuitem" href="/account" class="flex h-9 items-center gap-2.5 rounded-[8px] px-2.5 text-sm hover:bg-surface-2"><Icon name="user" /> My account</a>
+          <button type="button" role="menuitem" data-install-app hidden class="flex h-9 w-full items-center gap-2.5 rounded-[8px] px-2.5 text-sm hover:bg-surface-2"><Icon name="install" /> Install app</button>
           <div class="my-1 border-t border-line"></div>
-          <form method="post" action="/logout">
+          <form method="post" action="/logout" id="logout-form">
+            <input type="hidden" name="push_endpoint" value="" />
             <button role="menuitem" type="submit" class="flex h-9 w-full items-center gap-2.5 rounded-[8px] px-2.5 text-sm hover:bg-surface-2"><Icon name="logout" /> Log out</button>
           </form>
         </div>
@@ -104,8 +106,15 @@ const ROLE: Record<string, string> = { sysadmin: "Sysadmin", admin: "Admin", mod
   const pop = document.getElementById("user-pop");
   const setMenu = (open: boolean) => { if (pop && userBtn) { pop.hidden = !open; userBtn.setAttribute("aria-expanded", String(open)); } };
   userBtn?.addEventListener("click", () => setMenu(pop!.hasAttribute("hidden")));
+  pop?.querySelector("[data-install-app]")?.addEventListener("click", () => setMenu(false));
   document.addEventListener("click", (e) => { if (pop && !pop.hidden && !document.getElementById("user-menu")!.contains(e.target as Node)) setMenu(false); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") setMenu(false); });
+
+  // Logout also forgets this device's push subscription on the server.
+  navigator.serviceWorker?.getRegistration().then((reg) => reg?.pushManager.getSubscription()).then((sub) => {
+    const input = document.querySelector<HTMLInputElement>('#logout-form input[name="push_endpoint"]');
+    if (sub && input) input.value = sub.endpoint;
+  }).catch(() => {});
 
   // Phones: the search button shows the box.
   const form = document.getElementById("top-search");

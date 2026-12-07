@@ -46,6 +46,7 @@ export const NAV: NavGroup[] = [
       { href: "/integrations", label: "Integrations", icon: "plug", anyOf: ["integrations.manage"] },
       { href: "/team", label: "Team", icon: "users", anyOf: ["mods.manage", "admins.manage"] },
       { href: "/settings", label: "Settings", icon: "cog", anyOf: ["settings.edit"] },
+      { href: "/notifications", label: "Notifications", icon: "bell", anyOf: [] },
       { href: "/account", label: "My account", icon: "user", anyOf: [] },
     ],
   },

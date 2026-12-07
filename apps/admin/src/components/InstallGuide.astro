@@ -1,0 +1,37 @@
+---
+// iPhone "Add to Home Screen" guide (#ios-install) + the one-time install hint on phones (#install-hint).
+// Opened by lib/pwa-client.ts; both stay hidden unless the app can be installed.
+import Icon from "./Icon.astro";
+const steps = [
+  { icon: "compass", text: "Open this page in <strong>Safari</strong>." },
+  { icon: "share", text: "Tap the <strong>Share</strong> button (square with an arrow)." },
+  { icon: "square-plus", text: "Choose <strong>Add to Home Screen</strong>, then <strong>Add</strong>." },
+];
+---
+<dialog id="ios-install" class="modal" aria-labelledby="ios-install-title">
+  <form method="dialog" class="p-6">
+    <div class="mb-4 flex items-center gap-3">
+      <img src="/icon-192.png" alt="" width="44" height="44" class="size-11 rounded-[10px]" />
+      <div>
+        <h2 id="ios-install-title" class="section-title">Install CF Admin</h2>
+        <p class="text-sm text-muted">Add it to your Home Screen to open it like an app.</p>
+      </div>
+    </div>
+    <ol class="mb-6 flex flex-col gap-3">
+      {steps.map((s, i) => (
+        <li class="flex items-start gap-3">
+          <span class="icon-tile tone-neutral shrink-0"><Icon name={s.icon} class="size-[1.125rem]" /></span>
+          <p class="pt-1.5 text-[0.9375rem]"><span class="text-muted">{i + 1}.</span> <Fragment set:html={s.text} /></p>
+        </li>
+      ))}
+    </ol>
+    <div class="flex justify-end"><button value="close" class="btn btn-primary">Got it</button></div>
+  </form>
+</dialog>
+
+<div id="install-hint" hidden role="status" class="fixed inset-x-3 bottom-3 z-40 flex items-center gap-3 rounded-lg border border-line bg-surface p-3 shadow-raise md:hidden">
+  <img src="/icon-192.png" alt="" width="36" height="36" class="size-9 shrink-0 rounded-[8px]" />
+  <p class="min-w-0 flex-1 text-sm"><strong>Install CF Admin</strong><br /><span class="text-muted">Open it from your Home Screen.</span></p>
+  <button type="button" data-install-app class="btn btn-primary btn-sm">Install</button>
+  <button type="button" data-install-hint-close class="btn btn-ghost btn-icon" aria-label="Dismiss"><Icon name="x" /></button>
+</div>

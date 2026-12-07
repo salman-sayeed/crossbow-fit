@@ -10,8 +10,8 @@ const blockAdminDb = {
   enforce: /** @type {const} */ ("pre"),
   /** @param {string} id @param {string | undefined} importer */
   resolveId(id, importer) {
-    if (id === "@crossbow/core/db/admin" || id === "@crossbow/core/couriers" || /packages\/core\/src\/(db\/admin(\.ts)?|couriers\/)/.test(id)) {
-      throw new Error(`apps/store must not import admin db or courier code ("${id}" from ${importer})`);
+    if (id === "@crossbow/core/db/admin" || id === "@crossbow/core/couriers" || id === "@crossbow/core/push" || /packages\/core\/src\/(db\/admin(\.ts)?|couriers\/|push\/)/.test(id)) {
+      throw new Error(`apps/store must not import admin db, courier or push code ("${id}" from ${importer})`);
     }
     return null;
   },

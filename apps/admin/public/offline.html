@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="robots" content="noindex, nofollow" />
+<meta name="theme-color" content="#141414" />
+<title>You're offline · CF Admin</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+<style>
+  :root { color-scheme: light dark; --bg: #F7F7F5; --card: #FFFFFF; --ink: #1A1A1A; --muted: #6B6B6B; --line: #E8E8E8; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #0F0F0F; --card: #1A1A1A; --ink: #EDEDED; --muted: #9A9A9A; --line: #2A2A2A; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100dvh; display: grid; place-items: center; padding: 24px; background: var(--bg); color: var(--ink);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { width: min(100%, 24rem); background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 32px 24px; text-align: center; }
+  img { width: 56px; height: 56px; border-radius: 12px; }
+  h1 { margin: 16px 0 6px; font-size: 20px; }
+  p { margin: 0 0 24px; color: var(--muted); }
+  button { height: 44px; padding: 0 20px; border: 0; border-radius: 10px; background: #1A1A1A; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+  @media (prefers-color-scheme: dark) { button { background: #EDEDED; color: #1A1A1A; } }
+  button:focus-visible { outline: 2px solid #D0002F; outline-offset: 2px; }
+</style>
+</head>
+<body>
+<main>
+  <img src="/icon-192.png" alt="" />
+  <h1>You're offline</h1>
+  <p>CF Admin needs a connection to show orders and data. Check your internet and try again.</p>
+  <button type="button" onclick="location.reload()">Try again</button>
+</main>
+<script>addEventListener("online", function () { location.reload(); });</script>
+</body>
+</html>

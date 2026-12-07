@@ -32,11 +32,11 @@ describe("contactMessageInput", () => {
 
 describe("contact messages", () => {
   it("caps messages per phone per day", async () => {
-    for (let i = 0; i < CONTACT_MESSAGES_PER_PHONE_PER_DAY; i++) expect(await createContactMessage(db, msg())).toEqual({ ok: true });
+    for (let i = 0; i < CONTACT_MESSAGES_PER_PHONE_PER_DAY; i++) expect(await createContactMessage(db, msg())).toMatchObject({ ok: true });
     expect(await createContactMessage(db, msg())).toEqual({ ok: false, error: "too_many" });
-    expect(await createContactMessage(db, msg("01812345678"))).toEqual({ ok: true });
+    expect(await createContactMessage(db, msg("01812345678"))).toMatchObject({ ok: true, id: expect.any(Number) });
     // A day later the phone can write again.
-    expect(await createContactMessage(db, msg(), new Date(Date.now() + 25 * 3_600_000))).toEqual({ ok: true });
+    expect(await createContactMessage(db, msg(), new Date(Date.now() + 25 * 3_600_000))).toMatchObject({ ok: true });
   });
 
   it("lists newest first with keyset pages, counts new, marks done and reopens with logs", async () => {

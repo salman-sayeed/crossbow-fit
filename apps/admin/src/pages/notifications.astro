@@ -1,0 +1,87 @@
+---
+// Notifications (every admin): install the app, turn on push for this device, your devices, which types you get.
+// Types you lack the permission for aren't shown (and are never sent: core checks again at send time).
+import { env } from "cloudflare:workers";
+import { getNotificationPrefs, listPushDevices } from "@crossbow/core/db/admin";
+import { PUSH_TYPES, PUSH_TYPE_INFO, canReceive } from "@crossbow/core/notifications";
+import Base from "../layouts/Base.astro";
+import PageHeader from "../components/ui/PageHeader.astro";
+import Card from "../components/ui/Card.astro";
+import Icon from "../components/Icon.astro";
+import { fmtDate } from "../lib/orders-ui.ts";
+import { pushConfig } from "../lib/push.ts";
+
+const me = Astro.locals.admin!;
+const [devices, prefs] = await Promise.all([listPushDevices(env.DB, me.id), getNotificationPrefs(env.DB, me.id)]);
+const types = PUSH_TYPES.filter((t) => canReceive(me, t));
+const publicKey = pushConfig()?.keys.publicKey ?? "";
+---
+<Base title="Notifications">
+  <PageHeader title="Notifications" subtitle="Get alerts for new orders and messages on your phone or computer." />
+  <div class="grid max-w-3xl gap-6" id="push-root" data-key={publicKey} data-endpoints={JSON.stringify(devices.map((d) => d.endpoint))}>
+    <Card title="This device" subtitle="Turn on notifications here. Do it on each phone or computer you use." icon="bell">
+      {!publicKey ? (
+        <p class="text-sm text-muted">Push isn't set up on the server yet (VAPID keys missing).</p>
+      ) : (
+        <div class="flex flex-col gap-4">
+          <p data-push-state class="flex items-center gap-2 text-sm text-muted">Checking this device…</p>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" data-push-enable hidden class="btn btn-primary"><Icon name="bell" /> Enable on this device</button>
+            <button type="button" data-install-trigger hidden class="btn btn-primary"><Icon name="install" /> Add to Home Screen first</button>
+            <button type="button" data-push-test hidden class="btn">Send test notification</button>
+            <button type="button" data-push-disable hidden class="btn btn-ghost">Turn off on this device</button>
+          </div>
+        </div>
+      )}
+    </Card>
+
+    <Card title="What to notify me about" subtitle="Your own choice; it applies to all your devices." icon="filter" flush>
+      {types.length === 0 ? (
+        <p class="p-5 text-sm text-muted">Your role has no notifications.</p>
+      ) : (
+        <ul class="divide-y divide-line" data-prefs={JSON.stringify(prefs)}>
+          {types.map((t) => (
+            <li class="flex items-center gap-4 px-5 py-3.5">
+              <label for={`pref-${t}`} class="min-w-0 flex-1">
+                <span class="block text-[0.9375rem] font-medium">{PUSH_TYPE_INFO[t].label}</span>
+                <span class="block text-sm text-muted">{PUSH_TYPE_INFO[t].help}</span>
+              </label>
+              <input type="checkbox" class="toggle" id={`pref-${t}`} data-pref={t} checked={prefs[t]} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+
+    <Card title="My devices" subtitle="Devices that get your notifications." icon="phone2" flush>
+      {devices.length === 0 ? (
+        <p class="p-5 text-sm text-muted">No devices yet.</p>
+      ) : (
+        <ul class="divide-y divide-line">
+          {devices.map((d) => (
+            <li class="flex items-center gap-3 px-5 py-3.5" data-device={d.id} data-endpoint={d.endpoint}>
+              <div class="min-w-0 flex-1">
+                <p class="truncate text-[0.9375rem] font-medium">{d.label ?? "Unnamed device"} <span data-this-device hidden class="pill pill-green ml-1">This device</span></p>
+                <p class="text-sm text-muted">Added {fmtDate(d.createdAt)}{d.lastSuccessAt ? ` · last sent ${fmtDate(d.lastSuccessAt)}` : ""}{d.failCount ? ` · ${d.failCount} failed` : ""}</p>
+              </div>
+              <button type="button" class="btn btn-ghost btn-sm" data-remove={d.id}>Remove</button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+
+    <Card title="Install the app" subtitle="Open CF Admin from your Home Screen or dock like a normal app." icon="install">
+      <div data-install-app hidden>
+        <p class="mb-4 text-sm text-muted">On iPhone, notifications only work after the app is added to the Home Screen.</p>
+        <button type="button" class="btn"><Icon name="install" /> Install app</button>
+      </div>
+      <p data-installed hidden class="flex items-center gap-2 text-sm"><Icon name="circle-check" class="size-4 text-ok" /> Installed — you're using the app.</p>
+      <p data-install-none class="text-sm text-muted">This browser can't install the app from here. Use the browser's menu (“Install app” or “Add to Home Screen”), or open it in Chrome, Edge or Safari on iPhone.</p>
+    </Card>
+  </div>
+</Base>
+<script>
+  import { initPushPage } from "../lib/push-client.ts";
+  initPushPage();
+</script>

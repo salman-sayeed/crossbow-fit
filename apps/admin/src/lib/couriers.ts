@@ -2,6 +2,8 @@
 import { env } from "cloudflare:workers";
 import { CARRYBEE_HOSTS, type CourierContext, PATHAO_HOSTS } from "@crossbow/core/couriers";
 import type { CourierProviderId } from "@crossbow/core/constants";
+import { notifyCourierProblem } from "@crossbow/core/push";
+import { pushInBackground } from "./push.ts";
 
 const val = (v: string | undefined) => (typeof v === "string" && v.trim() ? v.trim() : null);
 
@@ -34,6 +36,8 @@ export function courierContext(e: Partial<Cloudflare.Env> = env): CourierContext
         }
       : {}),
     logShape: import.meta.env.DEV,
+    // Courier problems (failed booking, delivery failed, returned…) → push, after the response.
+    onProblem: (p) => pushInBackground((cfg) => notifyCourierProblem(env.DB, cfg, p)),
   };
 }
 

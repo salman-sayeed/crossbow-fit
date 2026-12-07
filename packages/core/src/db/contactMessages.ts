@@ -18,18 +18,18 @@ export async function createContactMessage(
   db: Database,
   input: NewContactMessage,
   now: Date = new Date(),
-): Promise<{ ok: true } | { ok: false; error: "too_many" }> {
+): Promise<{ ok: true; id: number } | { ok: false; error: "too_many" }> {
   const since = nowIso(new Date(now.getTime() - 24 * 60 * 60 * 1000));
   const recent = await db
     .prepare("SELECT COUNT(*) AS n FROM contact_messages WHERE phone = ? AND created_at > ?")
     .bind(input.phone, since)
     .first<{ n: number }>();
   if ((recent?.n ?? 0) >= CONTACT_MESSAGES_PER_PHONE_PER_DAY) return { ok: false, error: "too_many" };
-  await db
+  const r = await db
     .prepare("INSERT INTO contact_messages (name, phone, topic, message, status, created_at) VALUES (?, ?, ?, ?, 'new', ?)")
     .bind(input.name, input.phone, input.topic, input.message, nowIso(now))
     .run();
-  return { ok: true };
+  return { ok: true, id: Number(r.meta.last_row_id) };
 }
 
 export interface ContactMessage {

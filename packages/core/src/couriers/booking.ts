@@ -144,6 +144,7 @@ export async function bookOrder(db: Database, ctx: CourierContext, actor: Actor,
 
   if (!r.ok) {
     await releaseBooking(db, actor, o, input.provider, r.reason, input.location);
+    ctx.onProblem?.({ orderNo: o.orderNo, problem: `Booking failed: ${r.reason}`, provider: p.provider.label });
     return { ok: false, reason: r.reason, retryable: r.kind !== "rejected" && r.kind !== "unauthorized" };
   }
   try {
@@ -154,6 +155,7 @@ export async function bookOrder(db: Database, ctx: CourierContext, actor: Actor,
   } catch (err) {
     // The parcel IS booked at the courier: say so, so nobody books it twice. The lock expires by itself.
     console.error("saving a courier booking failed", err);
+    ctx.onProblem?.({ orderNo: o.orderNo, problem: `Booked as ${r.data.consignmentId} but not saved: enter it manually`, provider: p.provider.label });
     return { ok: false, reason: `Booked at ${p.provider.label} as ${r.data.consignmentId}, but saving it failed: enter it manually (courier + tracking ID)`, retryable: false };
   }
   return { ok: true, consignmentId: r.data.consignmentId, deliveryFee: r.data.deliveryFee, codFee: r.data.codFee };
@@ -263,7 +265,13 @@ function summaryOf(e: CourierEvent): string | null {
 }
 
 /** Store the event once and act on it. Courier problems become flags; a mismatch becomes a flag too (never an error). */
-export async function applyCourierEvent(db: Database, provider: CourierProviderId, e: CourierEvent, now = new Date()): Promise<"applied" | "duplicate" | "unknown_order"> {
+export async function applyCourierEvent(
+  db: Database,
+  provider: CourierProviderId,
+  e: CourierEvent,
+  now = new Date(),
+  onProblem?: CourierContext["onProblem"],
+): Promise<"applied" | "duplicate" | "unknown_order"> {
   const t = await findOrderForEvent(db, provider, e.consignmentId, e.orderNo);
   const fresh = await recordCourierEvent(db, { orderId: t?.id ?? null, provider, consignmentId: e.consignmentId, event: e.event, at: e.at, summary: summaryOf(e) }, now);
   if (!fresh) return "duplicate";
@@ -281,6 +289,9 @@ export async function applyCourierEvent(db: Database, provider: CourierProviderI
     if (!r.ok) flags.push("Courier paid, but COD couldn't be marked collected");
   }
   if (main) await touchCourierStatus(db, t.id, e.consignmentId, e.event, e.at, flags);
+  // Push: delivery failed / on hold / pickup problems, returned, or anything flagged.
+  const problem = main ? [action?.to === "returned" ? "Parcel returned" : "", ...flags].filter(Boolean).join(" · ") : "";
+  if (problem) onProblem?.({ orderNo: t.orderNo, problem, provider: provider[0]!.toUpperCase() + provider.slice(1) });
   return "applied";
 }
 
@@ -295,7 +306,7 @@ export async function handleCourierWebhook(db: Database, ctx: CourierContext, pr
   if (parsed.kind === "handshake") return { status: 202, echo: true, body: { ok: true } };
   if (parsed.kind === "invalid") return { status: 202, echo: true, body: { ok: true, ignored: parsed.reason } }; // 4xx would make it retry forever
   try {
-    for (const e of parsed.events) await applyCourierEvent(db, providerId, e, ctx.now?.() ?? new Date());
+    for (const e of parsed.events) await applyCourierEvent(db, providerId, e, ctx.now?.() ?? new Date(), ctx.onProblem);
   } catch (err) {
     console.error("courier webhook failed", err);
     return { status: 500, echo: true, body: { ok: false } }; // let the courier retry; events are idempotent
@@ -318,7 +329,7 @@ export async function syncCourierOrders(db: Database, ctx: CourierContext, limit
     polled++;
     await markCourierSynced(db, item.orderNo, now);
     // Same status as last time: nothing new (some couriers give no timestamp, so the event table can't tell).
-    if (r.ok && r.data && r.data.event !== item.lastStatus && (await applyCourierEvent(db, item.provider, r.data, now)) === "applied") updated++;
+    if (r.ok && r.data && r.data.event !== item.lastStatus && (await applyCourierEvent(db, item.provider, r.data, now, ctx.onProblem)) === "applied") updated++;
   }
   return { polled, updated };
 }
