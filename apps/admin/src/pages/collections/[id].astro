@@ -1,0 +1,26 @@
+---
+import { env } from "cloudflare:workers";
+import { getCollection, listCategories } from "@crossbow/core/db/admin";
+import Base from "../../layouts/Base.astro";
+import EmptyState from "../../components/ui/EmptyState.astro";
+import PageHeader from "../../components/ui/PageHeader.astro";
+import CollectionForm from "../../components/CollectionForm.astro";
+import { requirePagePermission } from "../../lib/auth.ts";
+import { COLLECTION_STATUS_CLASS } from "../../lib/collections-ui.ts";
+import { intParam } from "../../lib/route.ts";
+const admin = await requirePagePermission(Astro, "collections.manage");
+if (admin instanceof Response) return admin;
+const id = intParam(Astro.params.id);
+const [collection, categories] = id ? await Promise.all([getCollection(env.DB, id), listCategories(env.DB, { activeOnly: false })]) : [null, []];
+if (!collection) Astro.response.status = 404;
+---
+<Base title={collection?.name ?? "Collection not found"}>
+  {!collection ? <div class="card"><EmptyState title="Collection not found"><a href="/collections" class="btn">Back to collections</a></EmptyState></div> : (
+    <>
+      <PageHeader title={collection.name} back={{ href: "/collections", label: "Collections" }}>
+        <span slot="meta" class:list={["pill capitalize", COLLECTION_STATUS_CLASS[collection.status]]}>{collection.status}</span>
+      </PageHeader>
+      <CollectionForm collection={collection} categories={categories} storeUrl={env.STORE_URL ?? "https://crossbowfit.studio"} />
+    </>
+  )}
+</Base>

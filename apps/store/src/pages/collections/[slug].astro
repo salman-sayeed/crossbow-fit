@@ -1,0 +1,24 @@
+---
+// /collections/eid-27: one collection (admin → Collections), on the listing page.
+// Only while active and inside its dates; otherwise "not found" (noindex, like every 404).
+import { env } from "cloudflare:workers";
+import { getCollectionBySlug } from "@crossbow/core/db/store";
+import { collectionStatus } from "@crossbow/core/navigation";
+import CategoryPage from "../../components/CategoryPage.astro";
+import Layout from "../../layouts/Layout.astro";
+import { loadCollectionListing } from "../../lib/listing.ts";
+
+const slug = (Astro.params.slug ?? "").toLowerCase();
+const collection = /^[a-z0-9-]{1,80}$/.test(slug) ? await getCollectionBySlug(env.DB, slug) : null;
+const result = collection && collectionStatus(collection) === "live" ? await loadCollectionListing(env.DB, Astro.url, collection) : null;
+if (result?.kind === "redirect") return Astro.redirect(result.to, 302);
+if (result?.kind !== "ok") Astro.response.status = 404;
+---
+{result?.kind === "ok" ? (
+  <CategoryPage view={result.view} />
+) : (
+  <Layout title="Not found" noindex>
+    <h1 class="text-xl font-bold">Page not found</h1>
+    <p><a href="/">Back to the shop</a></p>
+  </Layout>
+)}

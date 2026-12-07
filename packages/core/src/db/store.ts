@@ -20,6 +20,7 @@ export {
   type ListProductsInput,
   type ProductListing,
   type ListingCategory,
+  type ListingSort,
   type ProductPage,
   type ColorSibling,
   type ProductImage,
@@ -47,4 +48,6 @@ export { validateCart, type ValidatedCartLine } from "./cart.ts";
 export { validateCoupon, validateCouponForCart, type CouponCheck, type CouponRejection } from "./coupons.ts";
 export { getSitemapEntries, type SitemapEntries } from "./sitemap.ts";
 export { getSettings, getPublicSettings, type PublicSettings } from "./settings.ts";
+export { getCollectionBySlug, collectionListingInput, type Collection } from "./collections.ts";
+export { getStoreNav, type NavLink } from "./navigation.ts";
 export { createContactMessage, type NewContactMessage } from "./contactMessages.ts";

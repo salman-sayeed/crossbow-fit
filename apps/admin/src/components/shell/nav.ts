@@ -27,6 +27,8 @@ export const NAV: NavGroup[] = [
     label: "Storefront",
     items: [
       { href: "/hero", label: "Homepage", icon: "image", anyOf: ["settings.edit"] },
+      { href: "/collections", label: "Collections", icon: "layers", anyOf: ["collections.manage"] },
+      { href: "/navigation", label: "Navigation", icon: "menu", anyOf: ["navigation.manage"] },
       { href: "/coupons", label: "Coupons", icon: "ticket", anyOf: ["coupons.manage"] },
     ],
   },

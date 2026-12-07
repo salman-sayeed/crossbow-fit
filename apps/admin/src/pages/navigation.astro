@@ -1,0 +1,361 @@
+---
+// Header menu manager: preview strip, sortable list (drag or arrows, saved at once),
+// visible toggle (saved at once), add/edit dialog with a picker per link type.
+import { env } from "cloudflare:workers";
+import { isNavItemLive, listCategories, listCollectionOptions, listNavItems } from "@crossbow/core/db/admin";
+import { SECTIONS } from "@crossbow/core/constants";
+import { NAV_HIGHLIGHTS, NAV_LABEL_MAX, NAV_PAGES, NAV_PAGE_KEYS, SECTION_LABELS } from "@crossbow/core/navigation";
+import Base from "../layouts/Base.astro";
+import EmptyState from "../components/ui/EmptyState.astro";
+import PageHeader from "../components/ui/PageHeader.astro";
+import Icon from "../components/Icon.astro";
+import { requirePagePermission } from "../lib/auth.ts";
+import { HIGHLIGHT_LABEL, dateRange } from "../lib/collections-ui.ts";
+import { fmtDay } from "../lib/orders-ui.ts";
+const admin = await requirePagePermission(Astro, "navigation.manage");
+if (admin instanceof Response) return admin;
+const now = new Date();
+const [items, categories, collections] = await Promise.all([
+  listNavItems(env.DB, now),
+  listCategories(env.DB, { activeOnly: false }),
+  listCollectionOptions(env.DB, now),
+]);
+const TYPE_LABEL = { section: "Section", category: "Category", collection: "Collection", page: "Page", custom: "Custom link" } as const;
+const rows = items.map((n) => ({ ...n, live: isNavItemLive(n, now) }));
+---
+<Base title="Navigation">
+  <PageHeader title="Navigation" subtitle="The menu in the store header (desktop) and the menu drawer (phones). Changes show on the next page load.">
+    <button slot="actions" type="button" class="btn btn-primary" data-add><Icon name="plus" /> Add item</button>
+  </PageHeader>
+
+  <section class="card mb-6 overflow-hidden" aria-labelledby="preview-h">
+    <header class="card-h"><div class="min-w-0"><h2 id="preview-h" class="section-title">Desktop preview</h2><p class="mt-0.5 text-sm text-muted">What shows right now from 1024 px wide. The footer's "Shop by" links don't change.</p></div></header>
+    <div class="store-preview overflow-x-auto border-t border-line px-5 py-4 md:px-6">
+      <div class="flex min-w-max items-center gap-6">
+        <ul class="flex items-center gap-6" id="nav-preview" aria-label="Menu preview"></ul>
+        <span class="store-preview-logo ml-auto pl-8 font-bold tracking-[0.14em] uppercase" aria-hidden="true">Crossbow Fit</span>
+      </div>
+    </div>
+    <p id="nav-fit-warning" class="alert-danger m-4 md:mx-6" hidden></p>
+  </section>
+
+  <section class="card overflow-hidden" aria-labelledby="items-h">
+    <header class="card-h"><div class="min-w-0"><h2 id="items-h" class="section-title">Menu items</h2><p class="mt-0.5 text-sm text-muted">Drag to reorder, or use the arrows. Order and the Visible switch save at once.</p></div></header>
+    {rows.length === 0 ? (
+      <EmptyState title="The menu is empty." text="The header shows no links until you add one."><button type="button" class="btn btn-primary" data-add><Icon name="plus" /> Add item</button></EmptyState>
+    ) : (
+      <ol id="nav-list" class="divide-y divide-line border-t border-line">
+        {rows.map((n) => (
+          <li class="nav-row flex flex-wrap items-center gap-x-4 gap-y-2 bg-surface px-4 py-3 md:px-6" draggable="true" data-id={n.id} data-item={JSON.stringify(n)}>
+            <span class="cursor-grab text-subtle max-sm:hidden" aria-hidden="true"><Icon name="grip" /></span>
+            <span class="flex flex-col gap-0.5">
+              <button type="button" class="btn btn-icon btn-sm h-6" data-move="up" aria-label={`Move ${n.label} up`}><Icon name="chevron-up" /></button>
+              <button type="button" class="btn btn-icon btn-sm h-6" data-move="down" aria-label={`Move ${n.label} down`}><Icon name="chevron-down" /></button>
+            </span>
+            <div class="min-w-0 flex-1 basis-48">
+              <p class="flex flex-wrap items-center gap-2">
+                <span class:list={["font-semibold uppercase tracking-wide", n.highlight === "red" && "text-accent"]}>{n.label}</span>
+                {n.highlight === "badge_new" && <span class="nav-badge">NEW</span>}
+                {n.highlight === "badge_sale" && <span class="nav-badge">SALE</span>}
+                {!n.live && <span class="pill pill-gray">Not showing</span>}
+              </p>
+              <p class="truncate text-[0.8125rem] text-muted"><span>{TYPE_LABEL[n.linkType]}</span> · <span class="font-mono">{n.href ?? n.target}</span></p>
+              {n.targetProblem && <p class="flex items-center gap-1 text-[0.8125rem] text-amber"><Icon name="warn" class="size-3.5" /> {n.targetProblem}</p>}
+            </div>
+            <dl class="grid grid-cols-[auto_auto] gap-x-2 text-[0.8125rem] text-muted sm:grid-cols-[auto_auto_auto_auto] sm:gap-x-3">
+              <dt class="sr-only">Highlight</dt><dd class="whitespace-nowrap">{HIGHLIGHT_LABEL[n.highlight]}</dd>
+              <dt class="sr-only">Devices</dt>
+              <dd class="flex items-center gap-1.5 whitespace-nowrap">
+                <span class:list={[!n.showDesktop && "opacity-25"]} title={n.showDesktop ? "Desktop" : "Not on desktop"}><Icon name="monitor" /><span class="sr-only">{n.showDesktop ? "Desktop" : "Not on desktop"}</span></span>
+                <span class:list={[!n.showMobile && "opacity-25"]} title={n.showMobile ? "Mobile" : "Not on mobile"}><Icon name="phone2" /><span class="sr-only">{n.showMobile ? "Mobile" : "Not on mobile"}</span></span>
+              </dd>
+              <dt class="sr-only">Dates</dt><dd class="col-span-2 whitespace-nowrap tabular-nums sm:col-span-2">{dateRange(n.startsAt, n.endsAt, fmtDay)}</dd>
+            </dl>
+            <label class="flex items-center gap-2 text-sm">
+              <input type="checkbox" class="toggle" checked={n.visible} data-visible aria-label={`Show ${n.label}`} />
+              <span class="max-sm:sr-only">Visible</span>
+            </label>
+            <span class="flex items-center gap-1">
+              <button type="button" class="btn btn-sm" data-edit aria-label={`Edit ${n.label}`}><Icon name="pencil" /> <span class="max-sm:sr-only">Edit</span></button>
+              <button type="button" class="btn btn-ghost btn-sm btn-icon" data-delete aria-label={`Delete ${n.label}`}><Icon name="trash" /></button>
+            </span>
+          </li>
+        ))}
+      </ol>
+    )}
+  </section>
+
+  <dialog id="nav-dialog" class="modal w-[min(94vw,34rem)]" aria-labelledby="nav-dialog-h">
+    <form id="nav-form" class="grid max-h-[85dvh] gap-4 overflow-y-auto p-6" novalidate>
+      <h2 id="nav-dialog-h" class="section-title">Menu item</h2>
+      <div>
+        <label class="label" for="nav-label">Label</label>
+        <input id="nav-label" name="label" class="input" required maxlength={NAV_LABEL_MAX} autocomplete="off" aria-describedby="nav-label-count" />
+        <p id="nav-label-count" class="help tabular-nums">0 / {NAV_LABEL_MAX}</p>
+      </div>
+      <div class="grid gap-4 sm:grid-cols-2">
+        <div>
+          <label class="label" for="nav-type">Links to</label>
+          <select id="nav-type" name="linkType" class="input">
+            {Object.entries(TYPE_LABEL).map(([v, l]) => <option value={v}>{l}</option>)}
+          </select>
+        </div>
+        <div data-target="section">
+          <label class="label" for="nav-t-section">Section</label>
+          <select id="nav-t-section" class="input">{SECTIONS.map((s) => <option value={s}>{SECTION_LABELS[s]}</option>)}</select>
+        </div>
+        <div data-target="category" hidden>
+          <label class="label" for="nav-t-category">Category</label>
+          <select id="nav-t-category" class="input">
+            {categories.length === 0 && <option value="">No categories yet</option>}
+            {categories.map((c) => <option value={c.id}>{c.name}{c.active ? "" : " (inactive)"}</option>)}
+          </select>
+        </div>
+        <div data-target="collection" hidden>
+          <label class="label" for="nav-t-collection">Collection</label>
+          <select id="nav-t-collection" class="input">
+            {collections.length === 0 && <option value="">No collections yet</option>}
+            {collections.map((c) => <option value={c.id}>{c.name}{c.status === "live" ? "" : ` (${c.status})`}</option>)}
+          </select>
+        </div>
+        <div data-target="page" hidden>
+          <label class="label" for="nav-t-page">Page</label>
+          <select id="nav-t-page" class="input">{NAV_PAGE_KEYS.map((k) => <option value={k}>{NAV_PAGES[k].label} ({NAV_PAGES[k].href})</option>)}</select>
+        </div>
+        <div data-target="custom" hidden class="sm:col-span-2">
+          <label class="label" for="nav-t-custom">Link</label>
+          <input id="nav-t-custom" class="input font-mono" placeholder="/shop?sort=popular or https://…" maxlength="300" autocomplete="off" aria-describedby="nav-t-custom-help" />
+          <p id="nav-t-custom-help" class="help">A path on the store starting with /, or a full https:// link (opens in a new tab).</p>
+        </div>
+      </div>
+      <div>
+        <label class="label" for="nav-highlight">Highlight</label>
+        <select id="nav-highlight" name="highlight" class="input">{NAV_HIGHLIGHTS.map((h) => <option value={h}>{HIGHLIGHT_LABEL[h]}</option>)}</select>
+      </div>
+      <fieldset>
+        <legend class="label">Show on</legend>
+        <div class="flex flex-wrap gap-4">
+          <label class="flex items-center gap-2 text-sm"><input type="checkbox" name="showDesktop" class="size-4" /> <Icon name="monitor" /> Desktop</label>
+          <label class="flex items-center gap-2 text-sm"><input type="checkbox" name="showMobile" class="size-4" /> <Icon name="phone2" /> Mobile menu</label>
+        </div>
+      </fieldset>
+      <div class="grid gap-4 sm:grid-cols-2">
+        <div><label class="label" for="nav-start">Starts <span class="font-normal text-muted">(Dhaka, optional)</span></label><input id="nav-start" name="startsAt" type="datetime-local" class="input" /></div>
+        <div><label class="label" for="nav-end">Ends <span class="font-normal text-muted">(optional)</span></label><input id="nav-end" name="endsAt" type="datetime-local" class="input" /></div>
+      </div>
+      <label class="flex items-center justify-between gap-3 border-t border-line pt-4">
+        <span class="text-sm font-medium">Visible</span>
+        <input type="checkbox" name="visible" class="toggle" />
+      </label>
+      <p id="nav-form-error" class="alert-danger" role="alert" hidden></p>
+      <div class="flex justify-end gap-2">
+        <button type="button" class="btn btn-ghost" data-close>Cancel</button>
+        <button type="submit" class="btn btn-primary">Save item</button>
+      </div>
+    </form>
+  </dialog>
+</Base>
+
+<style is:global>
+  /* The store's colours, also in dark mode: the preview shows the real header. Global: the script draws it. */
+  .store-preview { background: #fff; color: #1a1a1a; }
+  .store-preview-logo { color: rgb(26 26 26 / 0.3); }
+  .store-preview .is-red { color: #d0002f; }
+  .store-preview .is-empty { color: #6b6b6b; }
+  .nav-badge {
+    display: inline-block;
+    border-radius: 9999px;
+    background: #d0002f;
+    padding: 1px 6px;
+    color: #fff;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    line-height: 1.4;
+  }
+  .nav-row .text-amber {
+    color: var(--amber);
+  }
+  .nav-row.drag-over {
+    box-shadow: inset 0 2px 0 var(--accent);
+  }
+</style>
+
+<script>
+  import { NAV_DESKTOP_FIT, NAV_LABEL_MAX, inWindow, isCustomNavUrl } from "@crossbow/core/navigation";
+  import { api, confirmDialog, reloadWith, report, toast } from "../lib/ui-client.ts";
+  import { dhakaInputToIso, isoToDhakaInput } from "../lib/coupons.ts";
+
+  type Row = {
+    id: number; label: string; linkType: string; target: string; highlight: string; showDesktop: boolean; showMobile: boolean;
+    startsAt: string | null; endsAt: string | null; visible: boolean; href: string | null; targetProblem: string | null;
+  };
+  const list = document.getElementById("nav-list") as HTMLOListElement | null;
+  const rowsEls = () => [...(list?.querySelectorAll<HTMLLIElement>(":scope > li") ?? [])];
+  const data = (li: HTMLLIElement) => JSON.parse(li.dataset.item!) as Row;
+
+  // ---- preview strip + "may not fit" warning ----
+  const preview = document.getElementById("nav-preview")!;
+  const warning = document.getElementById("nav-fit-warning")!;
+  function drawPreview() {
+    const shown = rowsEls().map(data).filter((n) => n.visible && n.showDesktop && !n.targetProblem && inWindow(n.startsAt, n.endsAt));
+    preview.replaceChildren(
+      ...shown.map((n) => {
+        const li = document.createElement("li");
+        li.className = `whitespace-nowrap text-[13px] font-semibold uppercase tracking-[0.14em]${n.highlight === "red" ? " is-red" : ""}`;
+        li.textContent = n.label;
+        if (n.highlight === "badge_new" || n.highlight === "badge_sale") {
+          const b = document.createElement("span");
+          b.className = "nav-badge ml-1.5 align-middle";
+          b.textContent = n.highlight === "badge_new" ? "NEW" : "SALE";
+          li.appendChild(b);
+        }
+        return li;
+      }),
+    );
+    if (!shown.length) preview.innerHTML = '<li class="is-empty text-sm">No links show on desktop right now.</li>';
+    warning.hidden = shown.length <= NAV_DESKTOP_FIT;
+    warning.textContent = `${shown.length} items show on desktop. More than ${NAV_DESKTOP_FIT} may not fit beside the logo: shorten labels or hide some on desktop.`;
+  }
+
+  // ---- order: arrows + drag, saved at once ----
+  function syncArrows() {
+    const els = rowsEls();
+    els.forEach((li, i) => {
+      li.querySelector<HTMLButtonElement>("[data-move=up]")!.disabled = i === 0;
+      li.querySelector<HTMLButtonElement>("[data-move=down]")!.disabled = i === els.length - 1;
+    });
+  }
+  async function saveOrder() {
+    drawPreview();
+    syncArrows();
+    const r = await api("/api/nav/order", { ids: rowsEls().map((li) => Number(li.dataset.id)) });
+    if (r.ok) toast("Order saved.");
+    else { toast(r.message, "error"); setTimeout(() => location.reload(), 1500); }
+  }
+  let dragged: HTMLLIElement | null = null;
+  rowsEls().forEach((li) => {
+    li.querySelectorAll<HTMLButtonElement>("[data-move]").forEach((b) =>
+      b.addEventListener("click", () => {
+        const up = b.dataset.move === "up";
+        const other = up ? li.previousElementSibling : li.nextElementSibling;
+        if (!other) return;
+        list!.insertBefore(li, up ? other : other.nextElementSibling);
+        void saveOrder();
+        const again = li.querySelector<HTMLButtonElement>(`[data-move=${b.dataset.move}]`)!;
+        syncArrows();
+        (again.disabled ? li.querySelector<HTMLButtonElement>("[data-move]:not([disabled])") : again)?.focus();
+      }),
+    );
+    li.addEventListener("dragstart", (e) => { dragged = li; e.dataTransfer!.effectAllowed = "move"; li.classList.add("opacity-50"); });
+    li.addEventListener("dragend", () => { li.classList.remove("opacity-50"); rowsEls().forEach((x) => x.classList.remove("drag-over")); });
+    li.addEventListener("dragover", (e) => { e.preventDefault(); li.classList.add("drag-over"); });
+    li.addEventListener("dragleave", () => li.classList.remove("drag-over"));
+    li.addEventListener("drop", (e) => {
+      e.preventDefault();
+      li.classList.remove("drag-over");
+      if (!dragged || dragged === li) return;
+      const els = rowsEls();
+      list!.insertBefore(dragged, els.indexOf(dragged) < els.indexOf(li) ? li.nextElementSibling : li);
+      dragged = null;
+      void saveOrder();
+    });
+
+    // Visible toggle: saves at once.
+    const toggle = li.querySelector<HTMLInputElement>("[data-visible]")!;
+    toggle.addEventListener("change", async () => {
+      const r = await api(`/api/nav/${li.dataset.id}/visible`, { visible: toggle.checked });
+      if (!report(r, toggle.checked ? "Shown in the menu." : "Hidden from the menu.")) { toggle.checked = !toggle.checked; return; }
+      li.dataset.item = JSON.stringify({ ...data(li), visible: toggle.checked });
+      drawPreview();
+    });
+
+    li.querySelector("[data-edit]")!.addEventListener("click", () => openDialog(data(li)));
+    li.querySelector("[data-delete]")!.addEventListener("click", async () => {
+      const n = data(li);
+      if (!(await confirmDialog(`Delete the menu item "${n.label}"? The page it links to stays.`, "Delete item"))) return;
+      if (report(await api(`/api/nav/${n.id}`, undefined, "DELETE"))) reloadWith("Menu item deleted.");
+    });
+  });
+  syncArrows();
+  drawPreview();
+
+  // ---- add / edit dialog ----
+  const dlg = document.getElementById("nav-dialog") as HTMLDialogElement;
+  const form = document.getElementById("nav-form") as HTMLFormElement;
+  const f = <T = HTMLInputElement,>(sel: string) => form.querySelector(sel) as T;
+  const typeSel = f<HTMLSelectElement>("#nav-type");
+  const pickers: Record<string, HTMLInputElement | HTMLSelectElement> = {
+    section: f<HTMLSelectElement>("#nav-t-section"),
+    category: f<HTMLSelectElement>("#nav-t-category"),
+    collection: f<HTMLSelectElement>("#nav-t-collection"),
+    page: f<HTMLSelectElement>("#nav-t-page"),
+    custom: f("#nav-t-custom"),
+  };
+  const errorBox = f<HTMLElement>("#nav-form-error");
+  const label = f("#nav-label");
+  const count = f<HTMLElement>("#nav-label-count");
+  const countLabel = () => (count.textContent = `${label.value.length} / ${NAV_LABEL_MAX}`);
+  label.addEventListener("input", countLabel);
+  const syncType = () => form.querySelectorAll<HTMLElement>("[data-target]").forEach((d) => (d.hidden = d.dataset.target !== typeSel.value));
+  typeSel.addEventListener("change", syncType);
+  let editing: number | null = null;
+
+  function openDialog(n: Row | null) {
+    editing = n?.id ?? null;
+    f<HTMLElement>("#nav-dialog-h").textContent = n ? `Edit "${n.label}"` : "New menu item";
+    label.value = n?.label ?? "";
+    typeSel.value = n?.linkType ?? "collection";
+    if (!n && !pickers.collection!.value) typeSel.value = "section";
+    if (n) pickers[n.linkType]!.value = n.target;
+    if (!n) pickers.custom!.value = "";
+    f<HTMLSelectElement>("#nav-highlight").value = n?.highlight ?? "none";
+    f("[name=showDesktop]").checked = n?.showDesktop ?? true;
+    f("[name=showMobile]").checked = n?.showMobile ?? true;
+    f("[name=visible]").checked = n?.visible ?? true;
+    f("#nav-start").value = isoToDhakaInput(n?.startsAt ?? null);
+    f("#nav-end").value = isoToDhakaInput(n?.endsAt ?? null);
+    errorBox.hidden = true;
+    form.querySelectorAll("[aria-invalid]").forEach((el) => el.removeAttribute("aria-invalid"));
+    countLabel();
+    syncType();
+    dlg.showModal();
+    label.focus();
+  }
+  document.querySelectorAll("[data-add]").forEach((b) => b.addEventListener("click", () => openDialog(null)));
+  f("[data-close]").addEventListener("click", () => dlg.close());
+  dlg.addEventListener("click", (e) => e.target === dlg && dlg.close());
+
+  const fail = (msg: string, el?: HTMLInputElement | HTMLSelectElement) => {
+    errorBox.textContent = msg;
+    errorBox.hidden = false;
+    if (el) { el.setAttribute("aria-invalid", "true"); el.focus(); }
+  };
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    form.querySelectorAll("[aria-invalid]").forEach((el) => el.removeAttribute("aria-invalid"));
+    const type = typeSel.value;
+    const target = pickers[type]!.value.trim();
+    if (!label.value.trim()) return fail("Add a label.", label);
+    if (!target) return fail(type === "custom" ? "Add a link." : `Pick a ${type}.`, pickers[type]);
+    if (type === "custom" && !isCustomNavUrl(target)) return fail("Use a path starting with / or a full https:// link.", pickers.custom);
+    const showDesktop = f("[name=showDesktop]").checked;
+    const showMobile = f("[name=showMobile]").checked;
+    if (!showDesktop && !showMobile) return fail("Show it on desktop, mobile or both.", f("[name=showDesktop]"));
+    const body = {
+      label: label.value.trim(),
+      linkType: type,
+      target,
+      highlight: f<HTMLSelectElement>("#nav-highlight").value,
+      showDesktop,
+      showMobile,
+      startsAt: dhakaInputToIso(f("#nav-start").value),
+      endsAt: dhakaInputToIso(f("#nav-end").value),
+      visible: f("[name=visible]").checked,
+    };
+    const r = await api(editing ? `/api/nav/${editing}` : "/api/nav", body, editing ? "PUT" : "POST");
+    if (!r.ok) return fail(r.message);
+    dlg.close();
+    reloadWith(editing ? "Menu item saved." : "Menu item added.");
+  });
+</script>

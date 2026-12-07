@@ -1,0 +1,15 @@
+---
+import { env } from "cloudflare:workers";
+import { listCategories } from "@crossbow/core/db/admin";
+import Base from "../../layouts/Base.astro";
+import PageHeader from "../../components/ui/PageHeader.astro";
+import CollectionForm from "../../components/CollectionForm.astro";
+import { requirePagePermission } from "../../lib/auth.ts";
+const admin = await requirePagePermission(Astro, "collections.manage");
+if (admin instanceof Response) return admin;
+const categories = await listCategories(env.DB, { activeOnly: false });
+---
+<Base title="New collection">
+  <PageHeader title="New collection" back={{ href: "/collections", label: "Collections" }} />
+  <CollectionForm collection={null} categories={categories} storeUrl={env.STORE_URL ?? "https://crossbowfit.studio"} />
+</Base>

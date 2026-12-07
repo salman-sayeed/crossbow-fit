@@ -8,3 +8,4 @@ export * from "./settings.ts";
 export * from "./home.ts";
 export * from "./contact.ts";
 export * from "./couriers.ts";
+export * from "./navigation.ts";

@@ -1,0 +1,367 @@
+---
+// Collection form, tabs Basics / Products / Cover, one sticky save bar.
+// Manual product lists save with the rest (create/update first, then the list).
+import type { AdminCollection, Category } from "@crossbow/core/db/admin";
+import { COLLECTION_SORT_MODES, SECTION_LABELS } from "@crossbow/core/navigation";
+import { SECTIONS } from "@crossbow/core/constants";
+import { isoToDhakaInput } from "../lib/coupons.ts";
+import { SORT_MODE_LABEL } from "../lib/collections-ui.ts";
+import { thumbUrl } from "../lib/image-uploader.ts";
+import ImageUploader from "./ImageUploader.astro";
+import RichTextEditor from "./RichTextEditor.astro";
+import Icon from "./Icon.astro";
+interface Props { collection: AdminCollection | null; categories: Category[]; storeUrl: string }
+const { collection: c, categories, storeUrl } = Astro.props;
+const tabs = [["basics", "Basics"], ["products", "Products"], ["cover", "Cover"]] as const;
+const requested = Astro.url.searchParams.get("tab");
+const active = tabs.some(([t]) => t === requested) ? requested : "basics";
+const source = c?.source ?? "manual";
+const products = (c?.products ?? []).map((p) => ({ id: p.id, name: p.name, image: p.image?.key ? thumbUrl(p.image.key) : "", status: p.status, inStock: p.inStock }));
+const head = (icon: string, title: string, hint: string) => ({ icon, title, hint });
+const H = {
+  basics: head("tag", "Basics", "Name, web address, description, and when it shows."),
+  products: head("layers", "Products", "Pick products by hand, or show everything in a section or category."),
+  cover: head("image", "Cover", "Banner at the top of the page. Text sits over it on a soft gradient."),
+};
+---
+<form id="collection-form" class="min-w-0" novalidate data-id={c?.id ?? ""} data-slug={c?.slug ?? ""} data-products={JSON.stringify(products)}>
+  <div class="tabs" role="tablist" aria-label="Collection sections">
+    {tabs.map(([t, label]) => (
+      <button type="button" role="tab" id={`tab-${t}`} aria-controls={`panel-${t}`} aria-selected={t === active ? "true" : "false"} tabindex={t === active ? 0 : -1} data-tab={t} class="tab">
+        {label}{t === "products" && <span class="tab-count" data-product-count>{source === "manual" ? products.length : "F"}</span>}
+      </button>
+    ))}
+  </div>
+
+  <section role="tabpanel" id="panel-basics" aria-labelledby="tab-basics" hidden={active !== "basics"} class="card overflow-hidden">
+    <header class="card-h"><div class="flex min-w-0 items-center gap-3"><span class="icon-tile tone-neutral"><Icon name={H.basics.icon} class="size-[1.125rem]" /></span><div class="min-w-0"><h2 class="section-title">{H.basics.title}</h2><p class="mt-0.5 text-sm text-muted">{H.basics.hint}</p></div></div></header>
+    <div class="card-body grid gap-4">
+      <div class="grid gap-4 sm:grid-cols-2">
+        <div><label class="label" for="col-name">Name</label><input id="col-name" name="name" required maxlength="80" value={c?.name ?? ""} placeholder="EID 27" class="input" /></div>
+        <div>
+          <label class="label" for="col-slug">Web address</label>
+          <div class="flex items-center gap-1.5"><span class="shrink-0 text-sm text-muted">/collections/</span><input id="col-slug" name="slug" required maxlength="80" value={c?.slug ?? ""} data-auto={c ? "" : "1"} class="input" placeholder="eid-27" /></div>
+          <p class="help">{c ? "Changing it breaks links people already saved." : "Filled from the name. Lowercase letters, numbers and dashes."}</p>
+        </div>
+      </div>
+      <RichTextEditor id="col-desc" name="description" label="Description (optional)" value={c?.description} max={1000} minHeight={5} placeholder="Shown over the cover." />
+      <div class="grid gap-4 sm:grid-cols-2">
+        <div><label class="label" for="col-start">Starts <span class="font-normal text-muted">(Dhaka time, optional)</span></label><input id="col-start" name="startsAt" type="datetime-local" value={isoToDhakaInput(c?.startsAt ?? null)} class="input" /></div>
+        <div><label class="label" for="col-end">Ends <span class="font-normal text-muted">(optional)</span></label><input id="col-end" name="endsAt" type="datetime-local" value={isoToDhakaInput(c?.endsAt ?? null)} class="input" /></div>
+      </div>
+      <label class="flex items-center justify-between gap-3 border-t border-line pt-4">
+        <span><span class="block text-sm font-medium">Active</span><span class="block text-[0.8125rem] text-muted">Off = hidden. Outside its dates the page shows "not found" and menu items to it disappear.</span></span>
+        <input type="checkbox" name="active" class="toggle" checked={c?.active ?? true} />
+      </label>
+    </div>
+  </section>
+
+  <section role="tabpanel" id="panel-products" aria-labelledby="tab-products" hidden={active !== "products"} class="card overflow-hidden">
+    <header class="card-h"><div class="flex min-w-0 items-center gap-3"><span class="icon-tile tone-neutral"><Icon name={H.products.icon} class="size-[1.125rem]" /></span><div class="min-w-0"><h2 class="section-title">{H.products.title}</h2><p class="mt-0.5 text-sm text-muted">{H.products.hint}</p></div></div></header>
+    <div class="card-body grid gap-5">
+      <fieldset class="flex flex-wrap gap-2" aria-label="Source">
+        <legend class="label w-full">Source</legend>
+        <label class="filter-chip has-[:checked]:border-ink has-[:checked]:text-ink"><input type="radio" name="source" value="manual" checked={source === "manual"} class="sr-only" /><Icon name="check" /> Pick products</label>
+        <label class="filter-chip has-[:checked]:border-ink has-[:checked]:text-ink"><input type="radio" name="source" value="filter" checked={source === "filter"} class="sr-only" /><Icon name="filter" /> Section / category</label>
+      </fieldset>
+
+      <div data-source-panel="manual" hidden={source !== "manual"} class="grid gap-4 xl:grid-cols-2 xl:items-start">
+        <div>
+          <label class="label" for="col-q">Find products</label>
+          <div class="relative">
+            <Icon name="search" class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-subtle" />
+            <input id="col-q" class="input pl-9" placeholder="Name or SKU" autocomplete="off" aria-describedby="col-q-help" />
+          </div>
+          <p id="col-q-help" class="help">Tick products, then Add. Type at least 2 letters.</p>
+          <ul id="col-results" class="mt-2 max-h-80 divide-y divide-line overflow-y-auto" aria-live="polite"></ul>
+          <button type="button" id="col-add" class="btn btn-sm mt-3" disabled><Icon name="plus" /> Add selected</button>
+        </div>
+        <div>
+          <p class="label" id="col-picked-label">In this collection <span class="font-normal text-muted">· drag or use the arrows</span></p>
+          <ol id="col-picked" class="divide-y divide-line rounded-lg border border-line" aria-labelledby="col-picked-label"></ol>
+          <p id="col-picked-empty" class="rounded-lg border-2 border-dashed border-line px-4 py-6 text-center text-sm text-muted" hidden>No products yet.</p>
+        </div>
+      </div>
+
+      <div data-source-panel="filter" hidden={source !== "filter"} class="grid gap-4 sm:grid-cols-2">
+        <div>
+          <label class="label" for="col-section">Section</label>
+          <select id="col-section" name="filterSection" class="input">
+            <option value="">Any section</option>
+            {SECTIONS.map((s) => <option value={s} selected={c?.filterSection === s}>{SECTION_LABELS[s]}</option>)}
+          </select>
+          <p class="help">Men and Women include unisex.</p>
+        </div>
+        <div>
+          <label class="label" for="col-category">Category</label>
+          <select id="col-category" name="filterCategoryId" class="input">
+            <option value="">Any category</option>
+            {categories.map((k) => <option value={k.id} selected={c?.filterCategoryId === k.id}>{k.name}{k.active ? "" : " (inactive)"}</option>)}
+          </select>
+        </div>
+        <p class="sm:col-span-2 text-sm" aria-live="polite"><strong id="col-count" class="font-semibold tabular-nums">…</strong> <span class="text-muted">active products match now (new ones join on their own).</span></p>
+      </div>
+
+      <div class="max-w-xs border-t border-line pt-4">
+        <label class="label" for="col-sort">Default order</label>
+        <select id="col-sort" name="sortMode" class="input">
+          {COLLECTION_SORT_MODES.map((m) => <option value={m} selected={(c?.sortMode ?? "manual") === m}>{SORT_MODE_LABEL[m]}</option>)}
+        </select>
+        <p class="help">Shoppers can still re-sort. Sold-out products always go last.</p>
+      </div>
+    </div>
+  </section>
+
+  <section role="tabpanel" id="panel-cover" aria-labelledby="tab-cover" hidden={active !== "cover"} class="card overflow-hidden">
+    <header class="card-h"><div class="flex min-w-0 items-center gap-3"><span class="icon-tile tone-neutral"><Icon name={H.cover.icon} class="size-[1.125rem]" /></span><div class="min-w-0"><h2 class="section-title">{H.cover.title}</h2><p class="mt-0.5 text-sm text-muted">{H.cover.hint}</p></div></div></header>
+    <div class="card-body grid gap-6">
+      <div>
+        <ImageUploader id="cover-desktop" scope="collections" owner={c?.id ?? null} aspect="3:1" altText={false} label="Desktop cover (3:1, e.g. 1920 × 640)" value={c?.coverDesktopKey ? [{ key: c.coverDesktopKey }] : []} />
+      </div>
+      <div class="max-w-md">
+        <ImageUploader id="cover-mobile" scope="collections" owner={c?.id ?? null} aspect="4:5" altText={false} label="Mobile cover (4:5, e.g. 1080 × 1350)" value={c?.coverMobileKey ? [{ key: c.coverMobileKey }] : []} />
+        <p class="help">Empty = phones use the desktop cover. No cover = a plain title band.</p>
+      </div>
+    </div>
+  </section>
+
+  <div class="savebar">
+    <span id="dirty-note" class="savebar-dirty" hidden>Unsaved changes</span>
+    {c && <button type="button" id="col-delete" class="btn btn-danger">Delete</button>}
+    {c && <a href={`${storeUrl}/collections/${c.slug}`} target="_blank" rel="noopener" class="btn btn-ghost max-sm:hidden"><Icon name="external" /> View</a>}
+    <span class="savebar-actions"><button type="button" class="btn btn-ghost" data-discard>Discard</button><button type="submit" class="btn btn-primary">{c ? "Save collection" : "Create collection"}</button></span>
+  </div>
+</form>
+
+<script>
+  import { api, confirmDialog, guardUnsaved, reloadWith, report, toast } from "../lib/ui-client.ts";
+  import { uploaderValue } from "../lib/image-uploader.ts";
+  import { dhakaInputToIso } from "../lib/coupons.ts";
+  import { slugify } from "../lib/collections-ui.ts";
+
+  type Picked = { id: number; name: string; image: string; status: string; inStock: boolean };
+  const form = document.getElementById("collection-form") as HTMLFormElement | null;
+  if (form) {
+    const id = Number(form.dataset.id) || null;
+    let picked = JSON.parse(form.dataset.products!) as Picked[];
+    const savedOrder = picked.map((p) => p.id).join(",");
+    const $ = <T = HTMLInputElement,>(sel: string) => form.querySelector(sel) as T;
+    let dirty = false;
+    const note = document.getElementById("dirty-note")!;
+    const markDirty = () => { dirty = true; note.hidden = false; };
+    form.addEventListener("input", markDirty);
+    form.addEventListener("change", markDirty);
+    guardUnsaved(() => dirty);
+
+    // Tabs: click or arrow keys; the tab stays in the URL so a reload lands on it.
+    const tabButtons = [...form.querySelectorAll<HTMLButtonElement>("[data-tab]")];
+    const show = (t: string, focus = false) => {
+      for (const b of tabButtons) {
+        const on = b.dataset.tab === t;
+        b.setAttribute("aria-selected", String(on));
+        b.tabIndex = on ? 0 : -1;
+        document.getElementById(`panel-${b.dataset.tab}`)!.hidden = !on;
+        if (on && focus) b.focus();
+      }
+      const u = new URL(location.href);
+      u.searchParams.set("tab", t);
+      history.replaceState(null, "", u);
+    };
+    tabButtons.forEach((b, i) => {
+      b.addEventListener("click", () => show(b.dataset.tab!));
+      b.addEventListener("keydown", (e) => {
+        const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+        if (d) show(tabButtons[(i + d + tabButtons.length) % tabButtons.length]!.dataset.tab!, true);
+      });
+    });
+
+    // Slug follows the name until edited by hand (new collections only).
+    const slug = $("#col-slug");
+    slug.addEventListener("input", () => (slug.dataset.auto = ""));
+    $("#col-name").addEventListener("input", () => { if (slug.dataset.auto) slug.value = slugify($("#col-name").value); });
+
+    // Source switch
+    const sourceNow = () => (form.querySelector<HTMLInputElement>("[name=source]:checked")?.value ?? "manual") as "manual" | "filter";
+    const sortSel = $<HTMLSelectElement>("#col-sort");
+    const countTab = form.querySelector<HTMLElement>("[data-product-count]")!;
+    const syncSource = () => {
+      const s = sourceNow();
+      form.querySelectorAll<HTMLElement>("[data-source-panel]").forEach((p) => (p.hidden = p.dataset.sourcePanel !== s));
+      const manualOpt = sortSel.querySelector<HTMLOptionElement>("option[value=manual]")!;
+      manualOpt.disabled = s === "filter";
+      if (s === "filter" && sortSel.value === "manual") sortSel.value = "newest";
+      countTab.textContent = s === "manual" ? String(picked.length) : "F";
+      if (s === "filter") refreshCount();
+    };
+    form.querySelectorAll("[name=source]").forEach((r) => r.addEventListener("change", syncSource));
+
+    // Filter: live count
+    const countEl = $<HTMLElement>("#col-count");
+    let countTimer: ReturnType<typeof setTimeout> | undefined;
+    async function refreshCount() {
+      clearTimeout(countTimer);
+      countTimer = setTimeout(async () => {
+        const p = new URLSearchParams();
+        const sec = $<HTMLSelectElement>("#col-section").value;
+        const cat = $<HTMLSelectElement>("#col-category").value;
+        if (!sec && !cat) { countEl.textContent = "—"; return; }
+        if (sec) p.set("section", sec);
+        if (cat) p.set("categoryId", cat);
+        countEl.textContent = "…";
+        const r = await api<{ count: number }>(`/api/collections/count?${p}`, undefined, "GET");
+        countEl.textContent = r.ok ? String(r.count) : "?";
+      }, 200);
+    }
+    $("#col-section").addEventListener("change", refreshCount);
+    $("#col-category").addEventListener("change", refreshCount);
+
+    // Manual list: draw, drag, arrows, remove
+    const list = $<HTMLOListElement>("#col-picked");
+    const empty = $<HTMLElement>("#col-picked-empty");
+    const esc = (s: string) => s.replace(/[&<>"]/g, (ch) => `&#${ch.charCodeAt(0)};`);
+    let dragFrom = -1;
+    function draw(focus?: { index: number; dir: "up" | "down" }) {
+      list.replaceChildren(
+        ...picked.map((p, i) => {
+          const li = document.createElement("li");
+          li.className = "flex items-center gap-3 bg-surface px-3 py-2";
+          li.draggable = true;
+          li.innerHTML = `<span class="cursor-grab text-subtle" aria-hidden="true">⋮⋮</span>
+            ${p.image ? `<img src="${esc(p.image)}" alt="" width="32" height="40" class="h-10 w-8 shrink-0 rounded-sm bg-surface-2 object-cover">` : `<span class="h-10 w-8 shrink-0 rounded-sm bg-surface-2"></span>`}
+            <span class="min-w-0 flex-1"><span class="block truncate text-sm font-medium">${esc(p.name)}</span>
+            <span class="text-xs text-muted">${p.status !== "active" ? `${esc(p.status)} · hidden in store` : p.inStock ? "In stock" : "Sold out · shown last"}</span></span>
+            <button type="button" class="btn btn-icon btn-sm" data-move="up" aria-label="Move ${esc(p.name)} up" ${i === 0 ? "disabled" : ""}>↑</button>
+            <button type="button" class="btn btn-icon btn-sm" data-move="down" aria-label="Move ${esc(p.name)} down" ${i === picked.length - 1 ? "disabled" : ""}>↓</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-remove aria-label="Remove ${esc(p.name)}">Remove</button>`;
+          li.querySelector<HTMLButtonElement>("[data-move=up]")!.addEventListener("click", () => move(i, i - 1, "up"));
+          li.querySelector<HTMLButtonElement>("[data-move=down]")!.addEventListener("click", () => move(i, i + 1, "down"));
+          li.querySelector<HTMLButtonElement>("[data-remove]")!.addEventListener("click", () => {
+            picked.splice(i, 1);
+            markDirty();
+            draw();
+            (list.children[Math.min(i, picked.length - 1)]?.querySelector("[data-remove]") as HTMLElement | null)?.focus();
+          });
+          li.addEventListener("dragstart", (e) => { dragFrom = i; e.dataTransfer!.effectAllowed = "move"; li.classList.add("opacity-50"); });
+          li.addEventListener("dragend", () => li.classList.remove("opacity-50"));
+          li.addEventListener("dragover", (e) => e.preventDefault());
+          li.addEventListener("drop", (e) => { e.preventDefault(); if (dragFrom >= 0 && dragFrom !== i) move(dragFrom, i); dragFrom = -1; });
+          return li;
+        }),
+      );
+      empty.hidden = picked.length > 0;
+      list.hidden = picked.length === 0;
+      if (sourceNow() === "manual") countTab.textContent = String(picked.length);
+      if (focus) {
+        const btn = list.children[focus.index]?.querySelector<HTMLButtonElement>(`[data-move=${focus.dir}]`);
+        (btn && !btn.disabled ? btn : list.children[focus.index]?.querySelector<HTMLButtonElement>("[data-move]:not([disabled])"))?.focus();
+      }
+    }
+    function move(from: number, to: number, dir?: "up" | "down") {
+      if (to < 0 || to >= picked.length) return;
+      const [it] = picked.splice(from, 1);
+      picked.splice(to, 0, it!);
+      markDirty();
+      draw(dir ? { index: to, dir } : undefined);
+    }
+    draw();
+
+    // Search + tick + add
+    const q = $("#col-q");
+    const results = $<HTMLUListElement>("#col-results");
+    const addBtn = $<HTMLButtonElement>("#col-add");
+    const ticked = new Map<number, Picked>();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    q.addEventListener("keydown", (e) => e.key === "Enter" && e.preventDefault());
+    q.addEventListener("input", () => {
+      clearTimeout(timer);
+      timer = setTimeout(async () => {
+        const term = q.value.trim();
+        if (term.length < 2) return results.replaceChildren();
+        const r = await api<{ products: { id: number; name: string; image: string | null; status: string; stockTotal: number }[] }>(
+          `/api/products?q=${encodeURIComponent(term)}`, undefined, "GET");
+        if (!r.ok) return toast(r.message, "error");
+        const inList = new Set(picked.map((p) => p.id));
+        results.replaceChildren(
+          ...r.products.map((p) => {
+            const li = document.createElement("li");
+            const item: Picked = { id: p.id, name: p.name, image: p.image ? (p.image.startsWith("dev/") ? `/media/${p.image}` : `/media/${p.image.replace(/\.webp$/, "-400.webp")}`) : "", status: p.status, inStock: p.stockTotal > 0 };
+            li.innerHTML = `<label class="flex min-h-10 items-center gap-2 py-1 text-sm"><input type="checkbox" class="size-4"><span class="min-w-0 flex-1 truncate"></span><span class="text-xs text-muted"></span></label>`;
+            li.querySelector("span")!.textContent = p.name;
+            li.querySelector(".text-xs")!.textContent = inList.has(p.id) ? "Added" : p.status !== "active" ? p.status : "";
+            const box = li.querySelector("input")!;
+            box.disabled = inList.has(p.id);
+            box.checked = ticked.has(p.id);
+            box.addEventListener("change", () => { box.checked ? ticked.set(p.id, item) : ticked.delete(p.id); addBtn.disabled = ticked.size === 0; });
+            return li;
+          }),
+        );
+        if (!r.products.length) results.innerHTML = '<li class="py-2 text-sm text-muted">No products found.</li>';
+      }, 250);
+    });
+    addBtn.addEventListener("click", () => {
+      const have = new Set(picked.map((p) => p.id));
+      picked.push(...[...ticked.values()].filter((p) => !have.has(p.id)));
+      ticked.clear();
+      addBtn.disabled = true;
+      results.replaceChildren();
+      q.value = "";
+      markDirty();
+      draw();
+      q.focus();
+    });
+
+    syncSource();
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const f = new FormData(form);
+      const source = sourceNow();
+      const body = {
+        name: String(f.get("name") ?? ""),
+        slug: String(f.get("slug") ?? ""),
+        description: String(f.get("description") ?? ""),
+        active: f.get("active") === "on",
+        startsAt: dhakaInputToIso(String(f.get("startsAt") ?? "")),
+        endsAt: dhakaInputToIso(String(f.get("endsAt") ?? "")),
+        source,
+        filterSection: source === "filter" ? String(f.get("filterSection") ?? "") || null : null,
+        filterCategoryId: source === "filter" ? Number(f.get("filterCategoryId")) || null : null,
+        sortMode: String(f.get("sortMode") ?? "manual"),
+        coverDesktopKey: uploaderValue("cover-desktop")[0]?.key ?? null,
+        coverMobileKey: uploaderValue("cover-mobile")[0]?.key ?? null,
+      };
+      const r = await api<{ id: number }>(id ? `/api/collections/${id}` : "/api/collections", body, id ? "PUT" : "POST");
+      if (!report(r) || !r.ok) return;
+      const savedId = id ?? r.id;
+      const order = picked.map((p) => p.id);
+      if (source === "manual" && order.join(",") !== savedOrder) {
+        const pr = await api(`/api/collections/${savedId}/products`, { productIds: order });
+        if (!report(pr)) {
+          if (!id) location.href = `/collections/${savedId}?tab=products`;
+          return;
+        }
+      }
+      dirty = false;
+      if (id) reloadWith("Collection saved.");
+      else { sessionStorage.setItem("cbf_flash", "Collection created. Add a cover next."); location.href = `/collections/${savedId}?tab=cover`; }
+    });
+
+    document.getElementById("col-delete")?.addEventListener("click", async () => {
+      const r = await api<{ impact: { name: string; navItems: { label: string }[]; heroSlides: { alt: string }[]; banners: string[] } }>(`/api/collections/${id}`, undefined, "GET");
+      if (!report(r) || !r.ok) return;
+      const i = r.impact;
+      const lines = [
+        ...i.navItems.map((n) => `Menu item "${n.label}" is deleted.`),
+        ...i.heroSlides.map((s) => `Hero slide "${s.alt}" is switched off.`),
+        ...i.banners.map((b) => `${b === "featuredDrop" ? "Featured drop" : "Hero side image"} link changes to /shop.`),
+      ];
+      const msg = `Delete "${i.name}"? Its page stops working and its cover images are removed.${lines.length ? `\n\n${lines.join("\n")}` : ""}\n\nThis can't be undone.`;
+      if (!(await confirmDialog(msg, "Delete collection"))) return;
+      if (report(await api(`/api/collections/${id}`, undefined, "DELETE"))) {
+        dirty = false;
+        sessionStorage.setItem("cbf_flash", "Collection deleted.");
+        location.href = "/collections";
+      }
+    });
+  }
+</script>
