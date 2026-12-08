@@ -1,0 +1,92 @@
+---
+// Print page (new tab, no admin chrome): /orders/print?type=invoices|labels&no=CBF-A,CBF-B (≤ 100, orders.view).
+// Paper is picked here and remembered (lib/print-client.ts): invoices A5 / A4, one per page;
+// labels 4 per A4 or one 100×150 mm thermal label per page. The print dialog opens on load.
+import "../../styles/global.css";
+import { env } from "cloudflare:workers";
+import { getOrdersByNo, getSettings } from "@crossbow/core/db/admin";
+import { can } from "@crossbow/core/permissions";
+import InvoiceSheet from "../../components/print/InvoiceSheet.astro";
+import PackingLabel from "../../components/print/PackingLabel.astro";
+import { requirePagePermission } from "../../lib/auth.ts";
+import { orderForViewer } from "../../lib/contact.ts";
+const admin = await requirePagePermission(Astro, "orders.view");
+if (admin instanceof Response) return admin;
+const sp = Astro.url.searchParams;
+const type = sp.get("type") === "labels" ? "labels" : "invoices";
+const nos = (sp.get("no") ?? "").split(",").map((n) => n.trim()).filter(Boolean).slice(0, 100);
+const [raw, settings] = await Promise.all([getOrdersByNo(env.DB, nos), getSettings(env.DB)]);
+const orders = raw.map((o) => orderForViewer(o, admin));
+const missing = nos.length - orders.length;
+// 4 labels to an A4 sheet (thermal mode prints each label on its own page).
+const sheets: (typeof orders)[] = [];
+for (let i = 0; i < orders.length; i += 4) sheets.push(orders.slice(i, i + 4));
+const confirmed = orders.filter((o) => o.status === "confirmed").map((o) => o.orderNo);
+const canPack = can(admin, "orders.update") && confirmed.length > 0;
+const title = `${type === "labels" ? "Labels" : orders.length === 1 ? `Invoice ${orders[0]!.orderNo}` : "Invoices"}${orders.length > 1 ? ` (${orders.length})` : ""}`;
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>{title}</title>
+    <style is:inline id="page-size">@page { size: A5; margin: 10mm; }</style>
+    <style is:global>
+      html, body { background: #fff; color: #000; }
+      .print-invoice { break-after: page; }
+      .print-invoice:last-child { break-after: auto; }
+      /* Labels: a quarter of A4 each (105 × 148.5 mm), or one 100 × 150 mm thermal label per page. */
+      .label-sheet { display: grid; grid-template-columns: repeat(2, 105mm); grid-auto-rows: 148.5mm; width: 210mm; break-after: page; }
+      .label-sheet:last-child { break-after: auto; }
+      .print-label { display: flex; flex-direction: column; overflow: hidden; padding: 7mm; outline: 1px dashed #bbb; outline-offset: -0.5px; font-family: var(--font-sans, Inter, sans-serif); }
+      .label-qr svg { width: 100%; height: 100%; display: block; }
+      body[data-paper="thermal"] .label-sheet { display: block; width: auto; }
+      body[data-paper="thermal"] .print-label { width: 100mm; height: 150mm; padding: 5mm; break-after: page; outline: none; }
+      body[data-paper="thermal"] .label-sheet:last-child .print-label:last-child { break-after: auto; }
+      @media screen {
+        body { background: #e9e9e9; min-height: 100vh; }
+        .label-sheet, .print-invoice { background: #fff; margin: 16px auto; box-shadow: 0 1px 4px rgb(0 0 0 / 0.15); }
+        body[data-paper="thermal"] .print-label { background: #fff; margin: 16px auto; box-shadow: 0 1px 4px rgb(0 0 0 / 0.15); }
+        body[data-paper="thermal"] .label-sheet { background: none; box-shadow: none; }
+      }
+      @media print {
+        .no-print { display: none !important; }
+        .label-sheet, .print-invoice, .print-label { margin: 0; box-shadow: none; }
+        .print-label { outline-color: #ccc; }
+        body[data-paper="thermal"] .print-label { outline: none; }
+      }
+    </style>
+  </head>
+  <body data-type={type} data-paper={type === "labels" ? "a4" : "a5"} data-orders={JSON.stringify(orders.map((o) => o.orderNo))}
+    data-confirmed={JSON.stringify(confirmed)}>
+    <div class="no-print sticky top-0 z-10 flex flex-wrap items-center justify-center gap-3 border-b border-line bg-white p-2 text-sm text-ink">
+      <strong>{title}</strong>
+      <label class="flex items-center gap-2">Paper
+        <select class="input h-8 w-auto py-0" data-paper-select>
+          {type === "labels"
+            ? <><option value="a4">A4, 4 labels per page</option><option value="thermal">Thermal 100 × 150 mm</option></>
+            : <><option value="a5">A5</option><option value="a4">A4</option></>}
+        </select>
+      </label>
+      {canPack && <label class="flex items-center gap-2"><input type="checkbox" data-pack-after /> Mark {confirmed.length} confirmed as packed after printing</label>}
+      <button type="button" class="btn btn-primary btn-sm" data-print>Print</button>
+      <button type="button" class="btn btn-sm" onclick="window.close()">Close</button>
+      <p class="w-full text-center text-[0.8125rem] text-muted empty:hidden" data-print-status aria-live="polite">{missing > 0 ? `${missing} order number${missing === 1 ? " was" : "s were"} not found.` : ""}</p>
+    </div>
+
+    {orders.length === 0 ? (
+      <p class="p-10 text-center">No orders to print.</p>
+    ) : type === "invoices" ? (
+      orders.map((o) => <InvoiceSheet order={o} contact={settings.contact} />)
+    ) : (
+      sheets.map((sheet) => <div class="label-sheet">{sheet.map((o) => <PackingLabel order={o} />)}</div>)
+    )}
+
+    <script>
+      import { initPrintPage } from "../../lib/print-client.ts";
+      initPrintPage();
+    </script>
+  </body>
+</html>

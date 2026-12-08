@@ -3,12 +3,15 @@
 // The whole row is the link to the order (the order number link is stretched over it).
 import type { OrderSummary } from "@crossbow/core/db/admin";
 import { formatMoney } from "@crossbow/core/utils/money";
+import { ORDER_SOURCE_LABEL } from "@crossbow/core/constants";
 import { METHOD_LABEL, PAY_STATUS_CLASS, PAY_STATUS_LABEL, RISK_CLASS, RISK_LABEL, fmtDate } from "../lib/orders-ui.ts";
 import EmptyState from "./ui/EmptyState.astro";
 import Icon from "./Icon.astro";
 import StatusPill from "./ui/StatusPill.astro";
-interface Props { orders: OrderSummary[]; empty?: string; emptyText?: string; emptyAction?: { href: string; label: string } }
-const { orders, empty = "No orders match.", emptyText, emptyAction } = Astro.props;
+// `selectable`: a checkbox per row + "select all on page" for the bulk bar (orders list; script in lib/orders-bulk-client.ts).
+interface Props { orders: OrderSummary[]; empty?: string; emptyText?: string; emptyAction?: { href: string; label: string }; selectable?: boolean }
+const { orders, empty = "No orders match.", emptyText, emptyAction, selectable = false } = Astro.props;
+const pick = (o: OrderSummary) => ({ "data-pick": o.orderNo, "data-status": o.status, "data-courier": o.hasCourier ? "1" : "", "data-booked": o.courierBooked ? "1" : "" });
 const external = emptyAction?.href.startsWith("http");
 const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("") || "?";
 ---
@@ -19,10 +22,12 @@ const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2)
 ) : (
   <>
     <!-- Phones: one tappable row per order. -->
+    {selectable && <label class="flex items-center gap-2 border-b border-line px-4 py-3 text-sm font-medium md:hidden"><input type="checkbox" data-pick-all /> Select all on this page</label>}
     <ul class="divide-y divide-line md:hidden">
       {orders.map((o) => (
-        <li>
-          <a href={`/orders/${o.orderNo}`} class="row-link flex gap-3 px-4 py-4">
+        <li class:list={[selectable && "flex items-stretch"]}>
+          {selectable && <label class="flex items-start pt-5 pl-4"><input type="checkbox" aria-label={`Select ${o.orderNo}`} {...pick(o)} /></label>}
+          <a href={`/orders/${o.orderNo}`} class="row-link flex min-w-0 flex-1 gap-3 px-4 py-4">
             <span class="avatar mt-0.5" aria-hidden="true">{initials(o.customerName)}</span>
             <div class="min-w-0 flex-1">
               <div class="flex items-center justify-between gap-3">
@@ -38,6 +43,7 @@ const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2)
                 <span>{METHOD_LABEL[o.paymentMethod]}</span>
                 <span class:list={["pill", PAY_STATUS_CLASS[o.paymentStatus]]}>{PAY_STATUS_LABEL[o.paymentStatus]}</span>
                 {o.cancelRequested && <span class="pill border-accent text-accent">Cancel req.</span>}
+                {o.source !== "website" && <span class="pill pill-outline">{ORDER_SOURCE_LABEL[o.source]}</span>}
                 {o.phoneRisk && <span class:list={["pill", RISK_CLASS[o.phoneRisk]]}>{RISK_LABEL[o.phoneRisk]}</span>}
               </div>
             </div>
@@ -47,13 +53,15 @@ const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2)
     </ul>
     <div class="hidden overflow-x-auto md:block">
       <table class="tbl tbl-rows">
-        <thead><tr><th>Order</th><th>Customer</th><th>Risk</th><th class="text-right">Items</th><th class="text-right">Total</th><th>Payment</th><th>Status</th><th class="w-8"><span class="sr-only">Open</span></th></tr></thead>
+        <thead><tr>{selectable && <th class="w-10"><input type="checkbox" aria-label="Select all on this page" data-pick-all /></th>}<th>Order</th><th>Customer</th><th>Risk</th><th class="text-right">Items</th><th class="text-right">Total</th><th>Payment</th><th>Status</th><th class="w-8"><span class="sr-only">Open</span></th></tr></thead>
         <tbody>
           {orders.map((o) => (
             <tr>
+              {selectable && <td class="relative z-[2]"><input type="checkbox" aria-label={`Select ${o.orderNo}`} {...pick(o)} /></td>}
               <td class="whitespace-nowrap">
                 <a class="row-target font-semibold" href={`/orders/${o.orderNo}`}>{o.orderNo}</a>
                 {o.cancelRequested && <span class="pill relative z-[2] ml-2 border-accent text-accent">Cancel req.</span>}
+                {o.source !== "website" && <span class="pill pill-outline ml-2" title="Entered by staff">{ORDER_SOURCE_LABEL[o.source]}</span>}
                 <span class="mt-0.5 block text-[0.8125rem] text-muted tabular-nums">{fmtDate(o.createdAt)}</span>
               </td>
               <td>

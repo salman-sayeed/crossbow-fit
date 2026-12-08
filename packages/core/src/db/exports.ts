@@ -1,13 +1,14 @@
 // CSV export (sysadmin, data.export). The route streams the file: it asks for one
 // keyset chunk at a time (pagination, not a query per row) until a chunk is short.
 
-import { type Actor, type Database } from "./client.ts";
+import { type Actor, type Database, placeholders } from "./client.ts";
+import { normalizeOrderNo } from "../utils/orderNo.ts";
 import { logActivity } from "./activityLogs.ts";
 
 export const EXPORT_CHUNK = 500;
 
 export const ORDER_EXPORT_COLUMNS = [
-  "order_no", "created_at", "status", "customer_name", "customer_phone", "customer_alt_phone", "customer_email",
+  "order_no", "created_at", "status", "source", "customer_name", "customer_phone", "customer_alt_phone", "customer_email",
   "address_district", "address_zone", "address_full", "address_postal_code", "address_note", "items",
   "subtotal", "delivery_charge", "discount", "coupon_code", "total", "currency",
   "payment_method", "payment_status", "payment_amount_paid", "payment_cod_amount", "payment_trx_id", "payment_sender_number",
@@ -35,6 +36,21 @@ export async function exportOrdersChunk(db: Database, range: { from: string; to:
   return { rows: results, next: results.length === EXPORT_CHUNK && last ? { at: last.created_at, id: last._id } : null };
 }
 
+/** "Export selected" on the orders list: these orders (≤ 100, order_no is unique), newest first. One query. */
+export async function exportOrdersByNo(db: Database, orderNos: readonly string[]): Promise<Row[]> {
+  const nos = [...new Set(orderNos.map((n) => normalizeOrderNo(n)).filter((n): n is string => !!n))].slice(0, 100);
+  if (!nos.length) return [];
+  const cols = ORDER_EXPORT_COLUMNS.filter((c) => c !== "items").map((c) => `o.${c}`).join(", ");
+  const { results } = await db
+    .prepare(
+      `SELECT ${cols}, (SELECT group_concat(i.sku || ' ×' || i.qty, '; ') FROM order_items i WHERE i.order_id = o.id) AS items
+       FROM orders o WHERE o.order_no IN (${placeholders(nos.length)}) ORDER BY o.created_at DESC`,
+    )
+    .bind(...nos)
+    .all<Row>();
+  return results;
+}
+
 export const PRODUCT_EXPORT_COLUMNS = [
   "product_id", "slug", "name", "status", "audience", "category", "price", "compare_at_price", "currency",
   "color_name", "sku", "size", "stock", "sold_count", "created_at",
@@ -56,7 +72,7 @@ export async function exportProductsChunk(db: Database, afterId: number): Promis
 }
 
 /** Logged before the file starts streaming. */
-export function logExport(db: Database, actor: Actor, what: "orders" | "products", details: Record<string, unknown> = {}): Promise<void> {
+export function logExport(db: Database, actor: Actor, what: "orders" | "products" | "orders_selected", details: Record<string, unknown> = {}): Promise<void> {
   return logActivity(db, actor, { action: "data.export", target: what, after: details });
 }
 

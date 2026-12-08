@@ -7,6 +7,7 @@ export const PERMISSION_GROUPS: { label: string; items: [Permission, string][] }
     label: "Orders",
     items: [
       ["orders.view", "See orders"],
+      ["orders.create", "Create orders by hand (New order)"],
       ["orders.view_contact", "See phone numbers and email"],
       ["orders.update", "Change order status, call notes"],
       ["orders.edit", "Edit order items"],

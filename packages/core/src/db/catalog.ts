@@ -87,6 +87,37 @@ export async function listAdminProducts(
   };
 }
 
+/** A product for the New order picker: active only, with its sizes and stock. */
+export interface OrderProductPick {
+  id: number;
+  name: string;
+  image: string | null;
+  price: number;
+  currency: string;
+  variants: { sku: string; size: string; color: string; stock: number }[];
+}
+
+/**
+ * New order product search: the same search as the Products list (exact SKU or
+ * the start of a name word), active products only, then their variants in one IN query.
+ */
+export async function searchProductsForOrder(db: Database, q: string, limit = 10): Promise<OrderProductPick[]> {
+  const { products } = await listAdminProducts(db, { q, status: "active" }, limit);
+  if (!products.length) return [];
+  const { results } = await db
+    .prepare(`SELECT product_id, sku, size, color, stock FROM product_variants WHERE product_id IN (${placeholders(products.length)}) ORDER BY id`)
+    .bind(...products.map((p) => p.id))
+    .all<{ product_id: number; sku: string; size: string; color: string; stock: number }>();
+  return products.map((p) => ({
+    id: p.id,
+    name: p.name,
+    image: p.image,
+    price: p.price,
+    currency: p.currency,
+    variants: results.filter((v) => v.product_id === p.id).map(({ sku, size, color, stock }) => ({ sku, size, color, stock })),
+  }));
+}
+
 export interface AdminVariant {
   id: number;
   sku: string;

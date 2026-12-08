@@ -1,5 +1,5 @@
 ---
-// Bulk "Send to courier": packed orders not booked yet → pick → Preview (address check) → Confirm. Nothing is booked before Confirm.
+// Bulk "Send to courier": packed orders not booked yet (or ?no=A,B from the orders list bulk bar: those, ticked and previewed) → pick → Preview (address check) → Confirm. Nothing is booked before Confirm.
 import { env } from "cloudflare:workers";
 import { DEFAULT_CURRENCY } from "@crossbow/core/constants";
 import { listCourierOptions } from "@crossbow/core/couriers";
@@ -18,9 +18,15 @@ const admin = await requirePagePermission(Astro, "orders.update");
 if (admin instanceof Response) return admin;
 if (!can(admin, "orders.view")) return Astro.rewrite("/403");
 const cctx = courierContext();
-const [options, packed] = await Promise.all([listCourierOptions(env.DB, cctx), listOrders(env.DB, { status: "packed", pageSize: 50 })]);
+// From the bulk bar: the selected orders (confirmed or packed, not booked). Otherwise every packed one.
+const chosen = (Astro.url.searchParams.get("no") ?? "").split(",").map((n) => n.trim()).filter(Boolean).slice(0, 50);
+const [options, packed] = await Promise.all([
+  listCourierOptions(env.DB, cctx),
+  chosen.length ? Promise.resolve({ orders: [] }) : listOrders(env.DB, { status: "packed", pageSize: 50 }),
+]);
 const currencyOf = new Map(packed.orders.map((o) => [o.orderNo, o.currency]));
-const orders = (await getCourierOrders(env.DB, packed.orders.map((o) => o.orderNo))).filter((o) => !o.consignmentId);
+const orders = (await getCourierOrders(env.DB, chosen.length ? chosen : packed.orders.map((o) => o.orderNo)))
+  .filter((o) => !o.consignmentId && (o.status === "packed" || (chosen.length > 0 && o.status === "confirmed")));
 const usable = options.filter((p) => p.capabilities.book && p.state === "closed" && !p.setupNeeded);
 const def = usable.find((p) => p.isDefault) ?? usable[0];
 const modes = providerModes(cctx);
@@ -43,8 +49,8 @@ const showPhone = can(admin, "orders.view_contact");
       </EmptyState>
     </div>
   ) : (
-    <div class="grid gap-5" data-bulk>
-      <Card title="Courier" subtitle={`${orders.length} packed ${orders.length === 1 ? "order" : "orders"} waiting`} icon="truck" tone="violet">
+    <div class="grid gap-5" data-bulk data-autopreview={chosen.length ? "1" : undefined}>
+      <Card title="Courier" subtitle={chosen.length ? `${orders.length} selected ${orders.length === 1 ? "order" : "orders"}` : `${orders.length} packed ${orders.length === 1 ? "order" : "orders"} waiting`} icon="truck" tone="violet">
         <div class="flex flex-wrap items-end gap-3">
           <div class="min-w-48 flex-1 sm:flex-none"><label class="label" for="bulk-provider">Send with</label>
             <select id="bulk-provider" class="input">{usable.map((p) => <option value={p.id} selected={p.id === def?.id}>{p.label}{modes[p.id] ? ` (${modes[p.id]})` : ""}</option>)}</select>
@@ -66,7 +72,7 @@ const showPhone = can(admin, "orders.view_contact");
                 <tr data-row={o.orderNo}>
                   <td data-stack="full">
                     <label class="flex items-center gap-3">
-                      <input type="checkbox" aria-label={`Select ${o.orderNo}`} data-pick />
+                      <input type="checkbox" aria-label={`Select ${o.orderNo}`} data-pick checked={chosen.length > 0} />
                       <a class="link md:hidden" href={`/orders/${o.orderNo}`}>{o.orderNo}</a>
                     </label>
                   </td>
@@ -174,5 +180,7 @@ const showPhone = can(admin, "orders.view_contact");
       status.textContent = `${ok} of ${list.length} booked.${ok < list.length ? " Fix and Confirm again, or book the rest from the order page." : ""}`;
       confirmBtn.disabled = false;
     });
+    // Opened from the orders list bulk bar: the chosen orders are ticked, check their areas right away.
+    if ((root as HTMLElement).dataset.autopreview) document.querySelector<HTMLButtonElement>("[data-bulk-preview]")!.click();
   }
 </script>

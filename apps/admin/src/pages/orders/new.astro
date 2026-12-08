@@ -1,0 +1,179 @@
+---
+// Admin → New order (orders.create). One screen: Customer, Items, Delivery & payment, and a summary
+// with the source and the totals. Totals come from POST /api/manual-orders/quote (the same pricing
+// code as checkout); the browser only shows them. Script: lib/new-order-client.ts.
+import { DISTRICT_OPTIONS } from "@crossbow/core/data/districts";
+import { MANUAL_ORDER_SOURCES, ORDER_SOURCE_LABEL, PAYMENT_METHODS } from "@crossbow/core/constants";
+import { can } from "@crossbow/core/permissions";
+import Base from "../../layouts/Base.astro";
+import Card from "../../components/ui/Card.astro";
+import Icon from "../../components/Icon.astro";
+import PageHeader from "../../components/ui/PageHeader.astro";
+import { requirePagePermission } from "../../lib/auth.ts";
+import { METHOD_LABEL } from "../../lib/orders-ui.ts";
+const admin = await requirePagePermission(Astro, "orders.create");
+if (admin instanceof Response) return admin;
+const canPrice = can(admin, "orders.edit");
+const canCheck = can(admin, "customers.check");
+---
+<Base title="New order">
+  <PageHeader title="New order" subtitle="For orders taken on Facebook, Instagram, WhatsApp, by phone or in person." back={{ href: "/orders", label: "Orders" }} />
+
+  <form id="new-order" class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start" novalidate
+    data-can-price={canPrice ? "1" : ""} data-can-check={canCheck ? "1" : ""}>
+    <div class="flex min-w-0 flex-col gap-6">
+      <!-- a) Customer -->
+      <Card title="Customer" subtitle="Phone first: a known customer fills in from their last order." icon="user-round" tone="blue">
+        <div class="grid gap-4 sm:grid-cols-2">
+          <div class="sm:col-span-2">
+            <label class="label" for="no-phone">Phone</label>
+            <input id="no-phone" name="customer.phone" type="tel" inputmode="tel" autocomplete="off" class="input sm:max-w-xs" placeholder="01XXXXXXXXX" required />
+            <p class="field-error" data-error="customer.phone" hidden></p>
+            <div id="no-customer" class="mt-3 grid gap-2 text-sm" hidden></div>
+          </div>
+          <div>
+            <label class="label" for="no-name">Name</label>
+            <input id="no-name" name="customer.name" class="input" maxlength="80" autocomplete="off" required />
+            <p class="field-error" data-error="customer.name" hidden></p>
+          </div>
+          <div>
+            <label class="label" for="no-email">Email <span class="font-normal text-muted">(optional)</span></label>
+            <input id="no-email" name="customer.email" type="email" class="input" maxlength="120" autocomplete="off" />
+            <p class="field-error" data-error="customer.email" hidden></p>
+          </div>
+        </div>
+      </Card>
+
+      <!-- b) Items -->
+      <Card title="Items" subtitle="Search by product name or exact SKU, then pick a size." icon="package" tone="violet">
+        <div class="relative">
+          <Icon name="search" class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-subtle" />
+          <label class="sr-only" for="no-search">Search products</label>
+          <input id="no-search" type="search" class="input pl-9" placeholder="Product name or SKU" autocomplete="off" />
+        </div>
+        <ul id="no-results" class="mt-2 divide-y divide-line rounded-[10px] border border-line" hidden></ul>
+        <p class="field-error" data-error="items" hidden></p>
+        <div id="no-lines-empty" class="mt-4 rounded-[10px] border border-dashed border-line px-4 py-6 text-center text-sm text-muted">No items yet.</div>
+        <ul id="no-lines" class="mt-4 divide-y divide-line" hidden></ul>
+        {canPrice && <p class="help mt-2">Leave the price empty to use the product price. A changed price shows as “manual price” and is logged.</p>}
+      </Card>
+
+      <!-- c) Delivery & payment -->
+      <Card title="Delivery & payment" icon="truck" tone="green">
+        <div class="grid gap-4 sm:grid-cols-2">
+          <div>
+            <label class="label" for="no-district">District</label>
+            <select id="no-district" name="address.district" class="input" required>
+              <option value="">Choose…</option>
+              {DISTRICT_OPTIONS.map((d) => <option value={d}>{d}</option>)}
+            </select>
+            <p class="field-error" data-error="address.district" hidden></p>
+          </div>
+          <fieldset id="no-zone" hidden>
+            <legend class="label">Dhaka</legend>
+            <div class="flex h-10 flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+              <label class="flex items-center gap-2"><input type="radio" name="address.zone" value="inside_dhaka" /> Dhaka city</label>
+              <label class="flex items-center gap-2"><input type="radio" name="address.zone" value="dhaka_suburb" /> Outside the city</label>
+            </div>
+            <p class="field-error" data-error="address.zone" hidden></p>
+          </fieldset>
+          <div class="sm:col-span-2">
+            <label class="label" for="no-address">Address</label>
+            <textarea id="no-address" name="address.full" class="input min-h-20" rows="2" maxlength="300" placeholder="House, road, area"></textarea>
+            <p class="field-error" data-error="address.full" hidden></p>
+          </div>
+          <div>
+            <label class="label" for="no-postal">Postal code <span class="font-normal text-muted">(optional)</span></label>
+            <input id="no-postal" name="address.postalCode" class="input" inputmode="numeric" maxlength="4" />
+            <p class="field-error" data-error="address.postalCode" hidden></p>
+          </div>
+          <div>
+            <label class="label" for="no-delivery">Delivery charge</label>
+            {canPrice
+              ? <input id="no-delivery" name="deliveryCharge" type="number" min="0" step="1" class="input" placeholder="Zone charge" />
+              : <input id="no-delivery" type="text" class="input" readonly placeholder="Choose a district" tabindex="-1" />}
+            <p class="help" id="no-zone-help">From the delivery zone.</p>
+            <p class="field-error" data-error="deliveryCharge" hidden></p>
+          </div>
+          <div class="sm:col-span-2">
+            <label class="label" for="no-note">Note <span class="font-normal text-muted">(optional, shown on the label)</span></label>
+            <input id="no-note" name="address.note" class="input" maxlength="300" />
+          </div>
+        </div>
+
+        <div class="mt-6 grid gap-4 border-t border-line pt-5 sm:grid-cols-2">
+          <fieldset class="sm:col-span-2">
+            <legend class="label">Payment method</legend>
+            <div class="flex flex-wrap gap-x-5 gap-y-2 text-sm">
+              {PAYMENT_METHODS.map((m, i) => <label class="flex items-center gap-2"><input type="radio" name="payment.method" value={m} checked={i === 0} /> {METHOD_LABEL[m]}</label>)}
+            </div>
+          </fieldset>
+          <fieldset id="no-paid" class="sm:col-span-2" hidden>
+            <legend class="label">Payment status</legend>
+            <div class="flex flex-wrap gap-x-5 gap-y-2 text-sm">
+              <label class="flex items-center gap-2"><input type="radio" name="payment.status" value="unpaid" checked /> Not received yet (verify later)</label>
+              <label class="flex items-center gap-2"><input type="radio" name="payment.status" value="verified" /> Received and checked</label>
+            </div>
+            <p class="field-error" data-error="payment.status" hidden></p>
+          </fieldset>
+          <div id="no-verified" class="grid gap-4 sm:col-span-2 sm:grid-cols-3" hidden>
+            <div>
+              <label class="label" for="no-amount">Amount received</label>
+              <input id="no-amount" name="payment.amountPaid" type="number" min="1" step="1" class="input" />
+              <p class="field-error" data-error="payment.amountPaid" hidden></p>
+            </div>
+            <div>
+              <label class="label" for="no-trx">TrxID</label>
+              <input id="no-trx" name="payment.trxId" class="input font-mono uppercase" maxlength="20" autocomplete="off" />
+              <p class="field-error" data-error="payment.trxId" hidden></p>
+            </div>
+            <div>
+              <label class="label" for="no-sender">Sender number <span class="font-normal text-muted">(optional)</span></label>
+              <input id="no-sender" name="payment.senderNumber" type="tel" class="input" autocomplete="off" />
+              <p class="field-error" data-error="payment.senderNumber" hidden></p>
+            </div>
+          </div>
+          <div>
+            <label class="label" for="no-coupon">Coupon <span class="font-normal text-muted">(optional)</span></label>
+            <input id="no-coupon" name="couponCode" class="input font-mono uppercase" maxlength="30" autocomplete="off" />
+            <p class="field-error" data-error="couponCode" hidden></p>
+          </div>
+        </div>
+      </Card>
+    </div>
+
+    <!-- Summary -->
+    <aside class="flex flex-col gap-6 lg:sticky lg:top-24">
+      <Card title="Summary" icon="wallet" tone="amber">
+        <label class="label" for="no-source">Source</label>
+        <select id="no-source" name="source" class="input" required>
+          <option value="">Where did it come from?</option>
+          {MANUAL_ORDER_SOURCES.map((s) => <option value={s}>{ORDER_SOURCE_LABEL[s]}</option>)}
+        </select>
+        <p class="field-error" data-error="source" hidden></p>
+
+        <dl id="no-totals" class="mt-5 grid grid-cols-[1fr_auto] gap-x-4 gap-y-1.5 text-sm tabular-nums">
+          <dt class="text-muted">Subtotal</dt><dd data-t="subtotal" class="text-right">—</dd>
+          <dt class="text-muted">Delivery</dt><dd data-t="deliveryCharge" class="text-right">—</dd>
+          <dt class="text-muted" data-t-row="discount" hidden>Discount</dt><dd data-t="discount" class="text-right" hidden>—</dd>
+          <dt class="border-t border-line pt-2 font-semibold">Total</dt><dd data-t="total" class="border-t border-line pt-2 text-right font-semibold">—</dd>
+          <dt class="text-muted" data-t-row="paid" hidden>Paid</dt><dd data-t="paid" class="text-right" hidden>—</dd>
+          <dt class="font-semibold">COD to collect</dt><dd data-t="codAmount" class="text-right font-semibold">—</dd>
+        </dl>
+        <p id="no-quote-error" class="alert-danger mt-4 text-sm" role="alert" hidden></p>
+
+        <label class="mt-5 flex items-start gap-2 text-sm">
+          <input type="checkbox" name="confirmed" class="mt-0.5" />
+          <span><span class="font-medium">Customer already confirmed</span><span class="block text-muted">The order starts as Confirmed and its stock is taken now.</span></span>
+        </label>
+
+        <button type="submit" class="btn btn-primary mt-5 w-full"><Icon name="check" /> Create order</button>
+      </Card>
+    </aside>
+  </form>
+</Base>
+
+<script>
+  import { initNewOrder } from "../../lib/new-order-client.ts";
+  initNewOrder();
+</script>

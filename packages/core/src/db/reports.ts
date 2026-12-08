@@ -2,7 +2,7 @@
 // Days are Dhaka days (UTC+6). Every statement filters orders by the created_at
 // index (orders_created) and runs in one db.batch().
 
-import type { OrderStatus, PaymentMethod, Section } from "../constants.ts";
+import type { OrderSource, OrderStatus, PaymentMethod, Section } from "../constants.ts";
 import type { Database } from "./client.ts";
 
 export const REPORT_RANGES = [
@@ -81,6 +81,8 @@ export interface Report {
   topProducts: { productId: number; name: string; units: number; sales: number }[];
   bySection: { section: Section; units: number; sales: number }[];
   byPayment: { method: PaymentMethod; orders: number; delivered: number; revenue: number }[];
+  /** website vs each manual source (orders.source). */
+  bySource: { source: OrderSource; orders: number; delivered: number; revenue: number }[];
 }
 
 const RANGE = "o.created_at >= ? AND o.created_at < ?";
@@ -91,7 +93,7 @@ const SECTION_SQL = `CASE WHEN EXISTS (SELECT 1 FROM section_categories sc WHERE
 
 export async function getReport(db: Database, range: Pick<ReportRange, "from" | "to">): Promise<Report> {
   const r = [range.from, range.to];
-  const [totals, perDay, top, sections, payments] = await db.batch([
+  const [totals, perDay, top, sections, payments, sources] = await db.batch([
     db.prepare(
       `SELECT count(*) AS orders,
               coalesce(sum(o.status = 'delivered'), 0) AS delivered,
@@ -119,6 +121,11 @@ export async function getReport(db: Database, range: Pick<ReportRange, "from" | 
               coalesce(sum(CASE WHEN o.status = 'delivered' THEN o.total END), 0) AS revenue
        FROM orders o WHERE ${RANGE} GROUP BY o.payment_method ORDER BY orders DESC`,
     ).bind(...r),
+    db.prepare(
+      `SELECT o.source AS source, count(*) AS orders, sum(o.status = 'delivered') AS delivered,
+              coalesce(sum(CASE WHEN o.status = 'delivered' THEN o.total END), 0) AS revenue
+       FROM orders o WHERE ${RANGE} GROUP BY o.source ORDER BY orders DESC`,
+    ).bind(...r),
   ]);
   const t = totals!.results[0] as { orders: number; delivered: number; cancelled: number; returned: number; revenue: number };
   const byDay = new Map((perDay!.results as Report["perDay"]).map((d) => [d.day, d]));
@@ -133,5 +140,6 @@ export async function getReport(db: Database, range: Pick<ReportRange, "from" | 
     topProducts: top!.results as Report["topProducts"],
     bySection: sections!.results as Report["bySection"],
     byPayment: payments!.results as Report["byPayment"],
+    bySource: sources!.results as Report["bySource"],
   };
 }

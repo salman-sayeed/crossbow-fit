@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CANCEL_REASONS, COUPON_TYPES, DELIVERY_ZONES, MAX_LINE_QTY, MAX_ORDER_LINES, ORDER_STATUSES, PAYMENT_METHODS } from "../constants.ts";
+import { CANCEL_REASONS, COUPON_TYPES, DELIVERY_ZONES, MANUAL_ORDER_SOURCES, MAX_LINE_QTY, MAX_ORDER_LINES, ORDER_STATUSES, PAYMENT_METHODS } from "../constants.ts";
 import { DISTRICTS, deliveryZoneFor } from "../data/districts.ts";
 import { amount, bdPhone, optionalText } from "./common.ts";
 import { variantInput } from "./product.ts";
@@ -36,32 +36,40 @@ const emptyToUndefined = (v: unknown) => (typeof v === "string" && v.trim() === 
  * prices, picks the zone from the district, and calculates delivery, discount
  * and totals from the database. No TrxID here: the team calls about bKash/Nagad.
  */
+const idempotencyKey = z.string().regex(/^[A-Za-z0-9-]{16,64}$/, "Reload the page and try again");
+
+const customerFields = z.object({
+  name: z.string().trim().min(2, "Enter your full name").max(80),
+  phone: bdPhone,
+  email: z.preprocess(emptyToUndefined, z.email("Enter a valid email or leave it empty").max(120).optional()),
+});
+
+const addressFields = z.object({
+  district: z.enum(DISTRICTS, "Choose your district"),
+  /** Only used for Dhaka district: inside_dhaka (city) or dhaka_suburb (outside the city). Ignored otherwise. */
+  zone: z.preprocess(emptyToUndefined, z.enum(DELIVERY_ZONES).optional()),
+  full: z.string().trim().min(10, "Add house, road and area (at least 10 characters)").max(300),
+  postalCode: z.preprocess(emptyToUndefined, z.string().trim().regex(/^\d{4}$/, "Postal codes have 4 digits").optional()),
+  note: optionalText(300),
+});
+
+const checkDhakaZone = (input: { address: { district: string; zone?: string } }, ctx: z.RefinementCtx) => {
+  if (input.address.district === "Dhaka" && !deliveryZoneFor("Dhaka", input.address.zone)) {
+    ctx.addIssue({ code: "custom", path: ["address", "zone"], message: "Choose Dhaka city or outside the city" });
+  }
+};
+
 export const checkoutInput = z
   .object({
     /** Random per checkout page load. The same key returns the same order instead of a duplicate. */
-    idempotencyKey: z.string().regex(/^[A-Za-z0-9-]{16,64}$/, "Reload the page and try again"),
-    customer: z.object({
-      name: z.string().trim().min(2, "Enter your full name").max(80),
-      phone: bdPhone,
-      email: z.preprocess(emptyToUndefined, z.email("Enter a valid email or leave it empty").max(120).optional()),
-    }),
-    address: z.object({
-      district: z.enum(DISTRICTS, "Choose your district"),
-      /** Only used for Dhaka district: inside_dhaka (city) or dhaka_suburb (outside the city). Ignored otherwise. */
-      zone: z.preprocess(emptyToUndefined, z.enum(DELIVERY_ZONES).optional()),
-      full: z.string().trim().min(10, "Add house, road and area (at least 10 characters)").max(300),
-      postalCode: z.preprocess(emptyToUndefined, z.string().trim().regex(/^\d{4}$/, "Postal codes have 4 digits").optional()),
-      note: optionalText(300),
-    }),
+    idempotencyKey,
+    customer: customerFields,
+    address: addressFields,
     items: cartItems,
     payment: z.object({ method: z.enum(PAYMENT_METHODS) }),
     couponCode: z.preprocess(emptyToUndefined, couponCode.optional()),
   })
-  .superRefine((input, ctx) => {
-    if (input.address.district === "Dhaka" && !deliveryZoneFor("Dhaka", input.address.zone)) {
-      ctx.addIssue({ code: "custom", path: ["address", "zone"], message: "Choose Dhaka city or outside the city" });
-    }
-  });
+  .superRefine(checkDhakaZone);
 export type CheckoutInput = z.infer<typeof checkoutInput>;
 
 // ---- coupons (admin) ----
@@ -168,3 +176,46 @@ export const editOrderItemsInput = z.object({
     .max(MAX_ORDER_LINES),
 });
 export type EditOrderItemsInput = z.infer<typeof editOrderItemsInput>;
+
+// ---- manual orders (Admin → New order) ----
+
+const trxId = z.string().trim().toUpperCase().regex(/^[A-Z0-9]{6,20}$/, "TrxID is 6-20 letters/digits");
+
+/**
+ * Admin → New order. Same pricing as checkout (createManualOrder); the extra
+ * fields are staff-only: source, per-line `unitPrice` and `deliveryCharge`
+ * overrides (orders.edit, checked by the route), a payment already received,
+ * and `confirmed` (customer already confirmed → stock is taken now).
+ */
+export const manualOrderInput = z
+  .object({
+    idempotencyKey,
+    source: z.enum(MANUAL_ORDER_SOURCES, "Choose where the order came from"),
+    customer: customerFields,
+    address: addressFields,
+    items: z
+      .array(cartItem.extend({ unitPrice: amount.optional() }))
+      .min(1, "Add at least one item")
+      .max(MAX_ORDER_LINES),
+    deliveryCharge: amount.optional(),
+    couponCode: z.preprocess(emptyToUndefined, couponCode.optional()),
+    payment: z.object({
+      method: z.enum(PAYMENT_METHODS),
+      /** unpaid = COD, or bKash/Nagad still to verify. verified = money already received (bKash/Nagad only). */
+      status: z.enum(["unpaid", "verified"]).default("unpaid"),
+      amountPaid: amount.optional(),
+      trxId: z.preprocess(emptyToUndefined, trxId.optional()),
+      senderNumber: z.preprocess(emptyToUndefined, bdPhone.optional()),
+    }),
+    confirmed: z.boolean().default(false),
+  })
+  .superRefine((input, ctx) => {
+    checkDhakaZone(input, ctx);
+    const p = input.payment;
+    if (p.status === "verified") {
+      if (p.method === "cod") ctx.addIssue({ code: "custom", path: ["payment", "status"], message: "COD is paid on delivery" });
+      if (!p.amountPaid) ctx.addIssue({ code: "custom", path: ["payment", "amountPaid"], message: "Enter the amount received" });
+      if (!p.trxId) ctx.addIssue({ code: "custom", path: ["payment", "trxId"], message: "Enter the TrxID" });
+    }
+  });
+export type ManualOrderInput = z.infer<typeof manualOrderInput>;
