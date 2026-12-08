@@ -2,10 +2,11 @@
 import Icon from "../../components/Icon.astro";
 import { env } from "cloudflare:workers";
 import { AUDIENCES, PRODUCT_STATUSES } from "@crossbow/core/constants";
-import { listAdminProducts, listCategories } from "@crossbow/core/db/admin";
+import { getSettings, listAdminProducts, listCategories } from "@crossbow/core/db/admin";
 import { can } from "@crossbow/core/permissions";
 import { adminProductQuery } from "@crossbow/core/schema";
 import { formatMoney } from "@crossbow/core/utils/money";
+import { marginPct } from "@crossbow/core/finance";
 import Base from "../../layouts/Base.astro";
 import EmptyState from "../../components/ui/EmptyState.astro";
 import PageHeader from "../../components/ui/PageHeader.astro";
@@ -15,10 +16,13 @@ import { thumbUrl } from "../../lib/image-uploader.ts";
 const admin = await requirePagePermission(Astro, "products.edit", "stock.edit");
 if (admin instanceof Response) return admin;
 const canEdit = can(admin, "products.edit");
+const finance = can(admin, "finance.view");
 
 const sp = Astro.url.searchParams;
 const q = adminProductQuery.parse(Object.fromEntries(sp));
-const [{ products, nextCursor }, categories] = await Promise.all([listAdminProducts(env.DB, q), listCategories(env.DB, { activeOnly: false })]);
+// Low stock level from settings (only read when that filter is on).
+const lowStock = q.stock === "low" ? (await getSettings(env.DB)).lowStockThreshold : undefined;
+const [{ products, nextCursor }, categories] = await Promise.all([listAdminProducts(env.DB, q, undefined, { cost: finance, lowStock }), listCategories(env.DB, { activeOnly: false })]);
 const withParams = (changes: Record<string, string | null>) => {
   const u = new URLSearchParams(sp);
   u.delete("cursor");
@@ -54,7 +58,7 @@ const filtered = Boolean(q.q || q.audience || q.categoryId || q.status || q.stoc
         <div><label class="label" for="status">Status</label>
           <select id="status" name="status" class="input capitalize"><option value="">Any</option>{PRODUCT_STATUSES.map((s) => <option value={s} selected={s === q.status}>{s}</option>)}</select></div>
         <div><label class="label" for="stock">Stock</label>
-          <select id="stock" name="stock" class="input"><option value="">Any</option><option value="in" selected={q.stock === "in"}>In stock</option><option value="out" selected={q.stock === "out"}>Sold out</option></select></div>
+          <select id="stock" name="stock" class="input"><option value="">Any</option><option value="in" selected={q.stock === "in"}>In stock</option><option value="out" selected={q.stock === "out"}>Sold out</option><option value="low" selected={q.stock === "low"}>Low stock (a size low or sold out)</option></select></div>
         <div class="col-span-2 md:col-span-4 xl:col-span-1"><button class="btn">Apply filters</button></div>
       </div>
     </details>
@@ -65,7 +69,7 @@ const filtered = Boolean(q.q || q.audience || q.categoryId || q.status || q.stoc
         {q.audience && <a class="filter-chip" href={withParams({ audience: null })}>{AUDIENCE_LABEL[q.audience]} <Icon name="x" class="size-3.5 text-muted" /><span class="sr-only">Remove</span></a>}
         {q.categoryId && <a class="filter-chip" href={withParams({ categoryId: null })}>{categories.find((c) => c.id === q.categoryId)?.name ?? "Category"} <Icon name="x" class="size-3.5 text-muted" /><span class="sr-only">Remove</span></a>}
         {q.status && <a class="filter-chip capitalize" href={withParams({ status: null })}>{q.status} <Icon name="x" class="size-3.5 text-muted" /><span class="sr-only">Remove</span></a>}
-        {q.stock && <a class="filter-chip" href={withParams({ stock: null })}>{q.stock === "in" ? "In stock" : "Sold out"} <Icon name="x" class="size-3.5 text-muted" /><span class="sr-only">Remove</span></a>}
+        {q.stock && <a class="filter-chip" href={withParams({ stock: null })}>{q.stock === "in" ? "In stock" : q.stock === "low" ? `Low stock (≤ ${lowStock})` : "Sold out"} <Icon name="x" class="size-3.5 text-muted" /><span class="sr-only">Remove</span></a>}
         <a href="/products" class="ml-auto text-sm font-medium text-muted hover:text-ink">Clear all</a>
       </div>
     )}
@@ -79,7 +83,7 @@ const filtered = Boolean(q.q || q.audience || q.categoryId || q.status || q.stoc
     ) : (
       <div class="overflow-x-auto">
         <table class="tbl tbl-rows tbl-stack">
-          <thead><tr><th>Product</th><th>Section</th><th>Category</th><th class="text-right">Price</th><th class="text-right">Stock</th><th>Status</th><th>Hot</th><th class="w-8"><span class="sr-only">Open</span></th></tr></thead>
+          <thead><tr><th>Product</th><th>Section</th><th>Category</th><th class="text-right">Price</th>{finance && <th class="text-right">Margin</th>}<th class="text-right">Stock</th><th>Status</th><th>Hot</th><th class="w-8"><span class="sr-only">Open</span></th></tr></thead>
           <tbody>
             {products.map((p) => (
               <tr>
@@ -95,6 +99,10 @@ const filtered = Boolean(q.q || q.audience || q.categoryId || q.status || q.stoc
                 <td data-label="Section" class="text-muted max-md:!hidden">{AUDIENCE_LABEL[p.audience]}</td>
                 <td data-label="Category" class="text-muted max-md:!hidden">{p.categoryName}</td>
                 <td data-label="Price" class="text-right font-medium whitespace-nowrap tabular-nums">{formatMoney(p.price, p.currency)}</td>
+                {finance && (() => { const m = marginPct(p.price, p.costPrice); return (
+                  <td data-label="Margin" class="text-right whitespace-nowrap tabular-nums" title={p.costPrice != null ? `Cost ${formatMoney(p.costPrice, p.currency)}` : "No cost price"}>
+                    {m === null ? <span class="text-subtle">—</span> : <span class:list={[m < 0 && "text-danger font-medium"]}>{m}%</span>}
+                  </td>); })()}
                 <td data-label="Stock" class="text-right whitespace-nowrap tabular-nums">
                   <span>{p.stockTotal === 0 ? <span class="pill pill-red">Sold out</span> : <span class="font-medium">{p.stockTotal}</span>}<span class="text-xs text-muted"> · {p.variantCount} {p.variantCount === 1 ? "size" : "sizes"}</span></span>
                 </td>

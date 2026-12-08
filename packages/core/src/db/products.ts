@@ -10,6 +10,7 @@ import {
 } from "../constants.ts";
 import type { ProductInput } from "../schema/product.ts";
 import { searchTerms } from "../utils/search.ts";
+import { stockChangeStatements } from "./stock.ts";
 import { logStatement } from "./activityLogs.ts";
 import { type Actor, type Database, isConstraintError, nowIso, parseJson, placeholders } from "./client.ts";
 import { type SizeChart, type SizeChartRow, toSizeChart } from "./sizeCharts.ts";
@@ -711,21 +712,23 @@ export async function createProduct(db: Database, input: ProductInput, actor: Ac
       db
         .prepare(
           `INSERT INTO products (slug, name, description, fabric_care, group_key, color_name, color_hex, audience,
-             category_id, price, compare_at_price, currency, images, status, featured, is_hot, size_chart_id,
+             category_id, price, compare_at_price, cost_price, currency, images, status, featured, is_hot, size_chart_id,
              meta_title, meta_description, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .bind(
           input.slug, input.name, input.description, input.fabricCare, input.groupKey, input.colorName, input.colorHex,
-          input.audience, input.categoryId, input.price, input.compareAtPrice, input.currency,
+          input.audience, input.categoryId, input.price, input.compareAtPrice, input.costPrice ?? null, input.currency,
           JSON.stringify(input.images), input.status, input.featured ? 1 : 0, input.isHot ? 1 : 0, input.sizeChartId ?? null,
           input.metaTitle, input.metaDescription, at, at,
         ),
       ...input.variants.map((v) =>
         db
-          .prepare(`INSERT INTO product_variants (product_id, sku, size, color, stock) VALUES (${productId}, ?, ?, ?, ?)`)
-          .bind(input.slug, v.sku, v.size, v.color, v.stock),
+          .prepare(`INSERT INTO product_variants (product_id, sku, size, color, stock, cost_price) VALUES (${productId}, ?, ?, ?, 0, ?)`)
+          .bind(input.slug, v.sku, v.size, v.color, v.costPrice ?? null),
       ),
+      // Starting stock goes in through the movements (db/stock.ts).
+      ...stockChangeStatements(db, input.variants.map((v) => ({ sku: v.sku, delta: v.stock })), { reason: "restock", note: "Starting stock", by: actor.id, at }),
       db
         .prepare(
           `INSERT OR IGNORE INTO product_search_terms (term, product_id)
@@ -764,6 +767,8 @@ export async function updateProduct(db: Database, id: number, input: ProductInpu
   if (clash) return { ok: false, error: "sku_taken" };
 
   const beforeVariants = (await variantsFor(db, [id])).get(id) ?? [];
+  const beforeSkus = new Set(beforeVariants.map((v) => v.sku));
+  const costGiven = input.costPrice !== undefined || input.variants.some((v) => v.costPrice !== undefined);
   const at = nowIso();
   // Search words only change with the name; skip the writes otherwise.
   const termStatements =
@@ -781,7 +786,8 @@ export async function updateProduct(db: Database, id: number, input: ProductInpu
         .prepare(
           `UPDATE products SET slug = ?, name = ?, description = ?, fabric_care = ?, group_key = ?, color_name = ?,
              color_hex = ?, audience = ?, category_id = ?, price = ?,
-             compare_at_price = ?, currency = ?, images = ?, status = ?, featured = ?, is_hot = COALESCE(?, is_hot),
+             compare_at_price = ?, cost_price = CASE WHEN ? THEN ? ELSE cost_price END,
+             currency = ?, images = ?, status = ?, featured = ?, is_hot = COALESCE(?, is_hot),
              size_chart_id = CASE WHEN ? THEN ? ELSE size_chart_id END, meta_title = ?, meta_description = ?,
              updated_at = ?
            WHERE id = ?`,
@@ -789,19 +795,27 @@ export async function updateProduct(db: Database, id: number, input: ProductInpu
         .bind(
           input.slug, input.name, input.description, input.fabricCare, input.groupKey, input.colorName, input.colorHex,
           input.audience, input.categoryId, input.price,
-          input.compareAtPrice, input.currency, JSON.stringify(input.images), input.status, input.featured ? 1 : 0,
+          input.compareAtPrice, input.costPrice === undefined ? 0 : 1, input.costPrice ?? null, input.currency, JSON.stringify(input.images), input.status, input.featured ? 1 : 0,
           input.isHot === undefined ? null : input.isHot ? 1 : 0,
           input.sizeChartId === undefined ? 0 : 1, input.sizeChartId ?? null, input.metaTitle, input.metaDescription, at, id,
         ),
       ...input.variants.map((v) =>
         db
           .prepare(
-            `INSERT INTO product_variants (product_id, sku, size, color, stock) VALUES (?, ?, ?, ?, ?)
-             ON CONFLICT (sku) DO UPDATE SET size = excluded.size, color = excluded.color
+            `INSERT INTO product_variants (product_id, sku, size, color, stock, cost_price) VALUES (?, ?, ?, ?, 0, ?)
+             ON CONFLICT (sku) DO UPDATE SET size = excluded.size, color = excluded.color,
+               cost_price = CASE WHEN ? THEN excluded.cost_price ELSE product_variants.cost_price END
              WHERE product_variants.product_id = excluded.product_id`,
           )
-          .bind(id, v.sku, v.size, v.color, v.stock),
+          .bind(id, v.sku, v.size, v.color, v.costPrice ?? null, v.costPrice === undefined ? 0 : 1),
       ),
+      // New sizes get their starting stock as movements; existing sizes keep theirs (see updateStock).
+      ...stockChangeStatements(
+        db,
+        input.variants.filter((v) => !beforeSkus.has(v.sku)).map((v) => ({ sku: v.sku, delta: v.stock })),
+        { reason: "restock", note: "Starting stock (new size)", by: actor.id, at },
+      ),
+      ...(costGiven ? [backfillCostStatement(db, id)] : []),
       // Removed variants: delete if no order uses them (index order_items_variant), else stock 0.
       db
         .prepare(
@@ -809,9 +823,12 @@ export async function updateProduct(db: Database, id: number, input: ProductInpu
              AND NOT EXISTS (SELECT 1 FROM order_items WHERE variant_id = product_variants.id)`,
         )
         .bind(id, JSON.stringify(skus)),
-      db
-        .prepare("UPDATE product_variants SET stock = 0 WHERE product_id = ? AND sku NOT IN (SELECT value FROM json_each(?)) AND stock <> 0")
-        .bind(id, JSON.stringify(skus)),
+      // Removed sizes kept for their orders go to 0 (the delete above already took the others).
+      ...stockChangeStatements(
+        db,
+        beforeVariants.filter((v) => !skus.includes(v.sku)).map((v) => ({ variantId: v.id, to: 0 })),
+        { reason: "correction", note: "Size removed", by: actor.id, at },
+      ),
       ...termStatements,
       logStatement(
         db,
@@ -826,6 +843,23 @@ export async function updateProduct(db: Database, id: number, input: ProductInpu
     throw err;
   }
   return { ok: true, id };
+}
+
+/**
+ * Order lines of this product that have no cost yet (confirmed before costs were
+ * entered) get today's cost, marked estimated. Runs after the cost is saved, in the
+ * same batch. Index order_items_variant. Lines that get a cost later at confirm
+ * overwrite it with the real snapshot.
+ */
+export function backfillCostStatement(db: Database, productId: number): D1PreparedStatement {
+  return db
+    .prepare(
+      `UPDATE order_items SET cost_estimated = 1,
+         unit_cost = (SELECT COALESCE(v.cost_price, p.cost_price) FROM product_variants v JOIN products p ON p.id = v.product_id
+                      WHERE v.id = order_items.variant_id)
+       WHERE variant_id IN (SELECT id FROM product_variants WHERE product_id = ?) AND unit_cost IS NULL`,
+    )
+    .bind(productId);
 }
 
 /** Hide a product from the store. Products are never hard-deleted here. */
@@ -878,6 +912,7 @@ export async function deleteProduct(db: Database, id: number, input: { confirmNa
   const at = nowIso();
   try {
     await db.batch([
+      db.prepare("DELETE FROM stock_movements WHERE product_id = ?").bind(id),
       db.prepare("DELETE FROM product_variants WHERE product_id = ?").bind(id),
       db.prepare("DELETE FROM products WHERE id = ?").bind(id),
       logStatement(

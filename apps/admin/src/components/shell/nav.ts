@@ -36,6 +36,7 @@ export const NAV: NavGroup[] = [
     label: "Insights",
     items: [
       { href: "/reports", label: "Reports", icon: "chart", anyOf: ["reports.view"] },
+      { href: "/expenses", label: "Expenses", icon: "wallet", anyOf: ["finance.view"] },
       { href: "/logs", label: "Activity log", icon: "list", anyOf: ["logs.view"] },
       { href: "/export", label: "Export", icon: "download", anyOf: ["data.export"] },
     ],

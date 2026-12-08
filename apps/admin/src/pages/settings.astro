@@ -61,6 +61,10 @@ const initials = (name: string | null) => (name ?? "?").split(/\s+/).filter(Bool
                 <input type="checkbox" name="storeOpen" class="toggle" checked={s.storeOpen} />
               </label>
             </Card>
+            <Card title="Low stock" subtitle="When a size counts as running low (dashboard card, daily summary push)." icon="package" tone="amber">
+              <label class="label" for="low-stock">Low at or below (pieces per size)</label>
+              <input id="low-stock" name="lowStockThreshold" type="number" min="0" max="1000" step="1" value={s.lowStockThreshold} class="input max-w-32" />
+            </Card>
             <Card title="Announcement bar" subtitle="Up to 10 messages at the top of the store, in this order. None = no bar." icon="message" tone="violet" flush>
               <Fragment slot="actions"><button type="button" class="btn btn-sm" data-ann-add><Icon name="plus" /> Add</button></Fragment>
               <ol class="grid gap-2 px-5 py-4 md:px-6" data-ann-list>
@@ -232,6 +236,7 @@ const initials = (name: string | null) => (name ?? "?").split(/\s+/).filter(Bool
   const bodies: Record<string, (f: HTMLFormElement) => unknown> = {
     general: (f) => ({
       storeOpen: val(f, "storeOpen").checked,
+      lowStockThreshold: Number(val(f, "lowStockThreshold").value) || 0,
       announcements: [...f.querySelectorAll<HTMLInputElement>("[data-ann] input")].map((i) => i.value.trim()).filter(Boolean),
     }),
     contact: (f) => ({

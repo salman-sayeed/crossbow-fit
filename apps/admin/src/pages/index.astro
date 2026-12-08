@@ -1,6 +1,6 @@
 ---
 import { env } from "cloudflare:workers";
-import { countNewContactMessages, getOrderDashboard, listOrders } from "@crossbow/core/db/admin";
+import { countLowStock, countNewContactMessages, getOrderDashboard, getSettings, listOrders } from "@crossbow/core/db/admin";
 import { can } from "@crossbow/core/permissions";
 import { formatMoney } from "@crossbow/core/utils/money";
 import Base from "../layouts/Base.astro";
@@ -18,9 +18,11 @@ if (admin instanceof Response) return admin;
 const canOrders = can(admin, "orders.view");
 const storeUrl = env.STORE_URL ?? "https://crossbowfit.studio";
 const canMessages = can(admin, "messages.view");
-const [[dash, latest], newMessages] = await Promise.all([
+const canStock = can(admin, "stock.edit") || can(admin, "products.edit");
+const [[dash, latest], newMessages, lowStock] = await Promise.all([
   canOrders ? Promise.all([getOrderDashboard(env.DB), listOrders(env.DB, { pageSize: 10 })]) : Promise.resolve([null, null] as const),
   canMessages ? countNewContactMessages(env.DB) : Promise.resolve(0),
+  canStock ? getSettings(env.DB).then((s) => countLowStock(env.DB, s.lowStockThreshold)) : Promise.resolve(null),
 ]);
 
 type Stat = { label: string; value: number | string; href: string; icon: string; color: string; alert: boolean; hint: string };
@@ -34,6 +36,10 @@ const cards: Stat[] = dash
       { label: "Today's orders", value: dash.today.count, href: `/orders?from=${new Date(Date.now() + 6 * 3_600_000).toISOString().slice(0, 10)}`, icon: "clock", color: "green", alert: false, hint: `${formatMoney(dash.today.total, "BDT")} total` },
     ]
   : [];
+if (lowStock) cards.push({
+  label: "Low stock", value: lowStock.low, href: "/products?stock=low&status=active", icon: "package", color: "amber", alert: lowStock.low > 0,
+  hint: `Sizes with ${lowStock.threshold} or fewer · ${lowStock.soldOut} sold out`,
+});
 if (canMessages) cards.push({ label: "New messages", value: newMessages, href: "/messages", icon: "message", color: "indigo", alert: newMessages > 0, hint: waiting(newMessages, "Unread in the inbox") });
 
 // Greeting and date in Dhaka time.
@@ -43,7 +49,7 @@ const greeting = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Go
 const today = now.toLocaleDateString("en-GB", { timeZone: "Asia/Dhaka", weekday: "long", day: "numeric", month: "long" });
 const firstName = admin.name.split(/\s+/)[0] ?? admin.name;
 const needAction = cards.filter((c) => c.alert).length;
-const subtitle = !canOrders && !canMessages ? today
+const subtitle = !canOrders && !canMessages && !canStock ? today
   : needAction > 0 ? `${today} · ${needAction} ${needAction === 1 ? "thing needs" : "things need"} your attention`
   : `${today} · Everything is up to date`;
 ---
@@ -53,7 +59,7 @@ const subtitle = !canOrders && !canMessages ? today
     {can(admin, "orders.create") && <Button slot="actions" variant="primary" href="/orders/new" icon="plus">New order</Button>}
   </PageHeader>
 
-  {!canOrders && !canMessages ? (
+  {!canOrders && !canMessages && !canStock ? (
     <Card>
       <EmptyState title={`Welcome, ${admin.name}`} text="Use the menu to get started." />
     </Card>

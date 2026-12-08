@@ -1,7 +1,8 @@
 ---
 import Icon from "../../components/Icon.astro";
 import { env } from "cloudflare:workers";
-import { getAdminProduct, listCategories, listColorGroups, listSizeCharts, productHasOrders } from "@crossbow/core/db/admin";
+import { getAdminProduct, listCategories, listColorGroups, listSizeCharts, listStockMovements, productHasOrders } from "@crossbow/core/db/admin";
+import { STOCK_REASONS, type StockReason } from "@crossbow/core/constants";
 import { can } from "@crossbow/core/permissions";
 import Base from "../../layouts/Base.astro";
 import EmptyState from "../../components/ui/EmptyState.astro";
@@ -20,6 +21,14 @@ const [product, categories, groups, charts] = await Promise.all([
   listSizeCharts(env.DB),
 ]);
 if (!product) Astro.response.status = 404;
+// "Stock history" tab: loaded only when open. Filters (reason, size SKU) and the page (before = id) live in the URL.
+const sp = Astro.url.searchParams;
+const historyFilter = {
+  reason: (STOCK_REASONS as readonly string[]).includes(sp.get("reason") ?? "") ? (sp.get("reason") as StockReason) : undefined,
+  sku: product?.variants.find((v) => v.sku === sp.get("sku"))?.sku,
+  before: intParam(sp.get("before") ?? undefined) ?? undefined,
+};
+const history = product && sp.get("tab") === "history" ? await listStockMovements(env.DB, product.id, historyFilter) : null;
 // Permanent delete: sysadmin only (data.delete), and only while no order uses it.
 const canDelete = !!product && can(admin, "data.delete");
 const hasOrders = canDelete ? await productHasOrders(env.DB, product!.id) : false;
@@ -57,7 +66,7 @@ const storeUrl = env.STORE_URL ?? "https://crossbowfit.studio";
           </form>
         </dialog>
       )}
-      <ProductForm product={product} categories={categories} groups={groups} charts={charts} />
+      <ProductForm product={product} categories={categories} groups={groups} charts={charts} history={history} historyFilter={historyFilter} />
     </>
   )}
 </Base>

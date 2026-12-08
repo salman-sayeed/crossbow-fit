@@ -24,8 +24,8 @@ beforeAll(async () => {
   const r = await createProduct(db, base({ metaTitle: "Best tee", sizeChartId: null }), me);
   if (!r.ok) throw new Error(r.error);
   id = r.id;
-});
-afterAll(() => t.dispose());
+}, 60_000);
+afterAll(() => t?.dispose());
 
 describe("admin catalog", () => {
   it("lists and searches by name word or SKU", async () => {

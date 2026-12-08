@@ -2,7 +2,9 @@
 // Reports (reports.view): one batch of aggregate SQL over orders created in the range (Dhaka days).
 import { env } from "cloudflare:workers";
 import { DEFAULT_CURRENCY, ORDER_SOURCE_LABEL } from "@crossbow/core/constants";
-import { REPORT_RANGES, getReport, resolveReportRange } from "@crossbow/core/db/admin";
+import { REPORT_RANGES, getProfitReport, getReport, getSizeReport, listCategories, resolveReportRange } from "@crossbow/core/db/admin";
+import ProfitTab from "../components/reports/ProfitTab.astro";
+import SizesTab from "../components/reports/SizesTab.astro";
 import { formatMoney } from "@crossbow/core/utils/money";
 import Base from "../layouts/Base.astro";
 import PageHeader from "../components/ui/PageHeader.astro";
@@ -18,7 +20,25 @@ if (admin instanceof Response) return admin;
 
 const q = Astro.url.searchParams;
 const range = resolveReportRange({ range: q.get("range"), from: q.get("from"), to: q.get("to") });
-const r = await getReport(env.DB, range);
+// Tabs: Overview, Profit (finance.view: sysadmin + admins), Sizes. Each loads only its own data.
+const finance = can(admin, "finance.view");
+const TABS = [["overview", "Overview"], ...(finance ? [["profit", "Profit"]] : []), ["sizes", "Sizes"]] as const;
+const tab = (TABS.find(([t]) => t === q.get("tab"))?.[0] ?? "overview") as "overview" | "profit" | "sizes";
+const sizeOpts = { basis: q.get("basis") === "confirmed" ? "confirmed" as const : "delivered" as const, categoryId: Number(q.get("cat")) || undefined };
+const [r, profit, sizes, categories] = await Promise.all([
+  getReport(env.DB, range),
+  tab === "profit" ? getProfitReport(env.DB, range) : null,
+  tab === "sizes" ? getSizeReport(env.DB, range, sizeOpts) : null,
+  tab === "sizes" ? listCategories(env.DB, { activeOnly: false }) : [],
+]);
+// Links keep the tab (and the size filters) when the range changes.
+const keep = (extra: Record<string, string>) => {
+  const u = new URLSearchParams(extra);
+  if (tab !== "overview") u.set("tab", tab);
+  if (tab === "sizes") { if (sizeOpts.basis === "confirmed") u.set("basis", "confirmed"); if (sizeOpts.categoryId) u.set("cat", String(sizeOpts.categoryId)); }
+  return `/reports?${u}`;
+};
+const rangeQuery: Record<string, string> = range.id === "custom" ? { range: "custom", from: range.fromDay, to: range.toDay } : { range: range.id };
 const money = (n: number) => formatMoney(n, DEFAULT_CURRENCY);
 const pct = (x: number | null) => (x === null ? "—" : `${(x * 100).toFixed(1)}%`);
 const SECTION_LABEL: Record<string, string> = { men: "Men", women: "Women", unisex: "Unisex", accessories: "Accessories" };
@@ -63,13 +83,16 @@ const ticks = n <= 1 ? [0] : [0, Math.floor((n - 1) / 2), n - 1];
       <p class="label">Date range</p>
       <nav class="flex flex-wrap gap-2" aria-label="Date range">
         {REPORT_RANGES.filter(([id]) => id !== "custom").map(([id, label]) => (
-          <a href={`/reports?range=${id}`} aria-current={range.id === id ? "page" : undefined}
+          <a href={keep({ range: id })} aria-current={range.id === id ? "page" : undefined}
             class:list={["btn btn-sm", range.id === id && "btn-primary"]}>{label}</a>
         ))}
       </nav>
     </div>
     <form method="get" class="flex flex-wrap items-end gap-2 border-t border-line pt-4 xl:border-0 xl:pt-0">
       <input type="hidden" name="range" value="custom" />
+      {tab !== "overview" && <input type="hidden" name="tab" value={tab} />}
+      {tab === "sizes" && sizeOpts.basis === "confirmed" && <input type="hidden" name="basis" value="confirmed" />}
+      {tab === "sizes" && sizeOpts.categoryId && <input type="hidden" name="cat" value={sizeOpts.categoryId} />}
       <div class="min-w-36 flex-1"><label class="label" for="r-from">From</label><input id="r-from" type="date" name="from" required value={range.fromDay} class="input" /></div>
       <div class="min-w-36 flex-1"><label class="label" for="r-to">To</label><input id="r-to" type="date" name="to" required value={range.toDay} class="input" /></div>
       <button class:list={["btn", range.id === "custom" && "btn-primary"]}>Custom range</button>
@@ -77,6 +100,16 @@ const ticks = n <= 1 ? [0] : [0, Math.floor((n - 1) / 2), n - 1];
   </div>
   {range.invalid && <p role="alert" class="alert-danger mb-6">That custom range isn't valid (From after To, or longer than a year). Showing the last 7 days.</p>}
 
+  <nav class="tabs mb-6" aria-label="Report">
+    {TABS.map(([t, label]) => (
+      <a href={`/reports?${new URLSearchParams({ ...rangeQuery, ...(t === "overview" ? {} : { tab: t }) })}`} class="tab" aria-current={t === tab ? "page" : undefined}>{label}</a>
+    ))}
+  </nav>
+
+  {tab === "profit" && profit && <ProfitTab report={profit} rangeText={rangeText} />}
+  {tab === "sizes" && sizes && <SizesTab report={sizes} categories={categories} rangeQuery={rangeQuery} categoryId={sizeOpts.categoryId} />}
+
+  {tab === "overview" && (<>
   <div class="mb-6 grid grid-cols-1 gap-4 min-[420px]:grid-cols-2 md:grid-cols-3 2xl:grid-cols-6">
     {cards.map((c) => (
       <StatCard label={c.label} value={c.value} hint={c.hint} icon={c.icon} color={c.color} trend={c.trend} spark={c.spark} />
@@ -181,4 +214,5 @@ const ticks = n <= 1 ? [0] : [0, Math.floor((n - 1) / 2), n - 1];
     </Card>
   </div>
   <p class="mt-4 flex text-[0.8125rem] text-muted items-start gap-1.5"><Icon name="info" class="mt-0.5 size-3.5 shrink-0" />Products and sections count lines of confirmed, packed, shipped and delivered orders, at item prices before coupon discounts.</p>
+  </>)}
 </Base>

@@ -1,0 +1,175 @@
+---
+// Expenses (finance.view: sysadmin + admins). One month at a time, filter by category,
+// totals per category and the last 12 months. Add/edit in a dialog, delete with confirm.
+import { env } from "cloudflare:workers";
+import { EXPENSE_CATEGORIES, EXPENSE_CATEGORY_LABEL } from "@crossbow/core/constants";
+import { dhakaToday, listExpenses, monthsBack } from "@crossbow/core/db/admin";
+import { expenseQuery } from "@crossbow/core/schema";
+import { formatMoney } from "@crossbow/core/utils/money";
+import Base from "../layouts/Base.astro";
+import Icon from "../components/Icon.astro";
+import Card from "../components/ui/Card.astro";
+import EmptyState from "../components/ui/EmptyState.astro";
+import PageHeader from "../components/ui/PageHeader.astro";
+import { requirePagePermission } from "../lib/auth.ts";
+const admin = await requirePagePermission(Astro, "finance.view");
+if (admin instanceof Response) return admin;
+
+const today = dhakaToday();
+const q = expenseQuery.parse(Object.fromEntries(Astro.url.searchParams));
+const month = q.month ?? today.slice(0, 7);
+const data = await listExpenses(env.DB, { month, category: q.category });
+const money = (n: number) => formatMoney(n, "BDT");
+const monthLabel = (m: string, long = true) =>
+  new Date(`${m}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: long ? "long" : "short", year: long ? "numeric" : "2-digit", timeZone: "UTC" });
+const dayLabel = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+const nextMonth = (() => { const [y, m] = month.split("-").map(Number) as [number, number]; return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`; })();
+const link = (changes: Record<string, string | null>) => {
+  const u = new URLSearchParams(Astro.url.searchParams);
+  for (const [k, v] of Object.entries(changes)) v ? u.set(k, v) : u.delete(k);
+  const s = u.toString();
+  return `/expenses${s ? `?${s}` : ""}`;
+};
+const monthTotal = data.byCategory.reduce((n, c) => n + c.total, 0);
+const shownTotal = data.expenses.reduce((n, e) => n + e.amount, 0);
+const maxMonth = Math.max(1, ...data.monthly.map((m) => m.total));
+// For the dialog: a new expense defaults to today if this month is shown, else the 1st.
+const defaultDate = month === today.slice(0, 7) ? today : `${month}-01`;
+---
+<Base title="Expenses">
+  <PageHeader title="Expenses" subtitle="Ads, packaging, salaries… The Profit report subtracts these.">
+    <button slot="actions" type="button" class="btn btn-primary" data-add><Icon name="plus" /> Add expense</button>
+  </PageHeader>
+
+  <div class="card mb-6 flex flex-col gap-4 p-4 md:p-5 lg:flex-row lg:items-end lg:justify-between">
+    <div class="flex items-center gap-2">
+      <a href={link({ month: monthsBack(month, 2)[0]! })} class="btn btn-sm btn-icon" aria-label="Previous month"><Icon name="chevron-left" /></a>
+      <h2 class="section-title min-w-40 text-center">{monthLabel(month)}</h2>
+      {month < today.slice(0, 7) ? <a href={link({ month: nextMonth })} class="btn btn-sm btn-icon" aria-label="Next month"><Icon name="chevron-right" /></a> : <span class="btn btn-sm btn-icon opacity-40" aria-hidden="true"><Icon name="chevron-right" /></span>}
+      {month !== today.slice(0, 7) && <a href={link({ month: null })} class="btn btn-sm">This month</a>}
+    </div>
+    <nav class="flex flex-wrap gap-2" aria-label="Category">
+      <a href={link({ category: null })} class:list={["btn btn-sm", !q.category && "btn-primary"]} aria-current={!q.category ? "page" : undefined}>All</a>
+      {EXPENSE_CATEGORIES.map((c) => (
+        <a href={link({ category: c })} class:list={["btn btn-sm", q.category === c && "btn-primary"]} aria-current={q.category === c ? "page" : undefined}>{EXPENSE_CATEGORY_LABEL[c]}</a>
+      ))}
+    </nav>
+  </div>
+
+  <div class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px] xl:items-start">
+    <Card title={q.category ? `${EXPENSE_CATEGORY_LABEL[q.category]} · ${monthLabel(month)}` : monthLabel(month)} subtitle={`${data.expenses.length} ${data.expenses.length === 1 ? "entry" : "entries"} · ${money(shownTotal)}`} icon="wallet" flush>
+      {data.expenses.length === 0 ? (
+        <EmptyState compact title="No expenses this month." text="Add one with the button above." />
+      ) : (
+        <div class="overflow-x-auto">
+          <table class="tbl tbl-stack">
+            <thead><tr><th>Date</th><th>Category</th><th>Note</th><th class="text-right">Amount</th><th><span class="sr-only">Actions</span></th></tr></thead>
+            <tbody>
+              {data.expenses.map((e) => (
+                <tr data-expense={JSON.stringify({ id: e.id, date: e.date, category: e.category, amount: e.amount, note: e.note })}>
+                  <td data-label="Date" class="whitespace-nowrap tabular-nums">{dayLabel(e.date)}</td>
+                  <td data-label="Category"><span class="pill pill-outline">{EXPENSE_CATEGORY_LABEL[e.category]}</span></td>
+                  <td data-label="Note" class="max-w-80"><span class="line-clamp-2">{e.note || <span class="text-subtle">—</span>}</span>{e.createdByName && <span class="block text-xs text-muted">by {e.createdByName}</span>}</td>
+                  <td data-label="Amount" class="text-right font-medium whitespace-nowrap tabular-nums">{money(e.amount)}</td>
+                  <td class="whitespace-nowrap text-right">
+                    <button type="button" class="btn btn-ghost btn-sm btn-icon" data-edit aria-label="Edit"><Icon name="pencil" /></button>
+                    <button type="button" class="btn btn-ghost btn-sm btn-icon" data-delete aria-label="Delete"><Icon name="trash" /></button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Card>
+
+    <div class="flex flex-col gap-6">
+      <Card title="This month by category" subtitle={money(monthTotal)} icon="chart" flush>
+        {data.byCategory.length === 0 ? <p class="px-5 py-4 text-sm text-muted md:px-6">Nothing yet.</p> : (
+          <ul class="grid gap-3 px-5 py-4 md:px-6">
+            {data.byCategory.map((c) => (
+              <li>
+                <div class="flex justify-between text-sm"><span>{EXPENSE_CATEGORY_LABEL[c.category]}</span><span class="font-medium tabular-nums">{money(c.total)}</span></div>
+                <div class="mt-1 h-1.5 overflow-hidden rounded-full bg-surface-2"><div class="h-full rounded-full bg-ink" style={`width:${(c.total / Math.max(1, monthTotal)) * 100}%`} /></div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+
+      <Card title="Monthly totals" subtitle={q.category ? `${EXPENSE_CATEGORY_LABEL[q.category]} · last 12 months` : "Last 12 months"} icon="chart">
+        <svg viewBox="0 0 120 100" preserveAspectRatio="none" class="block h-32 w-full" role="img" aria-label="Expenses per month, last 12 months">
+          <line x1="0" y1="100" x2="120" y2="100" class="stroke-line" vector-effect="non-scaling-stroke" />
+          {data.monthly.map((m, i) => {
+            const h = (m.total / maxMonth) * 96;
+            return (
+              <a href={link({ month: m.month })}>
+                <rect x={i * 10 + 1.5} y={100 - h} width="7" height={Math.max(h, 0)} rx="0.6" class:list={["transition-colors hover:fill-accent", m.month === month ? "fill-accent" : "fill-ink"]}>
+                  <title>{`${monthLabel(m.month)}: ${money(m.total)}`}</title>
+                </rect>
+              </a>
+            );
+          })}
+        </svg>
+        <div class="mt-2 flex justify-between text-2xs text-muted"><span>{monthLabel(data.monthly[0]!.month, false)}</span><span>{monthLabel(month, false)}</span></div>
+      </Card>
+    </div>
+  </div>
+
+  <dialog id="expense-dialog" class="modal w-[min(94vw,30rem)]" aria-labelledby="expense-h">
+    <form id="expense-form" class="grid gap-4 p-6" novalidate>
+      <h2 id="expense-h" class="section-title">Expense</h2>
+      <div class="grid gap-4 sm:grid-cols-2">
+        <div><label class="label" for="x-date">Date</label><input id="x-date" name="date" type="date" required max={today} class="input" data-default={defaultDate} /></div>
+        <div><label class="label" for="x-cat">Category</label>
+          <select id="x-cat" name="category" class="input">{EXPENSE_CATEGORIES.map((c) => <option value={c} selected={c === q.category}>{EXPENSE_CATEGORY_LABEL[c]}</option>)}</select></div>
+      </div>
+      <div><label class="label" for="x-amount">Amount (৳)</label><input id="x-amount" name="amount" type="number" min="1" step="1" required class="input" /></div>
+      <div><label class="label" for="x-note">Note (optional)</label><textarea id="x-note" name="note" rows="2" maxlength="300" class="input" placeholder="e.g. Facebook boost, Eid campaign"></textarea></div>
+      <div class="flex justify-end gap-2">
+        <button type="button" class="btn" data-close>Cancel</button>
+        <button class="btn btn-primary" id="expense-save">Save</button>
+      </div>
+    </form>
+  </dialog>
+</Base>
+<script>
+  import { api, confirmDialog, reloadWith, report } from "../lib/ui-client.ts";
+
+  const dlg = document.getElementById("expense-dialog") as HTMLDialogElement;
+  const form = document.getElementById("expense-form") as HTMLFormElement;
+  const field = (n: string) => form.elements.namedItem(n) as HTMLInputElement;
+  let editing: number | null = null;
+
+  const open = (e?: { id: number; date: string; category: string; amount: number; note: string }) => {
+    editing = e?.id ?? null;
+    form.reset();
+    field("date").value = e?.date ?? field("date").dataset.default!;
+    if (e) { field("category").value = e.category; field("amount").value = String(e.amount); field("note").value = e.note; }
+    document.getElementById("expense-h")!.textContent = e ? "Edit expense" : "Add expense";
+    dlg.showModal();
+    field("amount").focus();
+  };
+  document.querySelectorAll("[data-add]").forEach((b) => b.addEventListener("click", () => open()));
+  dlg.querySelector("[data-close]")!.addEventListener("click", () => dlg.close());
+
+  document.querySelectorAll<HTMLTableRowElement>("tr[data-expense]").forEach((tr) => {
+    const e = JSON.parse(tr.dataset.expense!);
+    tr.querySelector("[data-edit]")!.addEventListener("click", () => open(e));
+    tr.querySelector("[data-delete]")!.addEventListener("click", async () => {
+      if (!(await confirmDialog(`Delete this ${e.amount} expense? The activity log keeps a copy.`, "Delete"))) return;
+      if (report(await api(`/api/expenses/${e.id}`, undefined, "DELETE"))) reloadWith("Expense deleted.");
+    });
+  });
+
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    if (!form.reportValidity()) return;
+    const btn = document.getElementById("expense-save") as HTMLButtonElement;
+    btn.disabled = true;
+    const body = { date: field("date").value, category: field("category").value, amount: Number(field("amount").value), note: field("note").value };
+    const r = await api(editing ? `/api/expenses/${editing}` : "/api/expenses", body, editing ? "PUT" : "POST");
+    btn.disabled = false;
+    if (report(r)) { dlg.close(); reloadWith(editing ? "Expense saved." : "Expense added."); }
+  });
+</script>

@@ -4,8 +4,8 @@
 // Stock of existing variants is always saved through /api/products/:id/stock (guarded by the value seen).
 import Icon from "./Icon.astro";
 import RichTextEditor from "./RichTextEditor.astro";
-import { AUDIENCES, PRODUCT_STATUSES } from "@crossbow/core/constants";
-import type { AdminProduct, Category, SizeChartSummary } from "@crossbow/core/db/admin";
+import { AUDIENCES, PRODUCT_STATUSES, STOCK_REASONS, STOCK_REASON_LABEL, type StockReason } from "@crossbow/core/constants";
+import type { AdminProduct, Category, SizeChartSummary, StockMovement } from "@crossbow/core/db/admin";
 import { can } from "@crossbow/core/permissions";
 import ImageUploader from "./ImageUploader.astro";
 import { formatMoney } from "@crossbow/core/utils/money";
@@ -16,17 +16,34 @@ interface Props {
   categories: Category[];
   groups: { key: string; names: string }[];
   charts: SizeChartSummary[];
+  /** Stock history tab: null = not loaded (another tab is open). */
+  history?: { movements: StockMovement[]; nextBefore: number | null } | null;
+  historyFilter?: { reason?: StockReason; sku?: string; before?: number };
 }
-const { product: p, categories, groups, charts } = Astro.props;
+const { product: p, categories, groups, charts, history = null, historyFilter = {} } = Astro.props;
 const admin = Astro.locals.admin!;
 const canEdit = can(admin, "products.edit");
 const canStock = can(admin, "stock.edit");
-const tabs = (canEdit
-  ? [["basics", "Basics"], ["images", "Images"], ["variants", "Variants & stock"], ["details", "Details"], ["seo", "SEO"]]
-  : [["variants", "Variants & stock"]]) as [string, string][];
+// Cost price + margin: sysadmin/admins only (the API ignores cost fields from anyone else).
+const finance = canEdit && can(admin, "finance.view");
+const tabs = [
+  ...(canEdit
+    ? [["basics", "Basics"], ["images", "Images"], ["variants", "Variants & stock"], ["details", "Details"], ["seo", "SEO"]]
+    : [["variants", "Variants & stock"]]),
+  ...(p ? [["history", "Stock history"]] : []),
+] as [string, string][];
+// Stock history links keep the other filters; `before` (the page) is dropped unless given.
+const historyHref = (changes: Record<string, string | null>) => {
+  const u = new URLSearchParams({ tab: "history" });
+  if (historyFilter.reason) u.set("reason", historyFilter.reason);
+  if (historyFilter.sku) u.set("sku", historyFilter.sku);
+  for (const [k, v] of Object.entries(changes)) v ? u.set(k, v) : u.delete(k);
+  return `?${u}`;
+};
+const fmtAt = (iso: string) => new Date(iso).toLocaleString("en-GB", { timeZone: "Asia/Dhaka", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 const asked = Astro.url.searchParams.get("tab");
 const active = tabs.some(([t]) => t === asked) ? asked! : tabs[0]![0];
-const variants = p?.variants.length ? p.variants : [{ id: 0, sku: "", size: "", color: "", stock: 0 }];
+const variants = p?.variants.length ? p.variants : [{ id: 0, sku: "", size: "", color: "", stock: 0, costPrice: null }];
 const knownGroup = !p?.groupKey || groups.some((g) => g.key === p.groupKey);
 const state = p
   ? { id: p.id, featured: p.featured, currency: p.currency, status: p.status }
@@ -46,7 +63,7 @@ const H = {
 };
 ---
 <div class:list={["grid gap-6", p && "lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start"]}>
-<form id="product-form" class="min-w-0" novalidate data-can-edit={canEdit ? "1" : ""} data-can-stock={canStock ? "1" : ""} data-state={JSON.stringify(state)}>
+<form id="product-form" class="min-w-0" novalidate data-can-edit={canEdit ? "1" : ""} data-finance={finance ? "1" : ""} data-can-stock={canStock ? "1" : ""} data-state={JSON.stringify(state)}>
   <div class="tabs" role="tablist">
     {tabs.map(([t, label]) => (
       <button type="button" role="tab" id={`tab-${t}`} aria-controls={`panel-${t}`} aria-selected={t === active ? "true" : "false"} data-tab={t}
@@ -72,6 +89,10 @@ const H = {
           </select></div>
         <div><label class="label" for="f-price">Price (৳)</label><input id="f-price" name="price" type="number" min="1" step="1" required value={p?.price ?? ""} class="input" /></div>
         <div><label class="label" for="f-compare">Compare-at price (optional, shows as sale)</label><input id="f-compare" name="compareAtPrice" type="number" min="0" step="1" value={p?.compareAtPrice ?? ""} class="input" /></div>
+        {finance && (
+          <div><label class="label" for="f-cost">Cost price (৳, admins only)</label><input id="f-cost" name="costPrice" type="number" min="0" step="1" value={p?.costPrice ?? ""} class="input" />
+            <p class="help" id="f-margin" data-currency={p?.currency ?? "BDT"}>What one piece costs you. Order lines keep the cost of the day they are confirmed.</p></div>
+        )}
         <div><label class="label" for="f-status">Status</label>
           <select id="f-status" name="status" class="input capitalize">{PRODUCT_STATUSES.map((s) => <option value={s} selected={s === state.status}>{s}</option>)}</select>
           <p class="help">Draft and archived products are hidden from the store.</p></div>
@@ -89,16 +110,18 @@ const H = {
   )}
 
   <section role="tabpanel" id="panel-variants" aria-labelledby="tab-variants" hidden={active !== "variants"} class="card overflow-hidden">
-        <header class="card-h"><div class="flex min-w-0 items-center gap-3"><span class="icon-tile tone-neutral"><Icon name={H.variants.icon} class="size-[1.125rem]" /></span><div class="min-w-0"><h2 class="section-title">{H.variants.title}</h2><p class="mt-0.5 text-sm text-muted">{H.variants.hint}</p></div></div></header>
+        <header class="card-h"><div class="flex min-w-0 items-center gap-3"><span class="icon-tile tone-neutral"><Icon name={H.variants.icon} class="size-[1.125rem]" /></span><div class="min-w-0"><h2 class="section-title">{H.variants.title}</h2><p class="mt-0.5 text-sm text-muted">{H.variants.hint}</p></div></div>
+          {p && canStock && p.variants.length > 0 && <button type="button" class="btn btn-sm shrink-0" data-restock><Icon name="plus" /> Restock</button>}</header>
         <div class="">
     <div class="overflow-x-auto">
       <table class="tbl tbl-stack md:[&_td]:px-3 md:[&_th]:px-3">
-        <thead><tr><th>Size</th><th>SKU</th><th class="text-right">Stock</th><th></th>{canEdit && <th></th>}</tr></thead>
+        <thead><tr><th>Size</th><th>SKU</th>{finance && <th class="text-right" title="Leave empty to use the product's cost price">Cost override</th>}<th class="text-right">Stock</th><th></th>{canEdit && <th></th>}</tr></thead>
         <tbody id="variants">
           {variants.map((v) => (
             <tr data-variant-id={v.id || ""} data-stock-from={v.id ? v.stock : ""}>
               <td data-label="Size"><input name="size" value={v.size} maxlength="20" class="input w-20" readonly={!canEdit} aria-label="Size" placeholder="M" /></td>
               <td data-label="SKU"><input name="sku" value={v.sku} maxlength="40" class="input w-44 uppercase" readonly={!canEdit} aria-label="SKU" data-auto={v.sku ? "" : "1"} /></td>
+              {finance && <td class="text-right" data-label="Cost override"><input name="variantCost" type="number" min="0" step="1" value={v.costPrice ?? ""} class="input w-24 text-right" aria-label="Cost override" placeholder="—" /></td>}
               <td class="text-right" data-label="Stock"><input name="stock" type="number" min="0" max="100000" step="1" value={v.stock} class="input w-20 text-right" readonly={!canEdit && !canStock} aria-label="Stock" /></td>
               <td><button type="button" class="btn btn-sm" data-plus10 disabled={!canEdit && !canStock}>+10</button></td>
               {canEdit && <td><button type="button" class="btn btn-ghost btn-sm btn-icon" data-remove-variant aria-label="Remove size"><Icon name="x" /></button></td>}
@@ -152,7 +175,50 @@ const H = {
     </>
   )}
 
-  <div class="savebar">
+  {p && (
+    <section role="tabpanel" id="panel-history" aria-labelledby="tab-history" hidden={active !== "history"} class="card overflow-hidden" data-loaded={history ? "1" : ""}>
+      <header class="card-h"><div class="flex min-w-0 items-center gap-3"><span class="icon-tile tone-neutral"><Icon name="list" class="size-[1.125rem]" /></span><div class="min-w-0"><h2 class="section-title">Stock history</h2><p class="mt-0.5 text-sm text-muted">Every change to this product's stock: orders, edits, restocks.</p></div></div></header>
+      <div class="flex flex-col gap-3 border-b border-line px-5 py-4 md:px-6">
+        <nav class="flex flex-wrap gap-2" aria-label="Reason">
+          <a href={historyHref({ reason: null, before: null })} class:list={["btn btn-sm", !historyFilter.reason && "btn-primary"]}>All reasons</a>
+          {STOCK_REASONS.map((r) => <a href={historyHref({ reason: r, before: null })} class:list={["btn btn-sm", historyFilter.reason === r && "btn-primary"]}>{STOCK_REASON_LABEL[r]}</a>)}
+        </nav>
+        {p.variants.length > 1 && (
+          <nav class="flex flex-wrap gap-2" aria-label="Size">
+            <a href={historyHref({ sku: null, before: null })} class:list={["btn btn-sm", !historyFilter.sku && "btn-primary"]}>All sizes</a>
+            {p.variants.map((v) => <a href={historyHref({ sku: v.sku, before: null })} class:list={["btn btn-sm", historyFilter.sku === v.sku && "btn-primary"]}>{v.size || v.sku}</a>)}
+          </nav>
+        )}
+      </div>
+      {history && (history.movements.length === 0 ? (
+        <p class="px-5 py-6 text-sm text-muted md:px-6">{historyFilter.reason || historyFilter.sku ? "Nothing matches these filters." : "No stock changes recorded yet."}</p>
+      ) : (
+        <div class="overflow-x-auto">
+          <table class="tbl tbl-stack">
+            <thead><tr><th>When</th><th>Size</th><th>Reason</th><th class="text-right">Change</th><th class="text-right">After</th><th>By / note</th></tr></thead>
+            <tbody>{history.movements.map((m) => (
+              <tr>
+                <td data-label="When" class="whitespace-nowrap text-sm tabular-nums">{fmtAt(m.at)}</td>
+                <td data-label="Size" class="whitespace-nowrap">{p.variants.find((v) => v.sku === m.sku)?.size || m.sku}<span class="block text-xs text-muted">{m.sku}</span></td>
+                <td data-label="Reason">{STOCK_REASON_LABEL[m.reason]}{m.ref && <> · <a class="link" href={`/orders/${m.ref}`}>{m.ref}</a></>}</td>
+                <td data-label="Change" class:list={["text-right font-medium tabular-nums", m.change < 0 ? "text-danger" : "text-[var(--green)]"]}>{m.change > 0 ? `+${m.change}` : m.change}</td>
+                <td data-label="After" class="text-right tabular-nums">{m.stockAfter}</td>
+                <td data-label="By / note" class="max-w-64 text-sm">{m.byName ?? (m.by === null ? "System" : `#${m.by}`)}{m.note && <span class="block text-xs text-muted">{m.note}</span>}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      ))}
+      {history && (historyFilter.before || history.nextBefore) && (
+        <div class="flex items-center justify-between gap-2 border-t border-line px-4 py-3 md:px-5">
+          {historyFilter.before ? <a href={historyHref({ before: null })} class="btn btn-sm"><Icon name="chevron-left" /> Newest</a> : <span />}
+          {history.nextBefore && <a href={historyHref({ before: String(history.nextBefore) })} class="btn btn-sm">Older <Icon name="chevron-right" /></a>}
+        </div>
+      )}
+    </section>
+  )}
+
+  <div class="savebar" id="savebar" hidden={active === "history"}>
     <span id="dirty-note" class="savebar-dirty" hidden>Unsaved changes</span>
     <span class="savebar-actions"><button type="button" class="btn btn-ghost" data-discard>Discard</button><button type="submit" class="btn btn-primary" id="save-btn">{p ? (canEdit ? "Save product" : "Save stock") : "Create product"}</button></span>
   </div>
@@ -186,6 +252,23 @@ const H = {
 )}
 </div>
 
+{p && canStock && p.variants.length > 0 && (
+  <dialog id="restock-dialog" class="modal w-[min(94vw,30rem)]" aria-labelledby="restock-h">
+    <form id="restock-form" class="grid gap-4 p-6" novalidate>
+      <div><h2 id="restock-h" class="section-title">Restock</h2><p class="mt-1 text-sm text-muted">Pieces that came in, per size. Saved as a "Restock" in the stock history.</p></div>
+      <table class="tbl">
+        <thead><tr><th>Size</th><th class="text-right">Now</th><th class="text-right">Add</th></tr></thead>
+        <tbody>{p.variants.map((v) => (
+          <tr><td>{v.size || v.sku}</td><td class="text-right tabular-nums text-muted">{v.stock}</td>
+            <td class="text-right"><input type="number" min="0" max="10000" step="1" class="input ml-auto w-24 text-right" data-restock-variant={v.id} aria-label={`Add to ${v.size || v.sku}`} placeholder="0" /></td></tr>
+        ))}</tbody>
+      </table>
+      <div><label class="label" for="restock-note">Note (optional)</label><input id="restock-note" maxlength="200" class="input" placeholder="e.g. Batch from the factory, 12 Dec" /></div>
+      <div class="flex justify-end gap-2"><button type="button" class="btn" data-restock-close>Cancel</button><button class="btn btn-primary" id="restock-save">Add to stock</button></div>
+    </form>
+  </dialog>
+)}
+
 <script>
   import { api, confirmDialog, guardUnsaved, reloadWith, toast } from "../lib/ui-client.ts";
   import { uploaderValue } from "../lib/image-uploader.ts";
@@ -194,6 +277,8 @@ const H = {
   if (form) {
     const st = JSON.parse(form.dataset.state!) as { id: number | null; featured: boolean; currency: string; status: string };
     const canEdit = !!form.dataset.canEdit;
+    const finance = !!form.dataset.finance;
+    const numOrNull = (v: string) => (v.trim() === "" ? null : Number(v));
     const $ = <T extends HTMLElement = HTMLInputElement>(name: string) => form.querySelector<T>(`[name="${name}"]`);
     const val = (name: string) => ($(name)?.value ?? "").trim();
     let dirty = false;
@@ -211,11 +296,44 @@ const H = {
         b.setAttribute("aria-selected", String(on));
         document.getElementById(`panel-${b.dataset.tab}`)!.hidden = !on;
       }
+      document.getElementById("savebar")!.hidden = t === "history"; // nothing to save there
       const u = new URL(location.href);
       u.searchParams.set("tab", t);
       history.replaceState(null, "", u);
     };
-    tabButtons.forEach((b) => b.addEventListener("click", () => show(b.dataset.tab!)));
+    tabButtons.forEach((b) => b.addEventListener("click", () => {
+      // Stock history is read on the server: open it with a page load the first time.
+      const panel = document.getElementById(`panel-${b.dataset.tab}`);
+      if (b.dataset.tab === "history" && !panel?.dataset.loaded) { location.search = "?tab=history"; return; }
+      show(b.dataset.tab!);
+    }));
+
+    // Restock dialog (outside the form, so it doesn't mark the form dirty)
+    const rdlg = document.getElementById("restock-dialog") as HTMLDialogElement | null;
+    if (rdlg && st.id) {
+      const rform = document.getElementById("restock-form") as HTMLFormElement;
+      document.querySelector("[data-restock]")?.addEventListener("click", () => {
+        if (dirty) return toast("Save or discard your changes first.", "error");
+        rform.reset();
+        rdlg.showModal();
+      });
+      rdlg.querySelector("[data-restock-close]")!.addEventListener("click", () => rdlg.close());
+      rform.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const lines = [...rform.querySelectorAll<HTMLInputElement>("[data-restock-variant]")]
+          .map((i) => ({ variantId: Number(i.dataset.restockVariant), qty: Number(i.value) || 0 }))
+          .filter((l) => l.qty > 0);
+        if (!lines.length) return toast("Type how many pieces came in for at least one size.", "error");
+        const btn = document.getElementById("restock-save") as HTMLButtonElement;
+        btn.disabled = true;
+        const note = (document.getElementById("restock-note") as HTMLInputElement).value.trim();
+        const r = await api(`/api/products/${st.id}/restock`, { lines, note });
+        btn.disabled = false;
+        if (!r.ok) return toast(r.message, "error");
+        rdlg.close();
+        reloadWith(`Added ${lines.reduce((n, l) => n + l.qty, 0)} pieces.`);
+      });
+    }
 
     // Slug and SKUs follow the name until edited by hand
     const slugify = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80);
@@ -262,6 +380,18 @@ const H = {
       markDirty();
     });
 
+    // Margin hint next to the cost price
+    const marginEl = document.getElementById("f-margin");
+    const showMargin = () => {
+      if (!marginEl) return;
+      const price = Number(val("price")), cost = numOrNull(val("costPrice"));
+      if (cost === null || !price) return;
+      marginEl.textContent = `Margin ${Math.round(((price - cost) / price) * 1000) / 10}% (${price - cost} a piece before fees). Order lines keep the cost of the day they are confirmed.`;
+    };
+    $("price")?.addEventListener("input", showMargin);
+    $("costPrice")?.addEventListener("input", showMargin);
+    showMargin();
+
     // Colour
     const hex = $("colorHex");
     const pick = document.getElementById("f-hex-pick") as HTMLInputElement | null;
@@ -277,6 +407,7 @@ const H = {
         size: tr.querySelector<HTMLInputElement>("[name=size]")!.value.trim(),
         sku: tr.querySelector<HTMLInputElement>("[name=sku]")!.value.trim().toUpperCase(),
         stock: Number(tr.querySelector<HTMLInputElement>("[name=stock]")!.value) || 0,
+        cost: numOrNull(tr.querySelector<HTMLInputElement>("[name=variantCost]")?.value ?? ""),
       }));
 
     const saveStock = async (id: number) => {
@@ -305,7 +436,8 @@ const H = {
           price: Number(val("price")) || 0, compareAtPrice: val("compareAtPrice") ? Number(val("compareAtPrice")) : null,
           currency: st.currency, status, featured: st.featured, isHot: !!$("isHot")?.checked,
           images: uploaderValue("product-images"),
-          variants: rows().map((r) => ({ sku: r.sku, size: r.size, color: val("colorName"), stock: r.stock })),
+          variants: rows().map((r) => ({ sku: r.sku, size: r.size, color: val("colorName"), stock: r.stock, ...(finance ? { costPrice: r.cost } : {}) })),
+          ...(finance ? { costPrice: numOrNull(val("costPrice")) } : {}),
           description: val("description"), fabricCare: val("fabricCare"),
           colorName: val("colorName") || null, colorHex: val("colorHex") ? val("colorHex").toUpperCase() : null,
           groupKey: group || null, sizeChartId: val("sizeChartId") ? Number(val("sizeChartId")) : null,

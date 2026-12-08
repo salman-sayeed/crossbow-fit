@@ -1,6 +1,6 @@
 ---
 import { env } from "cloudflare:workers";
-import { EDITABLE_ORDER_STATUSES, getAdminNames, getCustomerHistory, getLatestPhoneCheck, getOrder } from "@crossbow/core/db/admin";
+import { EDITABLE_ORDER_STATUSES, getAdminNames, getCustomerHistory, getLatestPhoneCheck, getOrder, getOrderFinance } from "@crossbow/core/db/admin";
 import type { PhoneCheckResults, PhoneRisk as Risk } from "@crossbow/core/couriers";
 import { ORDER_SOURCE_LABEL, ORDER_STATUS_TRANSITIONS } from "@crossbow/core/constants";
 import { can } from "@crossbow/core/permissions";
@@ -37,6 +37,9 @@ const cctx = courierContext();
 const [courierOptions, courierOrder, courierEvents] = raw
   ? await Promise.all([listCourierOptions(env.DB, cctx), getCourierOrders(env.DB, [raw.orderNo]).then((l) => l[0] ?? null), listCourierEvents(env.DB, raw.id)])
   : [[], null, []];
+// Profit (finance.view only: sysadmin + admins). Never loaded for anyone else.
+const fin = raw && can(admin, "finance.view") ? await getOrderFinance(env.DB, raw.orderNo) : null;
+const PROFIT_LABEL = { sale: "Profit", open: "Expected profit", loss: "Loss", none: "Profit" } as const;
 const names = o
   ? await getAdminNames(env.DB, [
       ...o.statusHistory.map((h) => h.by),
@@ -284,6 +287,27 @@ const initials = o ? o.customer.name.split(/\s+/).filter(Boolean).slice(0, 2).ma
             {canCod && <div class="border-t border-line px-5 py-4 md:px-6"><button type="button" id="cod-collected" class="btn btn-primary w-full">Mark COD collected ({money(o.payment.codAmount)})</button></div>}
           </Card>
 
+          {fin && (
+            <Card title={PROFIT_LABEL[fin.breakdown.kind]} subtitle={fin.breakdown.kind === "open" ? "If it is delivered" : fin.breakdown.kind === "none" && ["placed", "unreachable"].includes(fin.status) ? "Counted once confirmed" : undefined} icon="wallet" flush>
+              <span slot="actions" class:list={["pill tabular-nums", fin.breakdown.profit < 0 ? "pill-red" : fin.breakdown.profit > 0 ? "pill-green" : "pill-outline"]}>{money(fin.breakdown.profit)}</span>
+              <dl class="grid grid-cols-[1fr_auto] gap-x-6 gap-y-1.5 px-5 py-4 text-sm tabular-nums md:px-6">
+                <dt class="text-muted">Items revenue</dt><dd class="text-right">{money(fin.breakdown.itemsRevenue)}</dd>
+                <dt class="text-muted">Discount</dt><dd class="text-right">− {money(fin.breakdown.discount)}</dd>
+                <dt class="text-muted">Items cost{fin.costEstimated && <span class="pill pill-outline ml-1.5" title="Filled in from the cost price after the order was confirmed">estimated</span>}</dt><dd class="text-right">− {money(fin.breakdown.itemsCost)}</dd>
+                <dt class="text-muted">Courier fees</dt><dd class="text-right">− {money(fin.breakdown.courierFees)}</dd>
+                <dt class="text-muted">Delivery charge</dt><dd class="text-right">+ {money(fin.breakdown.deliveryCharge)}</dd>
+                <dt class="border-t border-line pt-1.5 font-medium">{PROFIT_LABEL[fin.breakdown.kind]}</dt><dd class:list={["border-t border-line pt-1.5 text-right font-semibold", fin.breakdown.profit < 0 && "text-danger"]}>{money(fin.breakdown.profit)}</dd>
+              </dl>
+              {fin.costMissing && <p class="border-t border-line px-5 py-3 text-[0.8125rem] text-muted md:px-6">Some items have no cost price yet: set it on the product and this order gets it (marked estimated).</p>}
+              {["returned", "cancelled"].includes(fin.status) && <p class="border-t border-line px-5 py-3 text-[0.8125rem] text-muted md:px-6">{fin.restocked ? "Items went back to stock, so only the courier fees are lost." : "Returned after delivery: items were not put back to stock, so their cost counts."}</p>}
+              <form id="fees-form" class="grid grid-cols-2 gap-3 border-t border-line px-5 py-4 md:px-6">
+                <div><label class="label" for="fee-courier">Courier fee</label><input id="fee-courier" name="courierFee" type="number" min="0" step="1" value={fin.courierFee ?? ""} class="input" /></div>
+                <div><label class="label" for="fee-cod">COD fee</label><input id="fee-cod" name="codFee" type="number" min="0" step="1" value={fin.codFee ?? ""} class="input" /></div>
+                <button class="btn btn-sm col-span-2 justify-self-start">Save fees</button>
+              </form>
+            </Card>
+          )}
+
           <!-- Courier -->
           <Card title="Courier" subtitle={o.courier ? o.courier.name : "Not set"} icon="truck" tone="violet" flush>
             {courierOrder && (courierOptions.length > 0 || courierOrder.consignmentId || courierEvents.length > 0 || courierOrder.flags.length > 0) && (
@@ -380,6 +404,15 @@ const initials = o ? o.customer.name.split(/\s+/).filter(Boolean).slice(0, 2).ma
     });
 
     // COD collected
+    const feesForm = document.getElementById("fees-form") as HTMLFormElement | null;
+    feesForm?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const n = (name: string) => { const v = (feesForm.elements.namedItem(name) as HTMLInputElement).value.trim(); return v === "" ? null : Number(v); };
+      busy(feesForm.querySelector("button"), async () => {
+        if (report(await api(`${base}/fees`, { courierFee: n("courierFee"), codFee: n("codFee") }))) reloadWith("Fees saved.");
+      });
+    });
+
     document.getElementById("cod-collected")?.addEventListener("click", async (e) => {
       if (!(await confirmDialog("Mark the COD amount as collected from the courier?", "Mark collected", false))) return;
       busy(e.currentTarget as HTMLButtonElement, async () => {

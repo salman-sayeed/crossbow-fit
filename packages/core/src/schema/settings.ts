@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  LOW_STOCK_DEFAULT,
   DEFAULT_CURRENCY,
   DELIVERY_ZONES,
   HERO_INTERVAL,
@@ -86,6 +87,8 @@ export const settingsSchema = z.object({
     .trim()
     .max(300)
     .default("Usually delivered in 1–2 days inside Dhaka and 3–5 days outside Dhaka."),
+  /** A size with this many or fewer left counts as low stock (dashboard, daily push). */
+  lowStockThreshold: z.number().int().min(0).max(1000).default(LOW_STOCK_DEFAULT),
   /** Home page hero: seconds between slides. */
   heroInterval: z.number().int().min(HERO_INTERVAL.min).max(HERO_INTERVAL.max).default(HERO_INTERVAL.default),
   /** Home page hero: the image beside the carousel (desktop only). Empty imageKey = none. */
@@ -138,7 +141,7 @@ export const heroSettingsInput = (patchOf(settingsSchema.pick(HOMEPAGE_FIELDS)) 
  * Delivery and Payments are sysadmin only (settings.delivery / settings.payments).
  */
 export const SETTINGS_TABS = {
-  general: { label: "General", permission: "settings.edit", input: settingsSchema.pick({ storeOpen: true, announcements: true }).required() },
+  general: { label: "General", permission: "settings.edit", input: settingsSchema.pick({ storeOpen: true, announcements: true, lowStockThreshold: true }).required() },
   contact: { label: "Contact & social", permission: "settings.edit", input: settingsSchema.pick({ contact: true, socials: true }).required() },
   delivery: { label: "Delivery", permission: "settings.delivery", input: settingsSchema.pick({ deliveryZones: true, deliveryNote: true }).required() },
   payments: { label: "Payments", permission: "settings.payments", input: settingsSchema.pick({ paymentNumbers: true, paymentMethods: true }).required() },

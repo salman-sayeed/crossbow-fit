@@ -23,6 +23,7 @@ import { loadCartVariants, mergeCartItems } from "./cart.ts";
 import { type Actor, type Database, isConstraintError, nowIso, parseJson, placeholders } from "./client.ts";
 import { type CouponCheck, validateCoupon } from "./coupons.ts";
 import { isPhoneBlocked } from "./customers.ts";
+import { type StockGuard, type StockMeta, stockChangeStatements } from "./stock.ts";
 import { getSettings } from "./settings.ts";
 import type { Settings } from "../schema/settings.ts";
 
@@ -383,13 +384,17 @@ export async function priceOrder(
  */
 function stockStatements(
   db: Database,
-  items: readonly OrderItem[],
+  items: readonly Pick<OrderItem, "variantId" | "productId" | "qty">[],
   change: "reduce" | "restore",
-  guard: { sql: string; params: readonly (string | number)[] } = { sql: "1", params: [] },
+  meta: StockMeta,
+  guard: StockGuard = { sql: "1", params: [] },
 ): D1PreparedStatement[] {
-  const sign = change === "reduce" ? "-" : "+";
-  const statements = items.map((item) =>
-    db.prepare(`UPDATE product_variants SET stock = stock ${sign} ? WHERE id = ? AND ${guard.sql}`).bind(item.qty, item.variantId, ...guard.params),
+  // Stock + its stock_movements rows (db/stock.ts, the one place stock changes).
+  const statements = stockChangeStatements(
+    db,
+    items.map((i) => ({ variantId: i.variantId, delta: change === "reduce" ? -i.qty : i.qty })),
+    meta,
+    guard,
   );
   // sold_count ("Popular" sort) moves with the stock: one UPDATE per product, not per line.
   const soldByProduct = new Map<number, number>();
@@ -406,6 +411,27 @@ function stockStatements(
     );
   }
   return statements;
+}
+
+/**
+ * Snapshot each line's cost (variant override, else product cost) when the order takes
+ * stock, so later cost changes never rewrite this order's profit. `orderIdSql` = an id
+ * or a subquery, with its params; `guard` as in stockStatements.
+ */
+function costSnapshotStatement(
+  db: Database,
+  orderIdSql: string,
+  orderIdParams: readonly (string | number)[],
+  guard: { sql: string; params: readonly (string | number)[] } = { sql: "1", params: [] },
+): D1PreparedStatement {
+  return db
+    .prepare(
+      `UPDATE order_items SET cost_estimated = 0,
+         unit_cost = (SELECT COALESCE(v.cost_price, p.cost_price) FROM product_variants v JOIN products p ON p.id = v.product_id
+                      WHERE v.id = order_items.variant_id)
+       WHERE order_id = ${orderIdSql} AND ${guard.sql}`,
+    )
+    .bind(...orderIdParams, ...guard.params);
 }
 
 interface NewOrder {
@@ -474,7 +500,8 @@ async function insertOrder(db: Database, o: NewOrder): Promise<InsertOrderResult
     if (o.status === "confirmed") {
       statements.push(
         db.prepare(`INSERT INTO order_status_history (order_id, status, at, by) VALUES (${orderId}, 'confirmed', ?, ?)`).bind(orderNo, at, by),
-        ...stockStatements(db, priced.items, "reduce"),
+        ...stockStatements(db, priced.items, "reduce", { reason: "manual_order", ref: orderNo, by, at }),
+        costSnapshotStatement(db, orderId, [orderNo]),
       );
     }
     if (o.log && o.actor) statements.push(logStatement(db, o.actor, o.log(orderNo), at));
@@ -1106,7 +1133,11 @@ function statusChangeStatements(
 
   const stock = stockChangeFor(from, to);
   const stockLines = stock ? items.map((i) => ({ sku: i.sku, qty: i.qty })) : undefined;
-  if (stock) statements.push(...stockStatements(db, items, stock, { sql: guard, params: [order.id, from] }));
+  if (stock) {
+    const reason = stock === "reduce" ? "order_confirmed" : to === "cancelled" ? "order_cancelled" : "returned";
+    statements.push(...stockStatements(db, items, stock, { reason, ref: order.order_no, by: actor.id, at }, { sql: guard, params: [order.id, from] }));
+  }
+  if (stock === "reduce") statements.push(costSnapshotStatement(db, "?", [order.id], { sql: guard, params: [order.id, from] }));
 
   // A cancelled order gives its coupon use back (used_count went up when it was placed).
   if (to === "cancelled" && order.coupon_code) {

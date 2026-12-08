@@ -17,7 +17,7 @@ beforeAll(async () => {
   t = await createTestDb();
   db = t.db;
   await insertTestAdmin(db);
-});
+}, 60_000);
 afterAll(() => t?.dispose());
 
 describe("home_sections", () => {

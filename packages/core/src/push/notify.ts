@@ -3,6 +3,8 @@
 import { contactTopicLabel } from "../constants.ts";
 import { countNewContactMessages } from "../db/contactMessages.ts";
 import { getOrderDashboard } from "../db/orders.ts";
+import { getSettings } from "../db/settings.ts";
+import { countLowStock } from "../db/stock.ts";
 import { type PushOrderInfo, type PushRecipient, getContactMessageForPush, getOrderForPush, listPushRecipients, recordPushOutcomes } from "../db/push.ts";
 import type { Database } from "../db/client.ts";
 import { type CourierProblem, type PushMessage, type PushType, type StoreNotifyEvent, canReceive } from "../notifications.ts";
@@ -101,7 +103,11 @@ async function handleCourierProblem(db: Database, cfg: PushConfig, p: CourierPro
 
 async function handleDailySummary(db: Database, cfg: PushConfig): Promise<DispatchResult> {
   const now = cfg.now?.() ?? new Date();
-  const [d, messages] = await Promise.all([getOrderDashboard(db, now), countNewContactMessages(db)]);
+  const [d, messages, low] = await Promise.all([
+    getOrderDashboard(db, now),
+    countNewContactMessages(db),
+    getSettings(db).then((s) => countLowStock(db, s.lowStockThreshold)),
+  ]);
   const parts = [
     `${d.today.count} order${d.today.count === 1 ? "" : "s"} today (${formatMoney(d.today.total, "BDT")})`,
     d.placed ? `${d.placed} to call` : "",
@@ -112,6 +118,7 @@ async function handleDailySummary(db: Database, cfg: PushConfig): Promise<Dispat
   return dispatch(db, cfg, (r) => {
     if (!wants(r, "daily_summary")) return null;
     const extra = messages && can(r, "messages.view") ? [`${messages} new message${messages === 1 ? "" : "s"}`] : [];
+    if (low.low && (can(r, "stock.edit") || can(r, "products.edit"))) extra.push(`${low.low} size${low.low === 1 ? "" : "s"} low on stock`);
     return { title: "Today at Crossbow Fit", body: [...parts, ...extra].join(" · "), url: "/", tag: `summary-${day}` };
   });
 }

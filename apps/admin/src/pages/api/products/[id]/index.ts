@@ -2,7 +2,8 @@ import type { APIRoute } from "astro";
 import { env } from "cloudflare:workers";
 import { archiveProduct, updateProduct } from "@crossbow/core/db/admin";
 import { json } from "@crossbow/core/http";
-import { productInput } from "@crossbow/core/schema";
+import { productInput, withoutCost } from "@crossbow/core/schema";
+import { can } from "@crossbow/core/permissions";
 import { requirePermission } from "../../../../lib/auth.ts";
 import { PRODUCT_ERRORS } from "../../../../lib/products.ts";
 import { failWith, intParam, parseBody } from "../../../../lib/route.ts";
@@ -15,7 +16,8 @@ export const PUT: APIRoute = async (ctx) => {
   if (!id) return failWith(PRODUCT_ERRORS, "not_found");
   const body = await parseBody(ctx.request, productInput, 64_000);
   if (!body.ok) return body.response;
-  const r = await updateProduct(env.DB, id, body.data, admin);
+  // Cost fields only from finance.view; for anyone else they keep their saved values.
+  const r = await updateProduct(env.DB, id, can(admin, "finance.view") ? body.data : withoutCost(body.data), admin);
   return r.ok ? json({ ok: true, id }) : failWith(PRODUCT_ERRORS, r.error);
 };
 
