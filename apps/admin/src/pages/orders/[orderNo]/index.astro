@@ -92,6 +92,7 @@ const initials = o ? o.customer.name.split(/\s+/).filter(Boolean).slice(0, 2).ma
           <button type="button" class="btn btn-ghost btn-sm btn-icon" data-copy={o.orderNo} aria-label="Copy order number"><Icon name="copy" /></button>
         </span>
         <a slot="actions" href={`/orders/${o.orderNo}/invoice`} target="_blank" class="btn"><Icon name="print" /> Print invoice</a>
+        <a slot="actions" href={`/orders/print?type=labels&no=${o.orderNo}`} target="_blank" class="btn"><Icon name="print" /> Print label</a>
       </PageHeader>
 
       <!-- Status timeline -->

@@ -946,7 +946,39 @@ export async function getOrder(db: Database, orderNoInput: string): Promise<Admi
       .bind(r.id)
       .all<{ text: string; at: string; by: number }>(),
   ]);
+  return toAdminOrder(r, items, history, notes.results);
+}
 
+/**
+ * Many orders at once for printing (invoices, labels): orders + their lines in
+ * one batch (order_no unique index, order_items_order). No history or call notes.
+ * Returned in the order asked for; unknown numbers are left out.
+ */
+export async function getOrdersByNo(db: Database, orderNosInput: readonly string[]): Promise<AdminOrder[]> {
+  const nos = [...new Set(orderNosInput.map((n) => normalizeOrderNo(n)).filter((n): n is string => !!n))].slice(0, MAX_BULK_ORDERS);
+  if (!nos.length) return [];
+  const list = placeholders(nos.length);
+  const [orders, lines] = await db.batch([
+    db.prepare(`SELECT * FROM orders WHERE order_no IN (${list})`).bind(...nos),
+    db
+      .prepare(
+        `SELECT i.order_id, i.product_id, i.variant_id, i.sku, i.name, i.size, i.color, i.image, i.unit_price, i.qty
+         FROM order_items i WHERE i.order_id IN (SELECT id FROM orders WHERE order_no IN (${list})) ORDER BY i.id`,
+      )
+      .bind(...nos),
+  ]);
+  const byOrder = new Map<number, OrderItem[]>();
+  for (const r of (lines?.results ?? []) as (ItemRow & { order_id: number })[]) byOrder.set(r.order_id, [...(byOrder.get(r.order_id) ?? []), toItem(r)]);
+  const byNo = new Map(((orders?.results ?? []) as OrderRow[]).map((r) => [r.order_no, toAdminOrder(r, byOrder.get(r.id) ?? [], [], [])]));
+  return nos.map((n) => byNo.get(n)).filter((o): o is AdminOrder => !!o);
+}
+
+function toAdminOrder(
+  r: OrderRow,
+  items: OrderItem[],
+  history: AdminOrder["statusHistory"],
+  notes: AdminOrder["callNotes"],
+): AdminOrder {
   return {
     id: r.id,
     orderNo: r.order_no,
@@ -984,7 +1016,7 @@ export async function getOrder(db: Database, orderNoInput: string): Promise<Admi
     courier: courierOf(r),
     flags: parseJson<string[]>(r.flags, []),
     statusHistory: history,
-    callNotes: notes.results,
+    callNotes: notes,
     cancelRequest: parseJson<CancelRequest | null>(r.cancel_request, null),
     source: r.source,
     createdBy: r.created_by,

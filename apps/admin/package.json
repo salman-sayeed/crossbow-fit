@@ -26,6 +26,7 @@
     "@tiptap/starter-kit": "^3.35.2",
     "astro": "^7.4.14",
     "lucide": "^1.88.0",
+    "qrcode-generator": "^2.0.4",
     "tailwindcss": "^4.3.5",
     "zod": "^4.6.7"
   }

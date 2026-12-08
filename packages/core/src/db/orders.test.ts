@@ -7,7 +7,7 @@ import { upsertCategory } from "./categories.ts";
 import type { Database } from "./client.ts";
 import { validateCart } from "./cart.ts";
 import { couponStatus, createCoupon, deactivateCoupon, getCouponByCode, listCoupons, updateCoupon, validateCoupon } from "./coupons.ts";
-import { bulkUpdateOrderStatus, createManualOrder, quoteManualOrder, countOrdersNeedingAction, editOrderItems, getOrderDashboard, markCodCollected, setCourier, createOrder, getOrderForTracking, getPlacedOrder, listOrders, requestCancellation, resolveCancelRequest, shortenAddress, updateOrderStatus, getOrder } from "./orders.ts";
+import { bulkUpdateOrderStatus, getOrdersByNo, createManualOrder, quoteManualOrder, countOrdersNeedingAction, editOrderItems, getOrderDashboard, markCodCollected, setCourier, createOrder, getOrderForTracking, getPlacedOrder, listOrders, requestCancellation, resolveCancelRequest, shortenAddress, updateOrderStatus, getOrder } from "./orders.ts";
 import { blockPhone, getCustomerHistory, listBlockedPhones, unblockPhone } from "./customers.ts";
 import { getReport, resolveReportRange } from "./reports.ts";
 import { listActivity } from "./activityLogs.ts";
@@ -901,6 +901,15 @@ describe("bulk status (orders list)", () => {
     expect(await stock("TEE-B")).toBe(1);
     expect((await orderRow(short)).status).toBe("placed");
     await setStock("TEE-B", 100);
+  });
+
+  it("loads orders for printing in the order asked, with their lines", async () => {
+    const a = await placeOrder([{ sku: "TEE-A", qty: 1 }, { sku: "TEE-B", qty: 2 }]);
+    const b = await placeOrder([{ sku: "TEE-B", qty: 1 }]);
+    const list = await getOrdersByNo(db, [b, "CBF-ZZZZ", a.toLowerCase()]);
+    expect(list.map((o) => o.orderNo)).toEqual([b, a]);
+    expect(list[1]!.items.map((i) => [i.sku, i.qty])).toEqual([["TEE-A", 1], ["TEE-B", 2]]);
+    expect(list[1]!.payment.codAmount).toBe(list[1]!.total);
   });
 
   it("exports exactly the selected orders", async () => {

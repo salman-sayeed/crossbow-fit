@@ -99,6 +99,7 @@ export {
   type EditOrderItemsResult,
   type VariantPick,
   createManualOrder,
+  getOrdersByNo,
   bulkUpdateOrderStatus,
   MAX_BULK_ORDERS,
   type BulkStatusResult,
