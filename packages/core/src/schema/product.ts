@@ -18,6 +18,8 @@ export const variantInput = z.object({
   size: z.string().trim().max(20).default(""),
   color: z.string().trim().max(30).default(""),
   stock: z.number().int().min(0).max(100_000),
+  /** finance.view only (routes drop it for others). Left out = keep; null = use the product's cost. */
+  costPrice: amount.nullable().optional(),
 });
 
 export const productInput = z
@@ -40,6 +42,8 @@ export const productInput = z
     categoryId: id,
     price: amount.min(1),
     compareAtPrice: amount.nullable().default(null),
+    /** finance.view only (routes drop it for others). Left out = keep; null = not known. */
+    costPrice: amount.nullable().optional(),
     currency: currency.default(DEFAULT_CURRENCY),
     images: z.array(productImage).max(12).default([]),
     variants: z.array(variantInput).min(1).max(50),
@@ -63,6 +67,11 @@ export const productInput = z
     });
   });
 export type ProductInput = z.infer<typeof productInput>;
+
+/** Drop cost fields from a product save by someone without finance.view, so they keep their saved values. */
+export function withoutCost(input: ProductInput): ProductInput {
+  return { ...input, costPrice: undefined, variants: input.variants.map((v) => ({ ...v, costPrice: undefined })) };
+}
 export type VariantInput = z.infer<typeof variantInput>;
 
 /**
@@ -112,15 +121,26 @@ export const stockUpdateInput = z.object({
     .array(z.object({ variantId: id, from: z.number().int().min(0), to: z.number().int().min(0).max(100_000) }))
     .min(1)
     .max(50),
+  /** Movement reason: a plain edit, or a correction (count mistake, damaged item…). */
+  reason: z.enum(["manual_edit", "correction"]).optional(),
+  note: z.string().trim().max(200).optional(),
 });
 export type StockUpdateInput = z.infer<typeof stockUpdateInput>;
+
+/** "Restock" quick action (stock.edit): add pieces to one or more sizes. */
+export const restockInput = z.object({
+  lines: z.array(z.object({ variantId: id, qty: z.number().int().min(1).max(10_000) })).min(1).max(50),
+  note: z.string().trim().max(200).default(""),
+});
+export type RestockInput = z.infer<typeof restockInput>;
 
 export const adminProductQuery = z.object({
   q: z.string().trim().max(60).catch(""),
   audience: z.enum(AUDIENCES).optional().catch(undefined),
   categoryId: z.coerce.number().int().positive().optional().catch(undefined),
   status: z.enum(PRODUCT_STATUSES).optional().catch(undefined),
-  stock: z.enum(["in", "out"]).optional().catch(undefined),
+  /** low = has a size at or below the low-stock level (sold-out sizes included). */
+  stock: z.enum(["in", "out", "low"]).optional().catch(undefined),
   cursor: z.coerce.number().int().positive().optional().catch(undefined),
 });
 export type AdminProductQuery = z.infer<typeof adminProductQuery>;

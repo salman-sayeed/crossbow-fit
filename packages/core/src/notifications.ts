@@ -12,7 +12,7 @@ export const PUSH_TYPE_INFO: Record<PushType, { label: string; help: string; nee
   payment_verify: { label: "Payment to verify", help: "A new bKash or Nagad order (sent instead of “New order”).", needs: ["orders.view", "payments.verify"] },
   message_new: { label: "New message", help: "Someone used the contact form.", needs: ["messages.view"] },
   courier_problem: { label: "Courier problem", help: "Booking failed, delivery failed or on hold, returned.", needs: ["orders.view"] },
-  daily_summary: { label: "Daily summary", help: "Every evening at 9 pm: today's orders and what's waiting.", needs: ["orders.view"] },
+  daily_summary: { label: "Daily summary", help: "Every evening at 9 pm: today's orders, what's waiting and low stock.", needs: ["orders.view"] },
 };
 
 export type NotificationPrefs = Record<PushType, boolean>;

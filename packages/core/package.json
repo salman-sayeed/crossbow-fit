@@ -21,6 +21,8 @@
     "./couriers": "./src/couriers/index.ts",
     "./push": "./src/push/index.ts",
     "./notifications": "./src/notifications.ts",
+    "./finance": "./src/finance.ts",
+    "./sizes": "./src/sizes.ts",
     "./http": "./src/http.ts"
   },
   "scripts": {

@@ -50,6 +50,8 @@ export {
   listColorGroups,
   setProductHot,
   updateStock,
+  restockProduct,
+  type RestockResult,
   duplicateProduct,
   listSizeCharts,
   listProductsForChart,
@@ -232,3 +234,7 @@ export {
   MAX_PUSH_DEVICES,
   type PushDevice,
 } from "./push.ts";
+export { getOrderFinance, setOrderFees, getProfitReport, type OrderFinance, type OrderFinanceLine, type ProfitReport } from "./finance.ts";
+export { listExpenses, createExpense, updateExpense, deleteExpense, monthBounds, monthsBack, type Expense, type ExpenseMonth } from "./expenses.ts";
+export { getSizeReport, type SizeReport, type SizeBasis, type SizeRow } from "./sizeReport.ts";
+export { listStockMovements, countLowStock, STOCK_HISTORY_PAGE, type StockMovement, type LowStockCount } from "./stock.ts";

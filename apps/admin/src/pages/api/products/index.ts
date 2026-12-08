@@ -2,7 +2,8 @@ import type { APIRoute } from "astro";
 import { env } from "cloudflare:workers";
 import { createProduct, listAdminProducts } from "@crossbow/core/db/admin";
 import { json } from "@crossbow/core/http";
-import { adminProductQuery, productInput } from "@crossbow/core/schema";
+import { adminProductQuery, productInput, withoutCost } from "@crossbow/core/schema";
+import { can } from "@crossbow/core/permissions";
 import { requireAnyPermission, requirePermission } from "../../../lib/auth.ts";
 import { PRODUCT_ERRORS } from "../../../lib/products.ts";
 import { failWith, parseBody } from "../../../lib/route.ts";
@@ -21,6 +22,6 @@ export const POST: APIRoute = async (ctx) => {
   if (admin instanceof Response) return admin;
   const body = await parseBody(ctx.request, productInput, 64_000);
   if (!body.ok) return body.response;
-  const r = await createProduct(env.DB, body.data, admin);
+  const r = await createProduct(env.DB, can(admin, "finance.view") ? body.data : withoutCost(body.data), admin);
   return r.ok ? json({ ok: true, id: r.id }, 201) : failWith(PRODUCT_ERRORS, r.error);
 };

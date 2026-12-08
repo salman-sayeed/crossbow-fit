@@ -52,7 +52,8 @@ export async function exportOrdersByNo(db: Database, orderNos: readonly string[]
 }
 
 export const PRODUCT_EXPORT_COLUMNS = [
-  "product_id", "slug", "name", "status", "audience", "category", "price", "compare_at_price", "currency",
+  // cost_price: data.export is sysadmin only, who has finance.view.
+  "product_id", "slug", "name", "status", "audience", "category", "price", "compare_at_price", "cost_price", "currency",
   "color_name", "sku", "size", "stock", "sold_count", "created_at",
 ] as const;
 
@@ -61,7 +62,7 @@ export async function exportProductsChunk(db: Database, afterId: number): Promis
   const { results } = await db
     .prepare(
       `SELECT v.id AS _id, p.id AS product_id, p.slug, p.name, p.status, p.audience, c.name AS category, p.price, p.compare_at_price,
-              p.currency, p.color_name, v.sku, v.size, v.stock, p.sold_count, p.created_at
+              COALESCE(v.cost_price, p.cost_price) AS cost_price, p.currency, p.color_name, v.sku, v.size, v.stock, p.sold_count, p.created_at
        FROM product_variants v JOIN products p ON p.id = v.product_id LEFT JOIN categories c ON c.id = p.category_id
        WHERE v.id > ? ORDER BY v.id LIMIT ?`,
     )

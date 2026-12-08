@@ -1,0 +1,123 @@
+---
+// Reports → Sizes (reports.view): units per size overall / per category / per product, return rate
+// per size, and stock now vs sold in the last 30 days (what to make more or less of).
+import type { Category, SizeReport } from "@crossbow/core/db/admin";
+import { sizeLabel } from "@crossbow/core/sizes";
+import Card from "../ui/Card.astro";
+import EmptyState from "../ui/EmptyState.astro";
+import Icon from "../Icon.astro";
+interface Props { report: SizeReport; categories: Category[]; rangeQuery: Record<string, string>; categoryId?: number }
+const { report: s, categories, rangeQuery, categoryId } = Astro.props;
+const link = (changes: Record<string, string | null>) => {
+  const u = new URLSearchParams({ ...rangeQuery, tab: "sizes" });
+  if (s.basis === "confirmed") u.set("basis", "confirmed");
+  if (categoryId) u.set("cat", String(categoryId));
+  for (const [k, v] of Object.entries(changes)) v ? u.set(k, v) : u.delete(k);
+  return `/reports?${u}`;
+};
+const pct = (x: number | null) => (x === null ? "—" : `${(x * 100).toFixed(1)}%`);
+const maxUnits = Math.max(1, ...s.overall.map((x) => x.units));
+const total = s.overall.reduce((n, x) => n + x.units, 0);
+// Sizes that appear in the matrices (sold in the range), in size order.
+const soldSizes = s.sizes.filter((z) => s.overall.some((x) => x.size === z && x.units > 0));
+const cellMax = (rows: { units: Record<string, number> }[]) => Math.max(1, ...rows.flatMap((r) => Object.values(r.units)));
+// Advice from days of stock at the last-30-days pace.
+const advice = (x: SizeReport["stockVsSold"][number]) =>
+  x.sold30 === 0 ? { text: x.stock > 0 ? "Not selling" : "—", cls: "pill-outline" }
+  : x.daysOfStock! < 21 ? { text: "Make more", cls: "pill-red" }
+  : x.daysOfStock! > 120 ? { text: "Too much", cls: "pill-amber" }
+  : { text: "OK", cls: "pill-green" };
+const catName = categories.find((c) => c.id === categoryId)?.name;
+---
+<div class="card mb-6 flex flex-col gap-4 p-4 md:flex-row md:items-end md:justify-between md:p-5">
+  <div>
+    <p class="label">Count orders that are</p>
+    <nav class="flex flex-wrap gap-2" aria-label="Orders counted">
+      <a href={link({ basis: null })} class:list={["btn btn-sm", s.basis === "delivered" && "btn-primary"]} aria-current={s.basis === "delivered" ? "true" : undefined}>Delivered</a>
+      <a href={link({ basis: "confirmed" })} class:list={["btn btn-sm", s.basis === "confirmed" && "btn-primary"]} aria-current={s.basis === "confirmed" ? "true" : undefined}>Confirmed or later</a>
+    </nav>
+  </div>
+  <form method="get" class="flex items-end gap-2">
+    {Object.entries(rangeQuery).map(([k, v]) => <input type="hidden" name={k} value={v} />)}
+    <input type="hidden" name="tab" value="sizes" />
+    {s.basis === "confirmed" && <input type="hidden" name="basis" value="confirmed" />}
+    <div><label class="label" for="sz-cat">Category</label>
+      <select id="sz-cat" name="cat" class="input min-w-48" onchange="this.form.requestSubmit()">
+        <option value="">All categories</option>
+        {categories.map((c) => <option value={c.id} selected={c.id === categoryId}>{c.name}</option>)}
+      </select></div>
+    <noscript><button class="btn">Apply</button></noscript>
+  </form>
+</div>
+
+<div class="grid gap-6 xl:grid-cols-2">
+  <Card title={`Units per size${catName ? ` · ${catName}` : ""}`} subtitle={`${total} units · return rate = returned ÷ (delivered + returned)`} icon="ruler" flush>
+    {s.overall.length === 0 ? <EmptyState compact title="No sales in this range." /> : (
+      <table class="tbl tbl-stack">
+        <thead><tr><th>Size</th><th class="text-right">Units</th><th class="text-right">Share</th><th class="text-right">Returned</th><th class="text-right">Return rate</th></tr></thead>
+        <tbody>{s.overall.map((x) => (
+          <tr>
+            <td data-stack="full">
+              <span class="font-medium">{sizeLabel(x.size)}</span>
+              <span class="mt-1.5 block h-1.5 max-w-56 overflow-hidden rounded-full bg-surface-2" aria-hidden="true"><span class="block h-full rounded-full bg-ink/70" style={`width:${Math.max(2, (x.units / maxUnits) * 100)}%`}></span></span>
+            </td>
+            <td data-label="Units" class="text-right font-medium tabular-nums">{x.units}</td>
+            <td data-label="Share" class="text-right tabular-nums text-muted">{total ? `${Math.round((x.units / total) * 100)}%` : "—"}</td>
+            <td data-label="Returned" class="text-right tabular-nums">{x.returned}</td>
+            <td data-label="Return rate" class:list={["text-right tabular-nums", (x.returnRate ?? 0) >= 0.2 && "font-medium text-danger"]}>{pct(x.returnRate)}</td>
+          </tr>
+        ))}</tbody>
+      </table>
+    )}
+  </Card>
+
+  <Card title="Stock now vs sold in the last 30 days" subtitle="Active products · days of stock at the last 30 days' pace" icon="package" flush>
+    {s.stockVsSold.length === 0 ? <EmptyState compact title="No stock or sales yet." /> : (
+      <table class="tbl tbl-stack">
+        <thead><tr><th>Size</th><th class="text-right">In stock</th><th class="text-right">Sold (30 d)</th><th class="text-right">Days of stock</th><th>Suggestion</th></tr></thead>
+        <tbody>{s.stockVsSold.map((x) => { const a = advice(x); return (
+          <tr>
+            <td data-stack="full" class="font-medium">{sizeLabel(x.size)}</td>
+            <td data-label="In stock" class="text-right tabular-nums">{x.stock}</td>
+            <td data-label="Sold (30 d)" class="text-right tabular-nums">{x.sold30}</td>
+            <td data-label="Days of stock" class="text-right tabular-nums">{x.daysOfStock ?? "—"}</td>
+            <td data-label="Suggestion"><span class:list={["pill", a.cls]}>{a.text}</span></td>
+          </tr>); })}</tbody>
+      </table>
+    )}
+    <p class="border-t border-line px-5 py-3 text-[0.8125rem] text-muted md:px-6">Make more = under 3 weeks of stock. Too much = over 4 months. Not tied to the date range above.</p>
+  </Card>
+</div>
+
+{!categoryId && s.byCategory.length > 0 && (
+  <Card title="Units per size by category" icon="grid" flush class="mt-6">
+    <div class="overflow-x-auto">
+      <table class="tbl">
+        <thead><tr><th>Category</th>{soldSizes.map((z) => <th class="text-right">{sizeLabel(z)}</th>)}<th class="text-right">Total</th></tr></thead>
+        <tbody>{s.byCategory.map((c) => { const m = cellMax([c]); return (
+          <tr>
+            <td class="font-medium whitespace-nowrap"><a class="link" href={link({ cat: String(c.categoryId) })}>{c.name}</a></td>
+            {soldSizes.map((z) => <td class="text-right tabular-nums"><span class="relative inline-block min-w-8 rounded-sm px-1.5" style={c.units[z] ? `background:color-mix(in srgb, var(--text) ${Math.round(((c.units[z] ?? 0) / m) * 22)}%, transparent)` : undefined}>{c.units[z] ?? <span class="text-subtle">·</span>}</span></td>)}
+            <td class="text-right font-medium tabular-nums">{c.total}</td>
+          </tr>); })}</tbody>
+      </table>
+    </div>
+  </Card>
+)}
+
+{s.byProduct.length > 0 && (
+  <Card title={`Units per size by product${catName ? ` · ${catName}` : ""}`} subtitle="Top 25 by units · darker = that product's best size" icon="tag" flush class="mt-6">
+    <div class="overflow-x-auto">
+      <table class="tbl">
+        <thead><tr><th>Product</th>{soldSizes.map((z) => <th class="text-right">{sizeLabel(z)}</th>)}<th class="text-right">Total</th></tr></thead>
+        <tbody>{s.byProduct.map((p) => { const m = cellMax([p]); return (
+          <tr>
+            <td class="max-w-64 truncate font-medium"><a class="link" href={`/products/${p.productId}`}>{p.name}</a></td>
+            {soldSizes.map((z) => <td class="text-right tabular-nums"><span class="relative inline-block min-w-8 rounded-sm px-1.5" style={p.units[z] ? `background:color-mix(in srgb, var(--text) ${Math.round(((p.units[z] ?? 0) / m) * 22)}%, transparent)` : undefined}>{p.units[z] ?? <span class="text-subtle">·</span>}</span></td>)}
+            <td class="text-right font-medium tabular-nums">{p.total}</td>
+          </tr>); })}</tbody>
+      </table>
+    </div>
+  </Card>
+)}
+<p class="mt-4 flex items-start gap-1.5 text-[0.8125rem] text-muted"><Icon name="info" class="mt-0.5 size-3.5 shrink-0" />By order date (Dhaka time). Sizes as written on the product variants.</p>

@@ -184,3 +184,20 @@ export const PHONE_CHECK_BATCH = 20;
 /** Phone check result (couriers/risk.ts). A suggestion only: never blocks an order. */
 export const RISK_LEVELS = ["green", "yellow", "red", "new", "unavailable"] as const;
 export type RiskLevel = (typeof RISK_LEVELS)[number];
+
+// ---- Expenses (finance.view) ----
+export const EXPENSE_CATEGORIES = ["ads", "packaging", "photoshoot", "production", "salary", "other"] as const;
+export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];
+export const EXPENSE_CATEGORY_LABEL: Record<ExpenseCategory, string> = {
+  ads: "Ads", packaging: "Packaging", photoshoot: "Photoshoot", production: "Production", salary: "Salary", other: "Other",
+};
+
+// ---- Stock movements (db/stock.ts) ----
+export const STOCK_REASONS = ["order_confirmed", "order_cancelled", "returned", "manual_edit", "restock", "manual_order", "correction"] as const;
+export type StockReason = (typeof STOCK_REASONS)[number];
+export const STOCK_REASON_LABEL: Record<StockReason, string> = {
+  order_confirmed: "Order confirmed", order_cancelled: "Order cancelled", returned: "Returned", manual_edit: "Manual edit",
+  restock: "Restock", manual_order: "Manual order", correction: "Correction",
+};
+/** Default "low stock" level (settings.lowStockThreshold): a size with this many or fewer left. */
+export const LOW_STOCK_DEFAULT = 3;

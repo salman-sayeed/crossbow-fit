@@ -1,0 +1,114 @@
+---
+// Reports → Profit (finance.view only; the page never loads it for anyone else).
+import { DEFAULT_CURRENCY, ORDER_SOURCE_LABEL, type OrderSource } from "@crossbow/core/constants";
+import type { ProfitReport } from "@crossbow/core/db/admin";
+import { formatMoney } from "@crossbow/core/utils/money";
+import Card from "../ui/Card.astro";
+import EmptyState from "../ui/EmptyState.astro";
+import StatCard from "../ui/StatCard.astro";
+import Icon from "../Icon.astro";
+import { fmtDay } from "../../lib/orders-ui.ts";
+interface Props { report: ProfitReport; rangeText: string }
+const { report: p, rangeText } = Astro.props;
+const money = (n: number) => formatMoney(n, DEFAULT_CURRENCY);
+const pct = (x: number | null) => (x === null ? "—" : `${(x * 100).toFixed(1)}%`);
+const label = (k: string) =>
+  p.period === "day" ? fmtDay(`${k}T06:00:00Z`) : new Date(`${k}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "short", year: "2-digit", timeZone: "UTC" });
+
+const cards = [
+  { label: "Revenue", value: money(p.revenue), hint: `${p.delivered} delivered orders`, icon: "wallet", color: "violet" },
+  { label: "Items cost", value: money(p.itemsCost), hint: "Cost of what was sold", icon: "tag", color: "orange" },
+  { label: "Courier fees", value: money(p.courierFees), hint: "Delivery + COD fees, returns included", icon: "truck", color: "brown" },
+  { label: "Gross profit", value: money(p.grossProfit), hint: `Margin ${pct(p.margin)}`, icon: "chart", color: "green" },
+  { label: "Expenses", value: money(p.expenses), hint: "From the Expenses page", icon: "wallet", color: "indigo", href: "/expenses" },
+  { label: "Net profit", value: money(p.netProfit), hint: "Gross profit − expenses", icon: "circle-check", color: p.netProfit < 0 ? "accent" : "green", tone: p.netProfit < 0 ? "alert" as const : "default" as const },
+];
+
+// Bars above/below a zero line (a period can lose money).
+const n = p.perPeriod.length;
+const posMax = Math.max(0, ...p.perPeriod.map((x) => x.profit));
+const negMax = Math.max(0, ...p.perPeriod.map((x) => -x.profit));
+const span = Math.max(1, posMax + negMax);
+const zero = (posMax / span) * 100;
+const ticks = n <= 1 ? [0] : [0, Math.floor((n - 1) / 2), n - 1];
+const sourceMax = Math.max(1, ...p.bySource.map((s) => Math.abs(s.profit)));
+---
+{(p.linesMissingCost > 0 || p.linesEstimated > 0) && (
+  <p class="mb-6 flex items-start gap-2 rounded-lg border border-line bg-surface px-4 py-3 text-sm">
+    <Icon name="warn" class="mt-0.5 size-4 shrink-0 text-accent" />
+    <span>
+      {p.linesMissingCost > 0 && <>{p.linesMissingCost} delivered {p.linesMissingCost === 1 ? "line has" : "lines have"} no cost price (counted as 0, so profit looks higher). Set cost prices on the products. </>}
+      {p.linesEstimated > 0 && <>{p.linesEstimated} {p.linesEstimated === 1 ? "line uses" : "lines use"} an estimated cost (filled in after the order was confirmed).</>}
+    </span>
+  </p>
+)}
+
+<div class="mb-6 grid grid-cols-1 gap-4 min-[420px]:grid-cols-2 md:grid-cols-3 2xl:grid-cols-6">
+  {cards.map((c) => <StatCard label={c.label} value={c.value} hint={c.hint} icon={c.icon} color={c.color} href={c.href} tone={c.tone} />)}
+</div>
+
+<Card title={`Gross profit per ${p.period}`} subtitle={rangeText} icon="chart" class="mb-6">
+  {p.delivered === 0 && p.lossOrders === 0 ? <EmptyState compact title="No delivered or returned orders in this range." text="Profit counts orders once they are delivered (or returned/cancelled)." /> : (
+    <>
+      <svg viewBox={`0 0 ${n * 10} 100`} preserveAspectRatio="none" class="block h-44 w-full" role="img" aria-label={`Gross profit per ${p.period}`}>
+        <line x1="0" y1={zero} x2={n * 10} y2={zero} class="stroke-line" vector-effect="non-scaling-stroke" />
+        {p.perPeriod.map((x, i) => {
+          const h = (Math.abs(x.profit) / span) * 100;
+          return (
+            <rect x={i * 10 + 1.5} y={x.profit >= 0 ? zero - h : zero} width="7" height={h} rx="0.6" class:list={["transition-colors", x.profit < 0 ? "fill-danger" : "fill-ink hover:fill-accent"]}>
+              <title>{`${label(x.key)}: profit ${money(x.profit)}, revenue ${money(x.revenue)}`}</title>
+            </rect>
+          );
+        })}
+      </svg>
+      <div class="relative mt-2 h-4 text-2xs text-muted">
+        {ticks.map((i) => (
+          <span class="absolute whitespace-nowrap" style={`left:${((i + 0.5) / n) * 100}%;transform:translateX(${i === 0 ? "-0%" : i === n - 1 ? "-100%" : "-50%"})`}>{label(p.perPeriod[i]!.key)}</span>
+        ))}
+      </div>
+    </>
+  )}
+</Card>
+
+<div class="grid gap-6 xl:grid-cols-2">
+  <Card title="Top 10 products by profit" subtitle="Delivered, at item prices (before order discounts and fees)" icon="tag" flush class="xl:row-span-2">
+    {p.topProducts.length === 0 ? <EmptyState compact title="No deliveries in this range." /> : (
+      <table class="tbl tbl-stack">
+        <thead><tr><th>Product</th><th class="text-right">Units</th><th class="text-right">Sales</th><th class="text-right">Profit</th><th class="text-right">Margin</th></tr></thead>
+        <tbody>{p.topProducts.map((x) => (
+          <tr>
+            <td data-stack="full"><a href={`/products/${x.productId}`} class="link font-medium">{x.name}</a>{x.missingCost && <span class="pill pill-outline ml-1.5" title="Some lines have no cost price">no cost</span>}</td>
+            <td data-label="Units" class="text-right tabular-nums">{x.units}</td>
+            <td data-label="Sales" class="text-right tabular-nums">{money(x.sales)}</td>
+            <td data-label="Profit" class:list={["text-right font-medium tabular-nums", x.profit < 0 && "text-danger"]}>{money(x.profit)}</td>
+            <td data-label="Margin" class="text-right tabular-nums">{pct(x.margin)}</td>
+          </tr>
+        ))}</tbody>
+      </table>
+    )}
+  </Card>
+
+  <Card title="Profit by source" subtitle="Website vs Facebook, Instagram, WhatsApp, phone, walk-in" icon="store" flush>
+    {p.bySource.length === 0 ? <EmptyState compact title="No finished orders in this range." /> : (
+      <table class="tbl tbl-stack">
+        <thead><tr><th>Source</th><th class="text-right">Delivered</th><th class="text-right">Revenue</th><th class="text-right">Profit</th></tr></thead>
+        <tbody>{p.bySource.map((s) => (
+          <tr>
+            <td data-stack="full">
+              <span class="font-medium">{ORDER_SOURCE_LABEL[s.source as OrderSource] ?? s.source}</span>
+              <span class="mt-1.5 block h-1.5 max-w-56 overflow-hidden rounded-full bg-surface-2" aria-hidden="true"><span class:list={["block h-full rounded-full", s.profit < 0 ? "bg-danger" : "bg-ink/70"]} style={`width:${Math.max(2, (Math.abs(s.profit) / sourceMax) * 100)}%`}></span></span>
+            </td>
+            <td data-label="Delivered" class="text-right tabular-nums">{s.delivered}</td>
+            <td data-label="Revenue" class="text-right tabular-nums">{money(s.revenue)}</td>
+            <td data-label="Profit" class:list={["text-right font-medium tabular-nums", s.profit < 0 && "text-danger"]}>{money(s.profit)}</td>
+          </tr>
+        ))}</tbody>
+      </table>
+    )}
+  </Card>
+
+  <Card title="Returns and cancellations" icon="undo">
+    <p class="text-sm">{p.lossOrders === 0 ? "No money lost on returned or cancelled orders in this range." : <>{p.lossOrders} {p.lossOrders === 1 ? "order" : "orders"} lost <span class="font-semibold text-danger tabular-nums">{money(p.lossTotal)}</span> (courier fees, plus the cost of items returned after delivery that didn't go back to stock).</>}</p>
+  </Card>
+</div>
+<p class="mt-4 flex items-start gap-1.5 text-[0.8125rem] text-muted"><Icon name="info" class="mt-0.5 size-3.5 shrink-0" />By order date. Delivered orders count as sales; orders still on the way (confirmed → shipped) are left out until they end. Expenses are by their own date.</p>
