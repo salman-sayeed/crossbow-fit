@@ -44,6 +44,8 @@ export {
 } from "./categories.ts";
 export {
   listAdminProducts,
+  searchProductsForOrder,
+  type OrderProductPick,
   getAdminProduct,
   listColorGroups,
   setProductHot,
@@ -96,6 +98,11 @@ export {
   type CodCollectedResult,
   type EditOrderItemsResult,
   type VariantPick,
+  createManualOrder,
+  quoteManualOrder,
+  type ManualOrderResult,
+  type ManualQuoteResult,
+  type ManualOrderError,
 } from "./orders.ts";
 export {
   findAdminByEmail,
@@ -121,6 +128,8 @@ export {
 } from "./team.ts";
 export {
   getCustomerHistory,
+  getLastOrderContact,
+  type LastOrderContact,
   listBlockedPhones,
   blockPhone,
   unblockPhone,

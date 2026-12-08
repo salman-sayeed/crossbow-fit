@@ -2,7 +2,7 @@
 import { env } from "cloudflare:workers";
 import { EDITABLE_ORDER_STATUSES, getAdminNames, getCustomerHistory, getLatestPhoneCheck, getOrder } from "@crossbow/core/db/admin";
 import type { PhoneCheckResults, PhoneRisk as Risk } from "@crossbow/core/couriers";
-import { ORDER_STATUS_TRANSITIONS } from "@crossbow/core/constants";
+import { ORDER_SOURCE_LABEL, ORDER_STATUS_TRANSITIONS } from "@crossbow/core/constants";
 import { can } from "@crossbow/core/permissions";
 import { formatMoney } from "@crossbow/core/utils/money";
 import Base from "../../../layouts/Base.astro";
@@ -44,6 +44,7 @@ const names = o
       o.payment.verifiedBy,
       o.payment.codCollectedBy,
       o.cancelRequest?.resolvedBy,
+      o.createdBy,
     ])
   : {};
 const who = (id: number | null | undefined) => (id == null ? "Customer" : (names[id] ?? `#${id}`));
@@ -84,9 +85,10 @@ const initials = o ? o.customer.name.split(/\s+/).filter(Boolean).slice(0, 2).ma
     <div class="card"><EmptyState title="Order not found" text="Check the order number."><a href="/orders" class="btn">Back to orders</a></EmptyState></div>
   ) : (
     <div data-order={o.orderNo} data-currency={o.currency}>
-      <PageHeader title={o.orderNo} back={{ href: "/orders", label: "Orders" }} subtitle={`Placed ${fmtDate(o.createdAt)} · ${money(o.total)}`}>
+      <PageHeader title={o.orderNo} back={{ href: "/orders", label: "Orders" }} subtitle={`${o.source === "website" ? "Placed" : `Entered by ${who(o.createdBy)}`} ${fmtDate(o.createdAt)} · ${money(o.total)}`}>
         <span slot="meta" class="flex items-center gap-2">
           <StatusPill status={o.status} />
+          {o.source !== "website" && <span class="pill pill-outline" title={o.createdBy ? `Entered by ${who(o.createdBy)}` : undefined}>{ORDER_SOURCE_LABEL[o.source]}</span>}
           <button type="button" class="btn btn-ghost btn-sm btn-icon" data-copy={o.orderNo} aria-label="Copy order number"><Icon name="copy" /></button>
         </span>
         <a slot="actions" href={`/orders/${o.orderNo}/invoice`} target="_blank" class="btn"><Icon name="print" /> Print invoice</a>

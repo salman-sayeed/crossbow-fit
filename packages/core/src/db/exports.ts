@@ -7,7 +7,7 @@ import { logActivity } from "./activityLogs.ts";
 export const EXPORT_CHUNK = 500;
 
 export const ORDER_EXPORT_COLUMNS = [
-  "order_no", "created_at", "status", "customer_name", "customer_phone", "customer_alt_phone", "customer_email",
+  "order_no", "created_at", "status", "source", "customer_name", "customer_phone", "customer_alt_phone", "customer_email",
   "address_district", "address_zone", "address_full", "address_postal_code", "address_note", "items",
   "subtotal", "delivery_charge", "discount", "coupon_code", "total", "currency",
   "payment_method", "payment_status", "payment_amount_paid", "payment_cod_amount", "payment_trx_id", "payment_sender_number",

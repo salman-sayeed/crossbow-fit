@@ -2,12 +2,12 @@
 // Each run applies the migrations to a fresh temp database; dev data is never touched.
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { checkoutInput, couponInput, productInput } from "../schema/index.ts";
+import { checkoutInput, couponInput, manualOrderInput, productInput } from "../schema/index.ts";
 import { upsertCategory } from "./categories.ts";
 import type { Database } from "./client.ts";
 import { validateCart } from "./cart.ts";
 import { couponStatus, createCoupon, deactivateCoupon, getCouponByCode, listCoupons, updateCoupon, validateCoupon } from "./coupons.ts";
-import { countOrdersNeedingAction, editOrderItems, getOrderDashboard, markCodCollected, setCourier, createOrder, getOrderForTracking, getPlacedOrder, listOrders, requestCancellation, resolveCancelRequest, shortenAddress, updateOrderStatus, getOrder } from "./orders.ts";
+import { createManualOrder, quoteManualOrder, countOrdersNeedingAction, editOrderItems, getOrderDashboard, markCodCollected, setCourier, createOrder, getOrderForTracking, getPlacedOrder, listOrders, requestCancellation, resolveCancelRequest, shortenAddress, updateOrderStatus, getOrder } from "./orders.ts";
 import { blockPhone, getCustomerHistory, listBlockedPhones, unblockPhone } from "./customers.ts";
 import { getReport, resolveReportRange } from "./reports.ts";
 import { listActivity } from "./activityLogs.ts";
@@ -776,6 +776,95 @@ describe("activity log + export", () => {
     const products = await exportProductsChunk(db, 0);
     expect(products.rows.map((r) => r.sku)).toEqual(expect.arrayContaining(["TEE-A", "TEE-B"]));
     expect(csvLine(["a,b", 'say "hi"', "=SUM(A1)", null, 12])).toBe('"a,b","say ""hi""",\'=SUM(A1),,12\r\n');
+  });
+});
+
+describe("manual orders (Admin → New order)", () => {
+  const manual = (extra: Record<string, unknown> = {}, payment: Record<string, unknown> = { method: "cod" }) =>
+    manualOrderInput.parse({
+      idempotencyKey: crypto.randomUUID(),
+      source: "facebook",
+      customer: { name: "Walk In", phone: `0181${String(1000000 + ++phoneSeq).slice(-7)}` },
+      address: { district: "Dhaka", zone: "inside_dhaka", full: "House 9, Road 2, Banani" },
+      items: [{ sku: "TEE-A", qty: 2 }],
+      payment,
+      ...extra,
+    });
+
+  it("prices like checkout, saves source + creator, logs and is idempotent", async () => {
+    const input = manual();
+    const quote = await quoteManualOrder(db, input);
+    const web = await createOrder(db, checkout([{ sku: "TEE-A", qty: 2 }]));
+    const r = await createManualOrder(db, input, me);
+    if (!r.ok || !quote.ok || !web.ok) throw new Error("create");
+    expect(r.total).toBe(web.total);
+    expect(quote.total).toBe(r.total);
+    const row = await orderRow(r.orderNo);
+    expect(row).toMatchObject({ source: "facebook", created_by: 1, status: "placed", payment_status: "unpaid" });
+    expect((await orderRow(web.orderNo)).source).toBe("website");
+    expect((await listOrders(db, { q: r.orderNo })).orders[0]!.source).toBe("facebook");
+    const log = (await listActivity(db, { action: "order.create_manual", limit: 1 })).rows[0]!;
+    expect(log).toMatchObject({ target: `order:${r.orderNo}`, adminId: 1 });
+    const again = await createManualOrder(db, input, me);
+    expect(again).toMatchObject({ ok: true, orderNo: r.orderNo, existing: true });
+  });
+
+  it("'customer already confirmed' takes stock in the same batch; all or nothing", async () => {
+    const before = await stock("TEE-A");
+    const soldBefore = await sold();
+    const r = await createManualOrder(db, manual({ confirmed: true }), me);
+    if (!r.ok) throw new Error(r.error);
+    expect(await stock("TEE-A")).toBe(before - 2);
+    expect(await sold()).toBe(soldBefore + 2);
+    expect((await getOrder(db, r.orderNo))!.statusHistory.map((h) => [h.status, h.by])).toEqual([["placed", 1], ["confirmed", 1]]);
+    // Cancelling it puts the stock back like any confirmed order.
+    expect((await updateOrderStatus(db, r.orderNo, { status: "cancelled" }, me)).ok).toBe(true);
+    expect(await stock("TEE-A")).toBe(before);
+
+    await setStock("TEE-B", 1);
+    const short = await createManualOrder(db, manual({ confirmed: true, items: [{ sku: "TEE-B", qty: 2 }] }), me);
+    expect(short).toMatchObject({ ok: false, error: "insufficient_stock" });
+    expect(await stock("TEE-B")).toBe(1);
+    await setStock("TEE-B", 100);
+  });
+
+  it("price and delivery overrides, verified bKash payment, COD = total − paid", async () => {
+    const r = await createManualOrder(
+      db,
+      manual({ items: [{ sku: "TEE-A", qty: 1, unitPrice: 350 }], deliveryCharge: 0 }, { method: "bkash", status: "verified", amountPaid: 100, trxId: "ABC12345" }),
+      me,
+    );
+    if (!r.ok) throw new Error(r.error);
+    expect(r.total).toBe(350);
+    expect(r.codAmount).toBe(250);
+    const row = await orderRow(r.orderNo);
+    expect(row).toMatchObject({ delivery_charge: 0, payment_status: "verified", payment_amount_paid: 100, payment_trx_id: "ABC12345", payment_verified_by: 1 });
+    const log = (await listActivity(db, { action: "order.create_manual", limit: 1 })).rows[0]!.after as Record<string, unknown>;
+    expect(log.manualPrices).toEqual([{ sku: "TEE-A", unitPrice: 350 }]);
+    expect(log.deliveryCharge).toMatchObject({ manual: 0 });
+    // Same TrxID again, and more paid than the total, are refused.
+    expect(await createManualOrder(db, manual({}, { method: "bkash", status: "verified", amountPaid: 100, trxId: "ABC12345" }), me)).toMatchObject({ ok: false, error: "duplicate_trx" });
+    expect(await createManualOrder(db, manual({}, { method: "nagad", status: "verified", amountPaid: 999_999, trxId: "ZZZ99999" }), me)).toMatchObject({ ok: false, error: "amount_exceeds_total" });
+    // bKash not yet received = pending_verification, like checkout.
+    const later = await createManualOrder(db, manual({}, { method: "bkash" }), me);
+    if (!later.ok) throw new Error(later.error);
+    expect((await orderRow(later.orderNo)).payment_status).toBe("pending_verification");
+  });
+
+  it("schema: verified needs amount + TrxID and isn't for COD", () => {
+    const bad = (payment: Record<string, unknown>) => manualOrderInput.safeParse({ ...manual(), payment }).success;
+    expect(bad({ method: "cod", status: "verified", amountPaid: 10, trxId: "ABC12345" })).toBe(false);
+    expect(bad({ method: "bkash", status: "verified" })).toBe(false);
+    expect(manualOrderInput.safeParse({ ...manual(), source: "website" }).success).toBe(false);
+  });
+
+  it("reports and exports include the source", async () => {
+    const day = resolveReportRange({ range: "today" });
+    const r = await getReport(db, day);
+    expect(r.bySource.find((s) => s.source === "facebook")!.orders).toBeGreaterThan(0);
+    expect(r.bySource.find((s) => s.source === "website")!.orders).toBeGreaterThan(0);
+    const { rows } = await exportOrdersChunk(db, day, null);
+    expect(rows.map((x) => x.source)).toEqual(expect.arrayContaining(["website", "facebook"]));
   });
 });
 

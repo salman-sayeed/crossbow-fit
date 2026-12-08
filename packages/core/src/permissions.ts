@@ -2,6 +2,7 @@ import type { Role } from "./constants.ts";
 
 export const PERMISSIONS = [
   "orders.view",
+  "orders.create", // Admin → New order (manual orders)
   "orders.view_contact",
   "orders.update",
   "orders.edit",
@@ -57,7 +58,7 @@ export const MOD_PERMISSIONS = PERMISSIONS.filter(
 export const MOD_PRESETS = {
   order_handler: {
     label: "Order handler",
-    permissions: ["orders.view", "orders.view_contact", "orders.update", "payments.verify", "customers.block", "customers.check", "messages.view"],
+    permissions: ["orders.view", "orders.create", "orders.view_contact", "orders.update", "payments.verify", "customers.block", "customers.check", "messages.view"],
   },
   catalog_manager: {
     label: "Catalog manager",

@@ -129,6 +129,14 @@ async function safely<T>(job: string, run: () => Promise<T>): Promise<T | null> 
 }
 
 export const notifyStoreEvent = (db: Database, cfg: PushConfig, e: StoreNotifyEvent) => safely(e.kind, () => handleStoreEvent(db, cfg, e));
+/** Admin → New order: the same "new order" / "payment to verify" push, to everyone except the person who typed it in. */
+export const notifyManualOrder = (db: Database, cfg: PushConfig, orderNo: string, creatorId: number) =>
+  safely("manual_order", async () => {
+    const o = await getOrderForPush(db, orderNo);
+    if (!o) return null;
+    const pick = pickNewOrder(o);
+    return dispatch(db, cfg, (r) => (r.adminId === creatorId ? null : pick(r)));
+  });
 export const notifyCourierProblem = (db: Database, cfg: PushConfig, p: CourierProblem) => safely("courier", () => handleCourierProblem(db, cfg, p));
 export const sendDailySummary = (db: Database, cfg: PushConfig) => safely("summary", () => handleDailySummary(db, cfg));
 

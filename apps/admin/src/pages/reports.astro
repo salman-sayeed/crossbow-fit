@@ -1,7 +1,7 @@
 ---
 // Reports (reports.view): one batch of aggregate SQL over orders created in the range (Dhaka days).
 import { env } from "cloudflare:workers";
-import { DEFAULT_CURRENCY } from "@crossbow/core/constants";
+import { DEFAULT_CURRENCY, ORDER_SOURCE_LABEL } from "@crossbow/core/constants";
 import { REPORT_RANGES, getReport, resolveReportRange } from "@crossbow/core/db/admin";
 import { formatMoney } from "@crossbow/core/utils/money";
 import Base from "../layouts/Base.astro";
@@ -50,6 +50,7 @@ const n = r.perDay.length;
 const rangeText = `${dayLabel(range.fromDay)}${range.fromDay !== range.toDay ? ` – ${dayLabel(range.toDay)}` : ""}`;
 const sectionTotal = Math.max(1, ...r.bySection.map((s) => s.sales));
 const payTotal = Math.max(1, ...r.byPayment.map((p) => p.orders));
+const sourceTotal = Math.max(1, ...r.bySource.map((s) => s.orders));
 const ticks = n <= 1 ? [0] : [0, Math.floor((n - 1) / 2), n - 1];
 ---
 <Base title="Reports">
@@ -154,6 +155,25 @@ const ticks = n <= 1 ? [0] : [0, Math.floor((n - 1) / 2), n - 1];
               <td data-label="Orders" class="text-right tabular-nums">{p.orders}</td>
               <td data-label="Delivered" class="text-right tabular-nums">{p.delivered}</td>
               <td data-label="Revenue" class="text-right font-medium tabular-nums">{money(p.revenue)}</td>
+            </tr>
+          ))}</tbody>
+        </table>
+      )}
+    </Card>
+
+    <Card title="Orders by source" subtitle="Website checkout vs orders entered by staff" icon="store" flush>
+      {r.bySource.length === 0 ? <EmptyState compact title="No orders yet in this range." /> : (
+        <table class="tbl tbl-stack">
+          <thead><tr><th>Source</th><th class="text-right">Orders</th><th class="text-right">Delivered</th><th class="text-right">Revenue</th></tr></thead>
+          <tbody>{r.bySource.map((s) => (
+            <tr>
+              <td data-stack="full">
+                <span class="font-medium">{ORDER_SOURCE_LABEL[s.source] ?? s.source}</span>
+                <span class="mt-1.5 block h-1.5 max-w-56 overflow-hidden rounded-full bg-surface-2" aria-hidden="true"><span class="block h-full rounded-full bg-ink/70" style={`width:${Math.max(2, (s.orders / sourceTotal) * 100)}%`}></span></span>
+              </td>
+              <td data-label="Orders" class="text-right tabular-nums">{s.orders}</td>
+              <td data-label="Delivered" class="text-right tabular-nums">{s.delivered}</td>
+              <td data-label="Revenue" class="text-right font-medium tabular-nums">{money(s.revenue)}</td>
             </tr>
           ))}</tbody>
         </table>

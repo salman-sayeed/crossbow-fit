@@ -59,6 +59,32 @@ export async function getCustomerHistory(db: Database, phoneInput: string): Prom
   };
 }
 
+/** Name, email and address of this phone's newest order (New order page prefill). */
+export interface LastOrderContact {
+  name: string;
+  email: string | null;
+  district: string;
+  zone: string;
+  full: string;
+  postalCode: string | null;
+}
+
+/** Newest order on this main phone (index orders_customer_phone; one phone has few orders). */
+export async function getLastOrderContact(db: Database, phoneInput: string): Promise<LastOrderContact | null> {
+  const phone = normalizeBdPhone(phoneInput);
+  if (!phone) return null;
+  const r = await db
+    .prepare(
+      `SELECT customer_name, customer_email, address_district, address_zone, address_full, address_postal_code
+       FROM orders WHERE customer_phone = ? ORDER BY created_at DESC LIMIT 1`,
+    )
+    .bind(phone)
+    .first<{ customer_name: string; customer_email: string | null; address_district: string; address_zone: string; address_full: string; address_postal_code: string | null }>();
+  return r
+    ? { name: r.customer_name, email: r.customer_email, district: r.address_district, zone: r.address_zone, full: r.address_full, postalCode: r.address_postal_code }
+    : null;
+}
+
 export interface BlockedPhone {
   phone: string;
   reason: string;

@@ -60,6 +60,18 @@ export const PAYMENT_METHODS = ["cod", "bkash", "nagad"] as const; // "card" res
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
 /** Methods where the customer sends money manually and an admin verifies the TrxID. */
+/**
+ * Where an order came from (orders.source). "website" = the store's checkout;
+ * the rest are typed in by staff on Admin → New order.
+ */
+export const ORDER_SOURCES = ["website", "facebook", "instagram", "whatsapp", "phone", "walkin", "other"] as const;
+export type OrderSource = (typeof ORDER_SOURCES)[number];
+export const MANUAL_ORDER_SOURCES = ["facebook", "instagram", "whatsapp", "phone", "walkin", "other"] as const satisfies readonly OrderSource[];
+export type ManualOrderSource = (typeof MANUAL_ORDER_SOURCES)[number];
+export const ORDER_SOURCE_LABEL: Record<OrderSource, string> = {
+  website: "Website", facebook: "Facebook", instagram: "Instagram", whatsapp: "WhatsApp", phone: "Phone", walkin: "Walk-in / pickup", other: "Other",
+};
+
 export const MANUAL_PAYMENT_METHODS = ["bkash", "nagad"] as const satisfies readonly PaymentMethod[];
 
 export const PAYMENT_STATUSES = ["unpaid", "pending_verification", "verified", "rejected", "refunded"] as const;

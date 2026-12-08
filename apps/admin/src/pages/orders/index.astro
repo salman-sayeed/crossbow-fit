@@ -54,7 +54,8 @@ const filtered = Boolean(method || pay || cancel || q || from || to);
 ---
 <Base title="Orders">
   <PageHeader title="Orders" subtitle="Newest first. Click an order to call, confirm, pack and ship it.">
-    {can(admin, "orders.update") && <a slot="actions" href="/orders/send" class="btn btn-primary"><Icon name="truck" /> Send packed to courier</a>}
+    {can(admin, "orders.update") && <a slot="actions" href="/orders/send" class="btn"><Icon name="truck" /> Send packed to courier</a>}
+    {can(admin, "orders.create") && <a slot="actions" href="/orders/new" class="btn btn-primary"><Icon name="plus" /> New order</a>}
   </PageHeader>
 
   <nav class="tabs" aria-label="Status">

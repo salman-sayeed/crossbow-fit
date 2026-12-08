@@ -49,7 +49,8 @@ const subtitle = !canOrders && !canMessages ? today
 ---
 <Base title="Dashboard">
   <PageHeader title={`${greeting}, ${firstName}`} subtitle={subtitle}>
-    {canOrders && <Button slot="actions" variant="primary" href="/orders" iconRight="arrow">All orders</Button>}
+    {canOrders && <Button slot="actions" variant={can(admin, "orders.create") ? undefined : "primary"} href="/orders" iconRight="arrow">All orders</Button>}
+    {can(admin, "orders.create") && <Button slot="actions" variant="primary" href="/orders/new" icon="plus">New order</Button>}
   </PageHeader>
 
   {!canOrders && !canMessages ? (
