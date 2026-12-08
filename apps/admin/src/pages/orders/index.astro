@@ -103,8 +103,10 @@ const filtered = Boolean(method || pay || cancel || q || from || to);
     )}
   </form>
 
+  <div id="bulk-result" class="mb-5" hidden></div>
+
   <section class="card overflow-hidden">
-    <OrdersTable orders={orders.map((o) => summaryForViewer(o, admin))} empty={filtered || tab ? "No orders match these filters." : "No orders yet."} emptyText={filtered || tab ? "Try another tab or clear the filters." : "Share your store link to get the first one."} emptyAction={filtered ? { href: withParams({ q: null, method: null, pay: null, cancel: null, from: null, to: null }), label: "Clear filters" } : undefined} />
+    <OrdersTable selectable orders={orders.map((o) => summaryForViewer(o, admin))} empty={filtered || tab ? "No orders match these filters." : "No orders yet."} emptyText={filtered || tab ? "Try another tab or clear the filters." : "Share your store link to get the first one."} emptyAction={filtered ? { href: withParams({ q: null, method: null, pay: null, cancel: null, from: null, to: null }), label: "Clear filters" } : undefined} />
     {(sp.get("cursor") || nextCursor) && (
       <div class="flex items-center justify-between gap-2 border-t border-line px-4 py-3 md:px-5">
         {sp.get("cursor") ? <a href={withParams({})} class="btn btn-sm"><Icon name="chevron-left" /> First page</a> : <span />}
@@ -112,4 +114,31 @@ const filtered = Boolean(method || pay || cancel || q || from || to);
       </div>
     )}
   </section>
+
+  <!-- Bulk bar: shows once something is ticked. Script: lib/orders-bulk-client.ts -->
+  <div id="bulk-bar" class="sticky bottom-3 z-20 mt-4" hidden
+    data-can-update={can(admin, "orders.update") ? "1" : ""} data-can-export={can(admin, "data.export") ? "1" : ""}>
+    <div class="card flex flex-wrap items-center gap-2 p-3 shadow-raise">
+      <span class="mr-1 text-sm font-semibold"><span data-bulk-count>0</span> selected</span>
+      {can(admin, "orders.update") && (
+        <>
+          <button type="button" class="btn btn-sm" data-bulk-status="confirmed">Mark confirmed</button>
+          <button type="button" class="btn btn-sm" data-bulk-status="packed">Mark packed</button>
+          <button type="button" class="btn btn-sm" data-bulk-status="shipped">Mark shipped</button>
+          <button type="button" class="btn btn-sm" data-bulk-status="delivered">Mark delivered</button>
+          <button type="button" class="btn btn-sm" data-bulk-courier><Icon name="truck" /> Send to courier</button>
+        </>
+      )}
+      <button type="button" class="btn btn-sm" data-bulk-print="invoices"><Icon name="print" /> Print invoices</button>
+      <button type="button" class="btn btn-sm" data-bulk-print="labels"><Icon name="print" /> Print labels</button>
+      {can(admin, "data.export") && <button type="button" class="btn btn-sm" data-bulk-export><Icon name="download" /> Export selected</button>}
+      <button type="button" class="btn btn-sm btn-ghost ml-auto" data-bulk-clear>Clear</button>
+    </div>
+    {can(admin, "data.export") && <form method="post" action="/export/orders.csv" hidden data-bulk-export-form><input type="hidden" name="nos" /></form>}
+  </div>
 </Base>
+
+<script>
+  import { initOrdersBulk } from "../../lib/orders-bulk-client.ts";
+  initOrdersBulk();
+</script>

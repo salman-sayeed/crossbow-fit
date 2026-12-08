@@ -99,6 +99,9 @@ export {
   type EditOrderItemsResult,
   type VariantPick,
   createManualOrder,
+  bulkUpdateOrderStatus,
+  MAX_BULK_ORDERS,
+  type BulkStatusResult,
   quoteManualOrder,
   type ManualOrderResult,
   type ManualQuoteResult,
@@ -164,6 +167,7 @@ export {
 } from "./reports.ts";
 export {
   exportOrdersChunk,
+  exportOrdersByNo,
   exportProductsChunk,
   logExport,
   csvLine,

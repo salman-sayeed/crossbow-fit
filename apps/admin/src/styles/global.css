@@ -90,7 +90,7 @@
   /* ---------- Buttons: .btn = secondary; + primary / ghost / danger; .btn-sm, .btn-icon; aria-busy = loading ---------- */
   .btn {
     @apply relative inline-flex h-10 items-center justify-center gap-2 rounded-md border border-line-strong bg-surface px-4 text-sm font-medium whitespace-nowrap text-ink shadow-soft select-none;
-    @apply hover:border-ink hover:bg-surface-2 active:bg-surface-3 disabled:cursor-not-allowed disabled:opacity-50;
+    @apply hover:border-ink hover:bg-surface-2 active:bg-surface-3 disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:opacity-50;
   }
   .btn-secondary { /* same as .btn; named for clarity */ }
   .btn-primary { @apply border-primary bg-primary text-primary-fg hover:-translate-y-px hover:border-primary-hover hover:bg-primary-hover active:translate-y-0; }

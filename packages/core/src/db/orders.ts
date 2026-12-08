@@ -147,6 +147,10 @@ export interface OrderSummary {
   /** Total quantity across the lines. */
   itemCount: number;
   source: OrderSource;
+  /** A courier name is set (needed before `shipped`). */
+  hasCourier: boolean;
+  /** Booked through a courier API (consignment id). */
+  courierBooked: boolean;
   createdAt: string;
 }
 
@@ -893,13 +897,14 @@ export async function listOrders(
     .prepare(
       `SELECT id, order_no, status, customer_name, customer_phone, address_zone, total, currency,
               payment_method, payment_status, payment_cod_amount, source, created_at, ${PENDING} AS cancel_requested,
+              courier_name IS NOT NULL AS has_courier, courier_consignment_id IS NOT NULL AS booked,
               (SELECT COALESCE(SUM(qty), 0) FROM order_items WHERE order_id = orders.id) AS item_count,
               (SELECT json_extract(combined, '$.level') FROM phone_checks pc WHERE pc.phone = orders.customer_phone ORDER BY pc.checked_at DESC LIMIT 1) AS phone_risk
        FROM orders ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
        ORDER BY created_at DESC, id DESC LIMIT ?`,
     )
     .bind(...params, pageSize + 1)
-    .all<Pick<OrderRow, "id" | "order_no" | "status" | "customer_name" | "customer_phone" | "address_zone" | "total" | "currency" | "payment_method" | "payment_status" | "payment_cod_amount" | "source" | "created_at"> & { cancel_requested: number | null; item_count: number; phone_risk: RiskLevel | null }>();
+    .all<Pick<OrderRow, "id" | "order_no" | "status" | "customer_name" | "customer_phone" | "address_zone" | "total" | "currency" | "payment_method" | "payment_status" | "payment_cod_amount" | "source" | "created_at"> & { cancel_requested: number | null; has_courier: number; booked: number; item_count: number; phone_risk: RiskLevel | null }>();
 
   const page = results.slice(0, pageSize);
   const last = page[page.length - 1];
@@ -920,6 +925,8 @@ export async function listOrders(
       phoneRisk: r.phone_risk,
       itemCount: r.item_count,
       source: r.source,
+      hasCourier: r.has_courier === 1,
+      courierBooked: r.booked === 1,
       createdAt: r.created_at,
     })),
   };
@@ -1011,18 +1018,53 @@ export async function updateOrderStatus(
   const orderNo = normalizeOrderNo(orderNoInput);
   if (!orderNo) return { ok: false, error: "not_found" };
   const order = await db
-    .prepare("SELECT id, status, coupon_code, courier_name FROM orders WHERE order_no = ?")
+    .prepare("SELECT id, order_no, status, coupon_code, courier_name FROM orders WHERE order_no = ?")
     .bind(orderNo)
-    .first<{ id: number; status: OrderStatus; coupon_code: string | null; courier_name: string | null }>();
+    .first<StatusOrderRow>();
   if (!order) return { ok: false, error: "not_found" };
+  const blocked = statusChangeBlocked(order, input);
+  if (blocked) return { ok: false, error: blocked };
+  const items = stockChangeFor(order.status, input.status) ? await itemsOf(db, order.id) : [];
+  const plan = statusChangeStatements(db, order, input, actor, items, nowIso());
 
+  let results: D1Result[];
+  try {
+    results = await db.batch(plan.statements);
+  } catch (err) {
+    if (isConstraintError(err, "CHECK")) return { ok: false, error: "insufficient_stock" };
+    throw err;
+  }
+  const last = results[results.length - 1];
+  if (!last || last.meta.changes !== 1) return { ok: false, error: "conflict" }; // someone changed it first
+  return { ok: true, from: order.status, to: input.status, stock: plan.stock };
+}
+
+interface StatusOrderRow { id: number; order_no: string; status: OrderStatus; coupon_code: string | null; courier_name: string | null }
+
+/** Why this order can't move to `input.status`, or null. Shared by the single and bulk change. */
+function statusChangeBlocked(order: StatusOrderRow, input: UpdateOrderStatusInput): "invalid_transition" | "courier_required" | null {
+  if (!ORDER_STATUS_TRANSITIONS[order.status].includes(input.status)) return "invalid_transition";
+  // The courier (name + tracking ID) must be known before an order is shipped.
+  if (input.status === "shipped" && !input.courier?.name && !order.courier_name) return "courier_required";
+  return null;
+}
+
+/**
+ * Every statement of one status change: history, stock (see stockChangeFor),
+ * coupon use back on cancel, activity log, and last the status itself. Each is
+ * guarded by "order still has status `from`", so two admins clicking at once
+ * can't change stock twice. The final UPDATE's `changes` = 1 means it happened.
+ */
+function statusChangeStatements(
+  db: Database,
+  order: StatusOrderRow,
+  input: UpdateOrderStatusInput,
+  actor: Actor,
+  items: readonly OrderItem[],
+  at: string,
+): { statements: D1PreparedStatement[]; stock: "reduce" | "restore" | null } {
   const from = order.status;
   const to = input.status;
-  if (!ORDER_STATUS_TRANSITIONS[from].includes(to)) return { ok: false, error: "invalid_transition" };
-  // The courier (name + tracking ID) must be known before an order is shipped.
-  if (to === "shipped" && !input.courier?.name && !order.courier_name) return { ok: false, error: "courier_required" };
-
-  const at = nowIso();
   const guard = "EXISTS (SELECT 1 FROM orders WHERE id = ? AND status = ?)";
   const statements: D1PreparedStatement[] = [
     db
@@ -1031,13 +1073,8 @@ export async function updateOrderStatus(
   ];
 
   const stock = stockChangeFor(from, to);
-  let stockLines: { sku: string; qty: number }[] | undefined;
-  if (stock) {
-    // One query for all items, then one UPDATE per line inside the same batch.
-    const items = await itemsOf(db, order.id);
-    stockLines = items.map((i) => ({ sku: i.sku, qty: i.qty }));
-    statements.push(...stockStatements(db, items, stock, { sql: guard, params: [order.id, from] }));
-  }
+  const stockLines = stock ? items.map((i) => ({ sku: i.sku, qty: i.qty })) : undefined;
+  if (stock) statements.push(...stockStatements(db, items, stock, { sql: guard, params: [order.id, from] }));
 
   // A cancelled order gives its coupon use back (used_count went up when it was placed).
   if (to === "cancelled" && order.coupon_code) {
@@ -1055,7 +1092,7 @@ export async function updateOrderStatus(
       .prepare(
         `INSERT INTO activity_logs (admin_id, action, target, before, after, at) SELECT ?, 'order.status', ?, ?, ?, ? WHERE ${guard}`,
       )
-      .bind(actor.id, `order:${orderNo}`, JSON.stringify({ status: from }), JSON.stringify(after), at, order.id, from),
+      .bind(actor.id, `order:${order.order_no}`, JSON.stringify({ status: from }), JSON.stringify(after), at, order.id, from),
     // Must be last: the guards above read the old status.
     db
       .prepare(
@@ -1065,17 +1102,85 @@ export async function updateOrderStatus(
       )
       .bind(to, at, courier?.name ?? null, courier?.trackingId ?? null, order.id, from),
   );
+  return { statements, stock };
+}
 
-  let results: D1Result[];
-  try {
-    results = await db.batch(statements);
-  } catch (err) {
-    if (isConstraintError(err, "CHECK")) return { ok: false, error: "insufficient_stock" };
-    throw err;
+/** Most orders one bulk action may touch (one page of the list is 25). */
+export const MAX_BULK_ORDERS = 100;
+
+export type BulkStatusResult = { orderNo: string; ok: boolean; error?: Extract<UpdateStatusResult, { ok: false }>["error"] };
+
+/**
+ * Bulk "Mark confirmed / packed / shipped / delivered". Same rules and
+ * statements as updateOrderStatus (one activity log per order). Two reads
+ * for all orders (orders, then their lines with IN). All the changes go in one
+ * batch; if that batch fails (a line short of stock), each order is retried in
+ * its own batch so the rest still go through and the result names the failing ones.
+ */
+export async function bulkUpdateOrderStatus(
+  db: Database,
+  orderNosInput: readonly string[],
+  status: OrderStatus,
+  actor: Actor,
+): Promise<BulkStatusResult[]> {
+  const nos = [...new Set(orderNosInput.map((n) => normalizeOrderNo(n)).filter((n): n is string => !!n))].slice(0, MAX_BULK_ORDERS);
+  if (!nos.length) return [];
+  const { results: rows } = await db
+    .prepare(`SELECT id, order_no, status, coupon_code, courier_name FROM orders WHERE order_no IN (${placeholders(nos.length)})`)
+    .bind(...nos)
+    .all<StatusOrderRow>();
+  const byNo = new Map(rows.map((r) => [r.order_no, r]));
+  const input: UpdateOrderStatusInput = { status };
+  const out = new Map<string, BulkStatusResult>();
+  const ready: StatusOrderRow[] = [];
+  for (const no of nos) {
+    const o = byNo.get(no);
+    const blocked = o ? statusChangeBlocked(o, input) : "not_found";
+    if (blocked) out.set(no, { orderNo: no, ok: false, error: blocked });
+    else ready.push(o!);
   }
-  const last = results[results.length - 1];
-  if (!last || last.meta.changes !== 1) return { ok: false, error: "conflict" }; // someone changed it first
-  return { ok: true, from, to, stock };
+
+  const needItems = ready.filter((o) => stockChangeFor(o.status, status));
+  const items = new Map<number, OrderItem[]>();
+  if (needItems.length) {
+    const { results } = await db
+      .prepare(
+        `SELECT order_id, product_id, variant_id, sku, name, size, color, image, unit_price, qty FROM order_items
+         WHERE order_id IN (${placeholders(needItems.length)}) ORDER BY id`,
+      )
+      .bind(...needItems.map((o) => o.id))
+      .all<ItemRow & { order_id: number }>();
+    for (const r of results) items.set(r.order_id, [...(items.get(r.order_id) ?? []), toItem(r)]);
+  }
+
+  const at = nowIso();
+  const plans = ready.map((o) => ({ o, plan: statusChangeStatements(db, o, input, actor, items.get(o.id) ?? [], at) }));
+  const done = (o: StatusOrderRow, res: D1Result[] | null) => {
+    const last = res?.[res.length - 1];
+    out.set(o.order_no, last?.meta.changes === 1 ? { orderNo: o.order_no, ok: true } : { orderNo: o.order_no, ok: false, error: "conflict" });
+  };
+  if (plans.length) {
+    try {
+      const all = await db.batch(plans.flatMap((p) => p.plan.statements));
+      let i = 0;
+      for (const p of plans) {
+        done(p.o, all.slice(i, i + p.plan.statements.length));
+        i += p.plan.statements.length;
+      }
+    } catch (err) {
+      if (!isConstraintError(err, "CHECK")) throw err;
+      // Find which ones: each order on its own (the failed batch changed nothing).
+      for (const p of plans) {
+        try {
+          done(p.o, await db.batch(p.plan.statements));
+        } catch (e) {
+          if (!isConstraintError(e, "CHECK")) throw e;
+          out.set(p.o.order_no, { orderNo: p.o.order_no, ok: false, error: "insufficient_stock" });
+        }
+      }
+    }
+  }
+  return nos.map((n) => out.get(n)!);
 }
 
 export async function addCallNote(
