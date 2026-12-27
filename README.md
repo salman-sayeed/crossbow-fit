@@ -14,7 +14,7 @@
 
 <div align="center">
 
-<img src="docs/brand/logo.png" alt="Crossbow Fit" width="140" />
+<img src="docs/brand/logo-transparent.png" alt="Crossbow Fit" width="140" />
 
 # Crossbow Fit
 
@@ -124,6 +124,7 @@ It's built to fit how online shopping works in Bangladesh: no customer accounts,
 ## Core features
 
 ### Storefront
+
 - **Fast, mobile-first pages**: server-rendered, almost no JavaScript, self-hosted fonts, responsive images
 - **Homepage built from the admin**: hero slider, category row, product sections, full-width and split banners, brand story
 - **Catalog**: Men, Women, Unisex and Accessories sections, category landing pages, collections (e.g. seasonal drops), filters and sorting
@@ -135,6 +136,7 @@ It's built to fit how online shopping works in Bangladesh: no customer accounts,
 - **SEO ready**: structured data for products, breadcrumbs, FAQ and organization; clean URLs; social share images
 
 ### Admin
+
 - **Roles and permissions**: one protected sysadmin, admins, and mods with fine-grained permissions and presets
 - **Order workflow**: placed → confirmed → packed → shipped → delivered, with call notes, payment verification and valid-next-step actions only
 - **Manual orders**: record orders from Facebook, Instagram, WhatsApp, phone and walk-ins, with source tracking
@@ -149,6 +151,7 @@ It's built to fit how online shopping works in Bangladesh: no customer accounts,
 - **Audit trail**: every admin action recorded in an activity log
 
 ### Safety and reliability
+
 - All prices, totals and delivery charges calculated on the server
 - Bot protection with Cloudflare Turnstile, honeypots and rate limits
 - Courier integrations fail safely with timeouts, a circuit breaker and a manual fallback
@@ -157,18 +160,18 @@ It's built to fit how online shopping works in Bangladesh: no customer accounts,
 
 ## Tech stack
 
-| Layer | Technology |
-|---|---|
-| Framework | [Astro](https://astro.build) (server-rendered), Preact islands where needed |
-| Language | TypeScript |
-| Styling | Tailwind CSS, design tokens, light and dark themes |
-| Runtime | Cloudflare Workers |
-| Database | Cloudflare D1 (SQLite) with SQL migrations |
-| File storage | Cloudflare R2 |
-| Security | Cloudflare Access, Turnstile, rate limiting |
-| Integrations | Carrybee, Steadfast, Pathao APIs · Web Push |
-| Validation and tests | zod · Vitest |
-| Tooling | pnpm workspaces monorepo, Wrangler |
+| Layer                | Technology                                                                  |
+| -------------------- | --------------------------------------------------------------------------- |
+| Framework            | [Astro](https://astro.build) (server-rendered), Preact islands where needed |
+| Language             | TypeScript                                                                  |
+| Styling              | Tailwind CSS, design tokens, light and dark themes                          |
+| Runtime              | Cloudflare Workers                                                          |
+| Database             | Cloudflare D1 (SQLite) with SQL migrations                                  |
+| File storage         | Cloudflare R2                                                               |
+| Security             | Cloudflare Access, Turnstile, rate limiting                                 |
+| Integrations         | Carrybee, Steadfast, Pathao APIs · Web Push                                 |
+| Validation and tests | zod · Vitest                                                                |
+| Tooling              | pnpm workspaces monorepo, Wrangler                                          |
 
 ```
 crossbow-fit/
